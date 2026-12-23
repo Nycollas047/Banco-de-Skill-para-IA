@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "visual-inference-analyzer"
+version = "2.0.0"
+description = "Lean, pure NumPy + Pillow visual diagnostics, spatial density, sharpness, photometric, ROI, and A/B fidelity analyzer."
+requires-python = ">=3.10"
+dependencies = [
+    "numpy",
+    "Pillow",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0",
+]
+
+[project.scripts]
+visual-inference-analyzer = "via.cli:entrypoint"
+
+[tool.setuptools.packages.find]
+where = ["scripts"]
+include = ["via*"]
+
+[tool.pytest.ini_options]
+testpaths = ["evaluations"]
+pythonpath = ["scripts"]

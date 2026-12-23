@@ -24,6 +24,7 @@ modelos/skill/  ──(novo)──▶  skills/<nome>/  ──(validar)──▶ 
 | --- | --- |
 | [`lexical-text-decomposer`](skills/lexical-text-decomposer/SKILL.md) | Decompõe texto palavra por palavra e, com confirmação, código token por token |
 | [`skill-pointer`](skills/skill-pointer/SKILL.md) | Indica qual skill usar em cada fase de um projeto e quando parar |
+| [`visual-inference-analyzer`](skills/visual-inference-analyzer/SKILL.md) | Analisa e compara imagens (jogos, fotos, arte, interfaces) com medições em Python |
 
 ## Começar a usar
 
@@ -75,6 +76,15 @@ Esperado: 6 ocorrências, 5 formas distintas e a ambiguidade de "banco" apontada
 
 As pastas `evaluations/` não são testes automatizados: em `lexical-text-decomposer` registram execuções manuais;
 em `skill-pointer` descrevem cenários com o comportamento esperado, ainda sem resultado registrado.
+
+A exceção é a `visual-inference-analyzer`, que tem testes automatizados. Ela precisa de Python 3.10+, NumPy e Pillow
+(`pytest` para os testes); o passo a passo está no [guia de uso](skills/visual-inference-analyzer/COMO_USAR.txt).
+
+```bash
+cd skills/visual-inference-analyzer
+pip install numpy Pillow pytest
+pytest
+```
 
 ## Sobre
 

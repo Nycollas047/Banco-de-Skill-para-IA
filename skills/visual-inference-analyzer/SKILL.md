@@ -1,0 +1,81 @@
+---
+name: visual-inference-analyzer
+description: >-
+  Critically analyze single images or compare multiple images (games—polished or
+  in-development, stylized or photorealistic—real photographs, artwork, and UI)
+  using Visual Inference, spatial detail grids, lightweight ROI, light-flow/entropy,
+  directional oversharpening and noise-vs-detail separation, and geometrically
+  validated A/B diffs (PSNR, luma/chroma MAE, SSIM-lite). Produces explicit
+  5-layer diagnostics with calibrated confidence hard caps and concrete P0/P1/P2
+  project decisions without heavy AI dependencies.
+---
+
+# Visual Inference Analyzer
+
+Version 2.0.0 · Lightweight pure NumPy + Pillow perceptual QA, 5-layer diagnostics, and validated A/B fidelity
+
+Separate **objective pixel measurements** from **human perceptual inference**, execute only the analyzers and maps needed, and translate corroborated signals into concrete project decisions (`P0 / P1 / P2`). Never soften real defects with polite filler, never misread intentional art style as a bug, and never claim `High` confidence when input data or context is insufficient.
+
+Read [visual-inference-theory.md](./references/visual-inference-theory.md) for mathematical definitions, style taxonomy, confidence hard-cap rules, lightweight ROI math, and the **Temporal Analysis Feasibility Study**.
+
+## Modes
+
+- **Mode A — Single image audit:** Spatial density grid (`detail_gini`, `center_periphery_ratio`, Harris `IP/MP`), lightweight ROI & border HUD check, photometric/Otsu bimodality/clipping, directional oversharpening + noise-vs-detail separation, and 5-layer diagnostics (`P0/P1/P2`).
+- **Mode B — A/B comparison (2+ images):** First image is the `100%` reference. Enforces a **Geometric Parity Guard** (`> 2%` aspect-ratio delta refuses silent stretched pixel diff under default `--align-mode error`), computes relative interest-point retention (`%`), strictly monotonic `float64` `PSNR` (`null` + `psnr_infinite=true` when bit-identical), luma/chroma `MAE`, `SSIM-lite`, `% changed`, and both `oversharpening_inflation_warning` (`<= ref` pixels) and `upscaled_oversharpening_warning` (`> ref` pixels).
+- **Mode C — Temporal / Motion / FPS (NOT implemented in v2.0.0):** Full video and multi-frame temporal analysis is **not yet implemented** in code (see the Temporal Analysis Feasibility Study in [visual-inference-theory.md](./references/visual-inference-theory.md)). Passing multiple frames to the script executes static Mode B comparison against image 1. Never infer runtime FPS, temporal shimmer, TAA smearing, or stutter from a single static image (`temporal confidence = 0.0 / Low`).
+
+## Fast 4-step workflow
+
+1. **Sanitize & run only what is needed:** Inspect the input for HUDs, YouTube chrome, or black `4:3`/ultrawide bars, then run [analyze_visual_inference.py](./scripts/analyze_visual_inference.py):
+   ```bash
+   python3 ./scripts/analyze_visual_inference.py <img_or_ref> [others...] --out-dir <dir>
+   ```
+   - **Source hygiene:** EXIF orientation is auto-applied before cropping; 16-bit (`I;16`/`I`) and 32-bit float (`F`) modes are safely scaled; `RGBA`/`LA`/`P` transparency is alpha-composited onto `--alpha-bg gray|black|white` (default `gray`). Strip overlays with `--crop T,R,B,L` (finite %, each `<50`, opposing sums `<85`, runs first) and/or `--auto-trim-bars`. Cap decode size with `--max-megapixels` (default `50.0`).
+   - **Resolution & aspect safety:** `--analysis-width` defaults to `1280` (caps both width & height using aspect-safe `BOX` downscale / `BILINEAR` upscale, no `BICUBIC` ringing); pass `0` for native viewport analysis or `>= 64`. `zoom_check` 3× ALWAYS crops from the **native cropped viewport** (not the downsampled analysis buffer).
+   - **Grid & style prior:** Match grid aspect with `--grid 16x9` (default), `12x9` (`4:3`), `12x12` (square), `9x16` (portrait; `2x2..64x64`, clamped automatically on tiny images). Supply `--style auto|photorealistic|painterly|cel_npr|pixel_art|low_poly|photo|ui` when known to calibrate style-aware triage and lift the `style_auto_intent` confidence cap.
+   - **Selective execution (stay light):**
+     - `--analyzers all` (default) or any comma subset of `spatial,photometric,sharpness,fidelity,roi`.
+     - `--roi auto|thirds|off|x,y,w,h` (default `auto` lightweight `160x90` saliency proxy + border HUD contamination detector).
+     - `--maps default` (`heatmap,zoom_check`) or selective subset of `heatmap,zoom_check,keypoints,light_flow,binary_entropy,diff,roi` (or `all` / `none`). `--extra-maps` remains as a backward-compatible alias adding `keypoints,light_flow,binary_entropy,diff`. `--no-overlay` skips all PNG generation and avoids importing the renderer.
+     - Mode B aspect alignment: `--align-mode error|letterbox|stretch` (default `error`).
+     - Output controls: `--json` (strict `allow_nan=False` stdout; structured `{"error": ...}` with exit code 1 on failure), `--json-out <path>` (atomic write), `--overwrite` (disable collision-safe `_1/_2` filename suffixing), `--lang pt|en` (legacy display labels, default `pt`).
+   - If Python/local files are unavailable, run visual-only inspection and mark all observations as **visual estimates**.
+2. **Classify style & dominant perceptual pillar:** Identify style (`3D Photorealistic`, `3D Painterly`, `Cel-Shading/NPR`, `Pixel Art`, `Retro/Low-Poly`, `Real Photo`, `UI/Diagram`) and which pillar carries perception (*density*, *lighting/PBR*, *silhouette/negative space*, or *motion/camera*).
+3. **Triangulate (`Numbers × Heatmap × Native Zoom 3×`):** Inspect the original image, `heatmap`, and native-res `zoom_check` (plus selective extra maps only when needed) before concluding. Use `estimated_noise_sigma` + `edge_coherence` (`noise_dominated`) and native 3× zoom to classify strong edges into one of **4 causes**: *artificial oversharpening halos*, *stylized ink outlines*, *pixel-art step grid (check non-integer scaling + JPEG)*, or *isotropic noise / dithering*.
+4. **Deliver explicit 5-layer diagnostics & ranked decisions (`P0 / P1 / P2`):** Keep measurements, math, perception, hypotheses, and fixes strictly separated, and state the calibrated confidence level and limitations.
+
+## What each signal points to in your project
+
+| Measured signal | What it points to in the project | Concrete decision / check |
+| --- | --- | --- |
+| **`low_tonal_entropy` (`< 5.2 bits`) or `moderate_tonal_entropy` (`< 6.0`) + `low_contrast_flat` (`< 0.35`)** | Flat/washed-out lighting, unlit shaders, or narrow exposure—unless intentional fog, minimalism, or flat NPR/UI style. | Check `--style` & `key_type`. **P1:** Add directional key light, AO, or widen contrast curve if unintentional. |
+| **`high_sparse_area` (`> 40%`) + `detail_gini`** | High Gini + sparse = focal composition / intentional negative space; low Gini + sparse = bare/empty scene exposing weak assets. | Check *where* sparse cells sit on `heatmap` and `center_periphery_ratio`. Keep intentional framing; fix bare foregrounds/flat shadows. |
+| **`crushed_blacks` (`>= 12%`), `blown_highlights` (`>= 6%`), or `channel_highlight_clipping` (`>= 6%`)** | Lost shadow detail, clipped white sky/skin/bloom, or saturated single-channel neon clipping (`R/G/B >= 254`). | Account for `key_type` (`low_key`/`high_key`). **P1/P2:** Rebalance exposure, apply ACES/AgX highlight roll-off, or lift shadow floor. |
+| **`unbalanced_light_flow` (`M > 90%`, or `S/H > 75%` with `< 2%` opposite) or low Otsu `eta < 0.40`** | Luminance trapped in midtones or unimodal/multimodal lighting without clear figure-ground luminance separation. | Inspect `light_flow` and `binary_entropy` via `--maps`; redirect key/rim light to the subject. |
+| **Directional `Oversharpening` (`Moderate`/`High`) + Mode B `oversharpening_inflation_warning` / `upscaled_oversharpening_warning`** | Real edge overshoot halos (clean step edges score `Low`/`0.0%`), inflating edge counts or degrading upscaled FSR/DLSS/raw output. | **P0/P1:** Lower sharpen strength/radius, switch to restrained CAS, and verify on native 3× `zoom_check`. |
+| **`noise_dominated=true` (high `estimated_noise_sigma` + low `edge_coherence`)** | Apparent detail/edge counts are driven by isotropic ISO grain, under-sampled raytracing, or 240p dithering—not real structure. | **P1:** Do not equate edge count with quality; reduce film grain, increase samples, or apply edge-preserving denoise. |
+| **`suspected_hud_or_overlay_contamination` (ROI border check)** | Top/bottom 12% border strips show disproportionately sharp/clipped HF energy from HUDs, subtitles, or browser chrome. | **P1:** Re-run with `--crop T,R,B,L` and/or `--auto-trim-bars` before drawing conclusions. |
+| **Mode B `geometric_mismatch=true` or low `SSIM-lite` / `PSNR` / split luma vs chroma `MAE`** | Mismatched aspect ratio (`>2%`, pixel diff refused under `error` mode) or real luminance vs color-grading/subsampling divergence. | Fix capture crop/aspect first; use `--maps diff` to localize changes across shadows, edges, foliage, or chroma. |
+| **`very_high_saturation` (`> 0.62`, luma-gated) or `flat_temperature` (low `normalized_warmth_index` & `warm_cool_spread`)** | Aggressive neon/oversaturated palette or lack of warm-vs-cool spatial separation. | Unify palette cohesion or introduce warm/cool contrast between focal subject and background. |
+
+## Output format (5-layer epistemic separation + Confidence)
+
+Match the user's language and keep the 5 diagnostic layers explicitly separated (mirroring `diagnostics` in JSON):
+
+1. **L1 — Objective Measurements & Hygiene:** Native resolution, cropped viewport, analysis canvas (`downsampled` flag), format/bit-depth/EXIF/alpha/lossy preconditions, and raw numeric metrics with exact units (zero verdicts).
+2. **L2 — Mathematical Interpretations:** Domain-neutral signal properties (histogram spread, Otsu `eta` bimodality, Gini clustering, isotropic noise vs coherent edges, luma/chroma diff).
+3. **L3 — Perceptual Inferences:** Calibrated visual perception hypotheses (`indicates` / `suggests`) combining L1+L2, style pillar, ROI deltas, and native 3× zoom observations.
+4. **L4 — Probable Diagnoses (`P0 / P1 / P2`) & Confidence:** Ranked root-cause hypotheses with `supporting_evidence`, mandatory `alternative_explanations`, and calibrated `Confidence` (`Low | Medium | High`, score, evidence, and active limitations/hard caps).
+5. **L5 — Correction Recommendations:** Concrete fixes (`target_domain`, `action`, `verification_step`) prioritized by visual ROI, plus clickable links to generated artifacts.
+
+## Resource budget (measured v2.0.0)
+
+- **Default `--analysis-width 1280` (recommended):** `~0.39–0.78s` / `62–135 MB` RSS single (`~0.56–0.98s` with `heatmap+zoom`), and `~0.53–1.42s` / `66–170 MB` RSS in A/B across `360p–4K` inputs (native 3× `zoom_check` still inspects true native pixels at `~15 ms` / `+0.28 MB`).
+- **Native `--analysis-width 0`:** `1080p` `1.12s` / `180 MB` RSS (`2.20s` / `222 MB` A/B); `4K` `3.06s` / `572 MB` RSS (`7.09s` / `765 MB` A/B — `1.58×` faster and `-31.2%` RSS vs v1.2). Full `4K` native PNG maps add `~0.83–1.16s` each (zlib encode); use `--analyzers` (e.g., `photometric` alone is `0.30s` / `60 MB` at `720p`) and selective `--maps` / `--no-overlay` to stay lean. Full Before/After tables are in [visual-inference-theory.md](./references/visual-inference-theory.md#7-resource-consumption--benchmarks-v12-vs-v200).
+
+## Guardrails
+
+- Never invent pixel counts, internal game resolutions, camera EXIF, or runtime FPS not visible or supplied.
+- Never claim `High` confidence (`>= 0.75`) when any hard cap is active: lossy input (`<=0.65`), downsampled analysis (`<=0.65`), `--style auto` (`<=0.60`), unverified edge triage before native 3× zoom (`<=0.65`), auto/thirds ROI (`<=0.65`), `<128px` / `<50` edges (`<=0.35`), Mode B geometric mismatch (`0.0`), or temporal claims from a single static frame (`0.0`).
+- Never silently stretch mismatched aspect ratios in Mode B, and never treat Harris corner counts (`interest_points`) or raw tracker density as equivalent to human visual quality or Gestalt inference.
+- Never generate extra maps unless lighting, silhouette, ROI, or A/B pixel diff actually needs visual proof (`--maps` selects only what is needed).

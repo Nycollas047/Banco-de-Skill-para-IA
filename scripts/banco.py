@@ -88,7 +88,8 @@ def empacotar(nome):
     saida.parent.mkdir(exist_ok=True)
     with zipfile.ZipFile(saida, "w", zipfile.ZIP_DEFLATED) as pacote:
         for arquivo in sorted(pasta.rglob("*")):
-            if arquivo.is_file() and arquivo.name != ".DS_Store" and "__pycache__" not in arquivo.parts:
+            gerado = any(p in ("__pycache__", ".pytest_cache") or p.endswith(".egg-info") for p in arquivo.parts)
+            if arquivo.is_file() and arquivo.name != ".DS_Store" and not gerado:
                 pacote.write(arquivo, arquivo.relative_to(SKILLS).as_posix())
     print(f"Pacote criado: dist/{nome}.zip")
 

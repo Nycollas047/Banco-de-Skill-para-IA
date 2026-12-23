@@ -1,0 +1,4 @@
+interface:
+  display_name: "Visual Inference Analyzer"
+  short_description: "Análise perceptual v2.0 (NumPy+Pillow): grade espacial, ROI leve, fluxo luminoso/Otsu, oversharpening direcional, separação ruído/detalhe, A/B com guarda geométrica (PSNR/MAE/SSIM-lite) e diagnóstico em 5 camadas com confiança calibrada"
+  default_prompt: "Use $visual-inference-analyzer para auditar a inferência visual, densidade espacial, ROI, iluminação/entropia, nitidez vs. ruído e fidelidade A/B desta(s) imagem(ns) (reportando as 5 camadas e limitações de confiança): [caminho(s) da(s) imagem(ns)]."

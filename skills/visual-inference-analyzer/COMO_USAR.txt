@@ -1,0 +1,286 @@
+================================================================================
+VISUAL INFERENCE ANALYZER v2.0.0 — GUIA PRATICO DE USO
+================================================================================
+
+1. VISAO GERAL RAPIDA E REQUISITOS
+--------------------------------------------------------------------------------
+O Visual Inference Analyzer (v2.0.0) e uma ferramenta leve de diagnostico visual
+para jogos (3D realista, estilizado, pixel art, cel-shading, retro/low-poly),
+fotografias reais, ilustracoes e interfaces (UI/HUD), sem dependencia de IA
+pesada, OpenCV ou SciPy.
+
+O que ele faz:
+- Mede densidade espacial de detalhes em grade (8 faixas), zonas esparsas,
+  concentracao (Gini), balanco centro/periferia e pontos de interesse (Harris).
+- Analisa iluminacao e cor: entropia tonal (bits), limiar de Otsu + bimodalidade
+  (eta), fluxo luminoso (sombras/medios/altas), contraste efetivo (P95-P05),
+  clipping de luminancia e por canal (R/G/B), temperatura e saturacao.
+- Detecta oversharpening real (halos direcionais sem falso positivo em degraus
+  limpos de pixel art/UI) e separa ruido isotropico de detalhe estruturado.
+- Executa analise leve de Regiao de Interesse (ROI) + detector de contaminacao
+  por HUD/legendas nas bordas superior e inferior.
+- Faz comparacao A/B (Modo B) com guarda de paridade geometrica (>2% de desvio
+  de proporcao e bloqueado por padrao), PSNR monotono em float64, MAE separado
+  em luminancia/croma, SSIM-lite e alertas de inflacao/upscaling com halos.
+- Organiza o diagnostico em 5 camadas explicitas com sistema de confianca
+  calibrado (Low / Medium / High) e limites rigidos de honestidade tecnica.
+
+Requisitos minimos:
+- Python >= 3.10
+- numpy
+- Pillow (PIL)
+- Opcional (apenas para rodar os testes automatizados): pytest >= 7.0
+
+
+2. COMO EXTRAIR E INSTALAR O PACOTE
+--------------------------------------------------------------------------------
+Se voce recebeu o arquivo compactado visual-inference-analyzer.zip:
+
+  unzip visual-inference-analyzer.zip
+  cd visual-inference-analyzer
+
+Opcao A — Uso direto (sem instalacao, apenas com numpy e Pillow instalados):
+
+  pip install numpy Pillow
+  python3 scripts/analyze_visual_inference.py --help
+
+Opcao B — Instalacao editavel (libera o comando global visual-inference-analyzer):
+
+  pip install -e .
+  visual-inference-analyzer --help
+
+Para instalar tambem o pytest (execucao dos testes automatizados):
+
+  pip install -e ".[dev]"
+
+
+3. EXEMPLOS PRATICOS PRONTOS PARA COPIAR E COLAR
+--------------------------------------------------------------------------------
+(Nos exemplos abaixo, voce pode trocar "python3 scripts/analyze_visual_inference.py"
+por "visual-inference-analyzer" caso tenha usado "pip install -e .".)
+
+3.1. Analise de imagem unica — rapida, apenas metricas (sem gerar PNGs):
+
+  python3 scripts/analyze_visual_inference.py captura.png --no-overlay
+
+3.2. Analise de imagem unica — com mapas padrao (heatmap + zoom_check 3x nativo):
+
+  python3 scripts/analyze_visual_inference.py captura.png --out-dir ./saida
+
+3.3. Analise com todos os mapas visuais extras (ou apenas os que interessam):
+
+  # Apenas mapas especificos (mais leve e rapido):
+  python3 scripts/analyze_visual_inference.py captura.png \
+    --out-dir ./saida --maps heatmap,zoom_check,light_flow,roi
+
+  # Atalho de compatibilidade (gera heatmap, zoom_check, keypoints, light_flow,
+  # binary_entropy e diff no Modo B):
+  python3 scripts/analyze_visual_inference.py captura.png \
+    --out-dir ./saida --extra-maps
+
+3.4. Comparacao A/B (Modo B — a primeira imagem e sempre a referencia 100%):
+
+  # Mesma proporcao (ex.: 1080p nativo vs 720p upscaled/FSR):
+  python3 scripts/analyze_visual_inference.py ref_1080p.png cand_fsr.png \
+    --out-dir ./saida_ab --maps heatmap,zoom_check,diff
+
+  # Proporcoes diferentes (ex.: 16:9 vs 4:3):
+  # Por padrao (--align-mode error), o script RECUSA esticar silenciosamente
+  # e marca pixel_diff_valid=false. Para alinhar explicitamente:
+  python3 scripts/analyze_visual_inference.py ref_16x9.png cand_4x3.png \
+    --align-mode letterbox --out-dir ./saida_ab --maps default,diff
+
+  # Forcar estiramento apenas se realmente desejado (emite aviso explicito):
+  python3 scripts/analyze_visual_inference.py ref_16x9.png cand_4x3.png \
+    --align-mode stretch --no-overlay
+
+3.5. Execucao seletiva para economizar RAM e tempo:
+
+  # Rodar apenas iluminacao/cor (photometric): ~0.30s e ~60 MB RSS em 720p:
+  python3 scripts/analyze_visual_inference.py captura.png \
+    --analyzers photometric --no-overlay
+
+  # Rodar apenas nitidez/ruido + ROI sem Harris/grade completa:
+  python3 scripts/analyze_visual_inference.py captura.png \
+    --analyzers sharpness,roi --no-overlay
+
+  # Controlar resolucao do canvas de analise (padrao: 1280px; 0 = nativo 1:1):
+  python3 scripts/analyze_visual_inference.py captura_4k.png \
+    --analysis-width 0 --out-dir ./saida_4k
+
+3.6. Informando o estilo artistico (--style) para calibrar diagnosticos:
+
+  # Pixel art (nao trata degraus limpos como oversharpening):
+  python3 scripts/analyze_visual_inference.py stardew.png \
+    --style pixel_art --analysis-width 0 --out-dir ./saida
+
+  # Cel-shading / NPR, low-poly, 3D realista, pictorico, foto real ou UI:
+  python3 scripts/analyze_visual_inference.py cena.png --style cel_npr --no-overlay
+  python3 scripts/analyze_visual_inference.py cena.png --style low_poly --no-overlay
+  python3 scripts/analyze_visual_inference.py cena.png --style photorealistic --no-overlay
+  python3 scripts/analyze_visual_inference.py cena.png --style painterly --no-overlay
+  python3 scripts/analyze_visual_inference.py foto.jpg --style photo --no-overlay
+  python3 scripts/analyze_visual_inference.py menu.png --style ui --no-overlay
+
+  (Valores aceitos: auto, photorealistic, painterly, cel_npr, pixel_art,
+   low_poly, photo, ui. Padrao: auto.)
+
+3.7. Regiao de Interesse (ROI), recorte de HUD, transparencia, JSON e idioma:
+
+  # ROI automatico por saliencia (padrao), regra dos tercos, caixa manual
+  # (x,y,w,h em %) ou desligado:
+  python3 scripts/analyze_visual_inference.py cena.png --roi auto --out-dir ./saida --maps roi
+  python3 scripts/analyze_visual_inference.py cena.png --roi thirds --no-overlay
+  python3 scripts/analyze_visual_inference.py cena.png --roi 25,20,50,60 --no-overlay
+  python3 scripts/analyze_visual_inference.py cena.png --roi off --no-overlay
+
+  # Remover HUD/player do YouTube (topo,direita,base,esquerda em %) e barras
+  # pretas 4:3/ultrawide (--crop sempre executa antes de --auto-trim-bars):
+  python3 scripts/analyze_visual_inference.py youtube.jpg \
+    --crop 10,0,13,0 --auto-trim-bars --grid 12x9 --out-dir ./saida
+
+  # Imagens RGBA / paleta com transparencia (fundo de composicao gray/black/white):
+  python3 scripts/analyze_visual_inference.py sprite_rgba.png \
+    --alpha-bg black --style pixel_art --no-overlay
+
+  # Saida JSON estrita (allow_nan=False) no stdout ou gravada atomicamente em arquivo:
+  python3 scripts/analyze_visual_inference.py cena.png --no-overlay --json
+  python3 scripts/analyze_visual_inference.py cena.png --no-overlay --json-out ./relatorio.json
+
+  # Rotulos de exibicao em ingles (--lang en) ou portugues (--lang pt, padrao):
+  python3 scripts/analyze_visual_inference.py cena.png --lang en --no-overlay
+
+
+4. RESUMO DE TODAS AS FLAGS CLI E DOS ARTEFATOS GERADOS
+--------------------------------------------------------------------------------
+4.1. Flags CLI disponiveis:
+  images                  Um ou mais caminhos de imagem (1a = referencia no Modo B).
+  --grid COLSxROWS        Grade espacial entre 2x2 e 64x64 (padrao: 16x9; 12x9 p/ 4:3).
+  --analysis-width N      Dimensao maxima de analise em px: 0 (nativo) ou >= 64
+                          (padrao: 1280; preserva proporcao sem distorcao).
+  --crop T,R,B,L          Recorte externo em % finitas (cada lado <50, somas
+                          opostas <85, area final >= 32px). Roda antes do auto-trim.
+  --auto-trim-bars        Remove automaticamente barras pretas letterbox/pillarbox.
+  --analyzers LISTA       Modulos executados: all (padrao) ou subconjunto separado
+                          por virgula de: spatial, photometric, sharpness,
+                          fidelity, roi.
+  --roi MODO              Modo ROI: auto (padrao), thirds, off ou caixa x,y,w,h (%).
+  --style ESTILO          Estilo artistico: auto (padrao), photorealistic,
+                          painterly, cel_npr, pixel_art, low_poly, photo, ui.
+  --align-mode MODO       Alinhamento no Modo B se proporcao diferir >2%:
+                          error (padrao, recusa diff distorcido), letterbox, stretch.
+  --alpha-bg COR          Fundo para alpha-compositing de RGBA/LA/P transparente:
+                          gray (padrao, 128,128,128), black, white.
+  --max-megapixels N      Limite de seguranca em megapixels antes da decodificacao
+                          contra decompression bombs (padrao: 50.0).
+  --out-dir PASTA         Diretorio para salvar os mapas PNG.
+  --maps LISTA            Mapas seletivos: default (heatmap,zoom_check), all, none
+                          ou subconjunto de: heatmap, zoom_check, keypoints,
+                          light_flow, binary_entropy, diff (ou diff_map), roi.
+  --extra-maps            Atalho retrocompativel: adiciona keypoints, light_flow,
+                          binary_entropy e diff ao --out-dir.
+  --no-overlay            Nao gera nenhum PNG e nem importa o modulo de renderizacao.
+  --overwrite             Sobrescreve arquivos existentes em --out-dir (sem esta
+                          flag, o script adiciona sufixos seguros _1, _2, etc.).
+  --lang pt|en            Idioma dos rotulos legados de risco/temperatura (padrao: pt).
+  --json                  Imprime somente JSON estrito no stdout (allow_nan=False).
+                          Em caso de erro, retorna exit code 1 e {"error": {...}}.
+  --json-out ARQUIVO      Grava o JSON estrito atomicamente em arquivo.
+
+4.2. Artefatos PNG gerados em --out-dir:
+  *_heatmap.png           Grade colorida de 8 faixas de densidade espacial + painel
+                          lateral com resumo numerico.
+  *_zoom_check.png        Recorte 3x (nearest-neighbor) retirado da RESOLUCAO NATIVA
+                          do viewport recortado (nao da copia reduzida), centrado no
+                          hotspot de maior atividade de borda/overshoot.
+  *_keypoints.png         Sobreposicao visual dos pontos de interesse (Harris).
+  *_light_flow.png        Mapa de fluxo luminoso em falsa cor (sombras/medios/altas).
+  *_binary_entropy.png    Mapa binario pelo limiar de Otsu corrigido (luma > t) +
+                          leitura de entropia tonal em bits.
+  *_diff.png              Mapa amplificado de diferenca pixel a pixel (somente Modo B).
+  *_roi.png               Sobreposicao da caixa de ROI detectada/definida + centroide.
+
+Nota sobre integridade de entrada:
+- Orientacao EXIF (fotos de celular) e aplicada automaticamente antes do recorte.
+- Imagens 16-bit (I;16/I) e float32 (F) sao reescaladas corretamente para 8-bit.
+- Imagens com transparencia sao compostas sobre --alpha-bg (sem vazamento de RGB
+  oculto atras de alpha=0).
+- Escritas de PNG e JSON sao atomicas (arquivo temporario + fsync + os.replace).
+
+
+5. COMO LER A SAIDA EM 5 CAMADAS E O SISTEMA DE CONFIANCA
+--------------------------------------------------------------------------------
+No JSON (campo "diagnostics") e no resumo textual, o analisador separa rigorosamente
+fatos objetivos de hipoteses interpretativas em 5 camadas:
+
+  1. objective_measurements       Dados brutos medidos nos pixels (resolucao, escala,
+                                  pre-condicoes como JPEG/EXIF/downscale, entropia,
+                                  PSNR, SSIM-lite, sigma de ruido, etc.). Sem juizo.
+  2. mathematical_interpretations Traducao estatistica neutra dos numeros (dispersao
+                                  do histograma, bimodalidade eta do Otsu, Gini de
+                                  agrupamento, coerencia direcional vs ruido).
+  3. perceptual_inferences        Hipoteses sobre percepcao humana cruzando sinais,
+                                  ROI e estilo (linguagem calibrada: "sugere/indica").
+  4. probable_diagnoses           Causas provaveis ranqueadas por prioridade (P0/P1/P2),
+                                  evidencias de suporte, explicacoes alternativas
+                                  benignas (ex.: estilo intencional) e confianca.
+  5. correction_recommendations   Acoes tecnicas concretas (iluminacao, post-FX,
+                                  captura, upscaler) com passo de verificacao.
+
+Sistema de confianca ("confidence": level, score, evidence, limitations, applied_caps):
+- High   (score >= 0.75): Exige >= 2 evidencias independentes E nenhum teto ativo.
+- Medium (0.40 a 0.74)  : Evidencia parcial ou limitacao ativa listada abaixo.
+- Low    (score < 0.40) : Dados insuficientes ou comparacao invalida.
+
+Tetos rigidos automaticos (o sistema NUNCA reporta High quando aplicavel):
+- Entrada com compressao com perda (JPEG, WebP/AVIF lossy)       -> max 0.65 (Medium)
+- Analise em canvas reduzido (analysis_width < viewport nativo)  -> max 0.65 (Medium)
+- Triagem de oversharpening Moderado/Alto antes de ver zoom 3x   -> max 0.65 (Medium)
+- ROI automatico ou por tercos (saliencia != segmentacao real)   -> max 0.65 (Medium)
+- Estilo nao declarado (--style auto)                            -> max 0.60 (Medium)
+- Imagem muito pequena (<128px) ou menos de 50 pixels de borda   -> max 0.35 (Low)
+- Desvio de proporcao >2% no Modo B (--align-mode error)         -> 0.00 (Low)
+- Fenomenos temporais/FPS a partir de 1 unico frame estatico     -> 0.00 (Low)
+
+
+6. COMO EXECUTAR A SUITE DE TESTES AUTOMATIZADOS (PYTEST)
+--------------------------------------------------------------------------------
+A suite e 100% deterministica e gera todas as imagens sinteticas em tempo de
+execucao (sem depender de capturas externas):
+
+  cd visual-inference-analyzer
+  pytest -v
+
+Para executar categorias especificas:
+
+  pytest -v evaluations/unit/          # Invariantes matematicas, formatos, diagnosticos
+  pytest -v evaluations/integration/   # Modo B A/B, CLI e 7 estilos artisticos
+  pytest -v evaluations/regression/    # Compatibilidade v1.2 e zoom 3x nativo
+  pytest -v evaluations/performance/   # Execucao seletiva, RAM e tempo
+  pytest -v evaluations/stress/        # 4K, banners extremos, 8x8 e streaming
+
+Resultado esperado na v2.0.0: 74 passed, 0 failed, 0 skipped, 0 warnings.
+
+
+7. LIMITACOES CONHECIDAS (HONESTIDADE TECNICA)
+--------------------------------------------------------------------------------
+- Analise temporal e de video (Modo C) AINDA NAO IMPLEMENTADA na v2.0.0:
+  Passar multiplos frames sequenciais hoje executa comparacao estatica (Modo B)
+  contra o 1o frame. Nao e possivel medir FPS real, frame pacing, TAA smearing,
+  stutter ou shimmering temporal a partir de uma imagem estatica (o estudo de
+  viabilidade para uma futura Fase 2 esta em references/visual-inference-theory.md).
+- Pontos de interesse (Harris) e densidade de bordas NAO equivalem diretamente
+  a "qualidade visual" nem a inferencia humana Gestalt: ruido, aliasing, texto de
+  HUD e halos podem inflar contagens — sempre combine metricas + zoom_check 3x.
+- Otsu global e um corte unidimensional de luminancia (nao segmentacao semantica
+  de personagem/fundo); verifique otsu_bimodality_eta (<0.40 indica cena multimodal).
+- ROI automatico (--roi auto) usa saliencia de baixo nivel (contraste + cor +
+  gradientes em proxy 160x90): reflexos intensos ou HUDs brilhantes podem atrair
+  a caixa automatica; use --crop ou --roi x,y,w,h quando precisar de precisao.
+- Imagens multi-frame (GIF/WebP animado) analisam somente o frame 0 (com aviso).
+- Em 4K nativo (--analysis-width 0), a geracao de mapas PNG completos (heatmap,
+  light_flow, diff, keypoints, roi) leva ~0.8-1.2s por mapa devido a compressao
+  zlib do PNG; prefira --analysis-width 1280 (padrao) ou --maps seletivo para uso
+  rotineiro.
+- Documentacao detalhada de teoria, formulas e benchmarks (360p-4K):
+  consulte SKILL.md e references/visual-inference-theory.md.
