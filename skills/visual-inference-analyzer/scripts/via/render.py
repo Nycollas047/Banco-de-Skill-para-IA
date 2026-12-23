@@ -9,8 +9,9 @@ from typing import Any
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+from via import __version__
 from via.analyzers.spatial import TIERS
-from via.core import atomic_save_png
+from via.core import atomic_save_png, resize_image_safe
 
 
 @lru_cache(maxsize=32)
@@ -52,6 +53,45 @@ def _build_diff_lut() -> np.ndarray:
 
 _LIGHT_FLOW_LUT = _build_light_flow_lut()
 _DIFF_LUT = _build_diff_lut()
+
+
+def _draw_exclude_rects(
+    overlay: Image.Image,
+    exclude_rects_pct: list[list[float]] | None,
+) -> None:
+    """Draw subtle semi-transparent outlines and diagonal hatching for excluded rectangles."""
+    if not exclude_rects_pct:
+        return
+    w, h = overlay.size
+    draw = ImageDraw.Draw(overlay)
+    for rect in exclude_rects_pct:
+        if len(rect) != 4:
+            continue
+        x, y, rw, rh = [float(v) for v in rect]
+        x0 = max(0, min(w - 1, int(round(w * x / 100.0))))
+        y0 = max(0, min(h - 1, int(round(h * y / 100.0))))
+        x1 = max(x0 + 1, min(w - 1, int(round(w * (x + rw) / 100.0))))
+        y1 = max(y0 + 1, min(h - 1, int(round(h * (y + rh) / 100.0))))
+        draw.rectangle(
+            [x0, y0, x1, y1],
+            fill=(15, 23, 42, 95),
+            outline=(248, 113, 113, 210),
+            width=2,
+        )
+        # Subtle 45-degree diagonal hatching clipped cleanly inside [x0..x1, y0..y1]
+        step = max(8, min(18, max(x1 - x0, y1 - y0) // 10))
+        box_w = x1 - x0
+        box_h = y1 - y0
+        for offset in range(-box_h, box_w, step):
+            lx0 = x0 + max(0, offset)
+            ly0 = y0 + max(0, -offset)
+            d_max = min(x1 - lx0, y1 - ly0)
+            if d_max > 0:
+                draw.line(
+                    [(lx0, ly0), (lx0 + d_max, ly0 + d_max)],
+                    fill=(248, 113, 113, 125),
+                    width=1,
+                )
 
 
 def _attach_top_banner(img: Image.Image, text: str) -> Image.Image:
@@ -107,6 +147,7 @@ def render_heatmap(
             if (x1 - x0) >= 34 and (y1 - y0) >= 20:
                 draw.text((x0 + 4, y0 + 3), str(cell["count"]), fill=(255, 255, 255, 235), font=font_cell)
 
+    _draw_exclude_rects(overlay, metrics.get("exclude_rects_pct"))
     composed = Image.alpha_composite(base, overlay).convert("RGB")
     panel_w = 290
     canvas = Image.new("RGB", (composed.width + panel_w, max(composed.height, 560)), (15, 23, 42))
@@ -118,7 +159,7 @@ def render_heatmap(
     f_small = load_font(11)
 
     y = 14
-    pdraw.text((14, y), "VISUAL INFERENCE v2.0", fill=(248, 250, 252), font=f_title)
+    pdraw.text((14, y), f"VISUAL INFERENCE v{__version__}", fill=(248, 250, 252), font=f_title)
     y += 24
     nr = metrics["native_resolution"]
     pdraw.text((14, y), f"Native: {nr['width']}x{nr['height']} ({nr['megapixels']} MP)", fill=(148, 163, 184), font=f_small)
@@ -206,6 +247,7 @@ def render_keypoints(
     for idx, (x, y, _) in enumerate(ip_pts[:4000]):
         r = 3 + (idx % 4)
         draw.ellipse([x - r, y - r, x + r, y + r], outline=palette[idx % 4], width=1)
+    _draw_exclude_rects(overlay, metrics.get("exclude_rects_pct"))
     composed = Image.alpha_composite(canvas, overlay).convert("RGB")
 
     rel = metrics.get("relative_inference_pct")
@@ -256,6 +298,11 @@ def render_light_flow(
     """Fast 256-entry uint8 LUT false-color luminous flux intensity map."""
     rgb = _LIGHT_FLOW_LUT[luma_u8]
     img = Image.fromarray(rgb)
+    if metrics.get("exclude_rects_pct"):
+        base = img.convert("RGBA")
+        ov = Image.new("RGBA", base.size, (0, 0, 0, 0))
+        _draw_exclude_rects(ov, metrics.get("exclude_rects_pct"))
+        img = Image.alpha_composite(base, ov).convert("RGB")
     lz = metrics["tonal_and_light"]["light_flow_zones_pct"]
     key_t = metrics["tonal_and_light"].get("key_type", "mid_key")
     label = (
@@ -279,6 +326,11 @@ def render_binary_entropy(
     else:
         bw = (luma_u8 > np.uint8(otsu_t)).view(np.uint8) * np.uint8(255)
     img = Image.fromarray(bw).convert("RGB")
+    if metrics.get("exclude_rects_pct"):
+        base = img.convert("RGBA")
+        ov = Image.new("RGBA", base.size, (0, 0, 0, 0))
+        _draw_exclude_rects(ov, metrics.get("exclude_rects_pct"))
+        img = Image.alpha_composite(base, ov).convert("RGB")
     label = (
         f"Binary + Entropy: {td['entropy_bits']:.2f}b | "
         f"Otsu>{otsu_t} (eta={td.get('otsu_bimodality_eta', 0.0):.2f}) | Bright: {td['binary_bright_pct']:.1f}%"
@@ -311,6 +363,8 @@ def render_roi_overlay(
     work_img: Image.Image,
     roi_metrics: dict[str, Any],
     out_path: Path,
+    *,
+    exclude_rects_pct: list[list[float]] | None = None,
 ) -> Path:
     """Render ROI bounding box, saliency centroid, and thirds grid (when applicable)."""
     base = work_img.convert("RGBA")
@@ -337,12 +391,140 @@ def render_roi_overlay(
         draw.rectangle([0, 0, w - 1, strip_h], outline=(248, 113, 113, 210), width=2)
         draw.rectangle([0, h - strip_h, w - 1, h - 1], outline=(248, 113, 113, 210), width=2)
 
+    _draw_exclude_rects(overlay, exclude_rects_pct)
     composed = Image.alpha_composite(base, overlay).convert("RGB")
     d = roi_metrics["roi_vs_bg_deltas"]
     hud_tag = " | HUD WARN" if roi_metrics.get("suspected_hud_or_overlay_contamination") else ""
-    label = (
-        f"ROI ({roi_metrics['mode']}, {roi_metrics['area_pct']:.1f}%) | "
-        f"Detail ratio: {d['detail_density_ratio']:.2f}x | dContrast: {d['luma_contrast_delta']:+.3f}{hud_tag}"
-    )
+    if roi_metrics.get("roi_status") == "inconclusive" or d.get("detail_density_ratio") is None:
+        label = f"ROI ({roi_metrics['mode']}, {roi_metrics['area_pct']:.1f}%) | INCONCLUSIVE (<10% bg){hud_tag}"
+    else:
+        label = (
+            f"ROI ({roi_metrics['mode']}, {roi_metrics['area_pct']:.1f}%) | "
+            f"Detail ratio: {d['detail_density_ratio']:.2f}x | dContrast: {d['luma_contrast_delta']:+.3f}{hud_tag}"
+        )
     bannered = _attach_top_banner(composed, label)
     return atomic_save_png(bannered, out_path)
+
+
+def render_before_after(
+    ref_img: Image.Image,
+    cand_img: Image.Image,
+    ref_metrics: dict[str, Any],
+    cand_metrics: dict[str, Any],
+    out_path: Path,
+    *,
+    lang: str = "pt",
+    exclude_rects_pct: list[list[float]] | None = None,
+) -> Path:
+    """Render a single side-by-side Before/After comparison PNG with labels and compact A/B delta bar."""
+    is_en = lang == "en"
+    left_tag = "BEFORE" if is_en else "ANTES"
+    right_tag = "AFTER" if is_en else "DEPOIS"
+
+    left_img = ref_img.convert("RGB")
+    right_img = cand_img.convert("RGB")
+
+    # Height-match cleanly preserving aspect ratio
+    target_h = left_img.height
+    if right_img.height != target_h:
+        scale = target_h / max(1.0, float(right_img.height))
+        new_w = max(1, int(round(right_img.width * scale)))
+        right_img = resize_image_safe(right_img, (new_w, target_h))
+
+    if exclude_rects_pct:
+        for side_idx, panel in enumerate((left_img, right_img)):
+            base = panel.convert("RGBA")
+            ov = Image.new("RGBA", base.size, (0, 0, 0, 0))
+            _draw_exclude_rects(ov, exclude_rects_pct)
+            comp = Image.alpha_composite(base, ov).convert("RGB")
+            if side_idx == 0:
+                left_img = comp
+            else:
+                right_img = comp
+
+    divider_w = 4
+    header_h = 30
+    footer_h = 30
+    total_w = left_img.width + divider_w + right_img.width
+    total_h = header_h + target_h + footer_h
+
+    canvas = Image.new("RGB", (total_w, total_h), (15, 23, 42))
+    canvas.paste(left_img, (0, header_h))
+    canvas.paste(right_img, (left_img.width + divider_w, header_h))
+
+    draw = ImageDraw.Draw(canvas)
+    # Thin vertical divider between panels
+    draw.rectangle(
+        [left_img.width, 0, left_img.width + divider_w - 1, total_h - footer_h - 1],
+        fill=(56, 189, 248),
+    )
+    # Subtle separator lines for header/footer
+    draw.line([(0, header_h - 1), (total_w - 1, header_h - 1)], fill=(51, 65, 85), width=1)
+    draw.line([(0, total_h - footer_h), (total_w - 1, total_h - footer_h)], fill=(51, 65, 85), width=1)
+
+    font_size = 13 if total_w >= 480 else 11 if total_w >= 260 else 9
+    font = load_font(font_size)
+
+    def _fit_text(text: str, max_px: int) -> str:
+        max_chars = max(8, (max_px - 12) // max(5, font_size // 2 + 1))
+        if len(text) <= max_chars:
+            return text
+        return text[: max(5, max_chars - 3)] + "..."
+
+    ref_nr = ref_metrics.get("native_resolution", {})
+    cand_nr = cand_metrics.get("native_resolution", {})
+    ref_res = f"{ref_nr.get('width', left_img.width)}x{ref_nr.get('height', left_img.height)}"
+    cand_res = f"{cand_nr.get('width', right_img.width)}x{cand_nr.get('height', right_img.height)}"
+    ref_name = str(ref_metrics.get("name", "ref"))
+    cand_name = str(cand_metrics.get("name", "cand"))
+
+    left_header = _fit_text(f"{left_tag}: {ref_name} ({ref_res})", left_img.width)
+    right_header = _fit_text(f"{right_tag}: {cand_name} ({cand_res})", right_img.width)
+    draw.text((8, max(5, (header_h - font_size) // 2)), left_header, fill=(125, 211, 252), font=font)
+    draw.text(
+        (left_img.width + divider_w + 8, max(5, (header_h - font_size) // 2)),
+        right_header,
+        fill=(134, 239, 172),
+        font=font,
+    )
+
+    # Compact A/B delta bar in footer
+    dm = cand_metrics.get("pixel_diff_vs_ref")
+    if isinstance(dm, dict):
+        if not dm.get("pixel_diff_valid", True):
+            footer_txt = (
+                "A/B Diff: INVALID (aspect-ratio mismatch >2%)"
+                if is_en
+                else "Diff A/B: INVÁLIDO (desvio de proporção >2%)"
+            )
+        else:
+            psnr_s = "inf" if dm.get("psnr_infinite") else f"{dm.get('psnr_db')} dB"
+            if dm.get("ssim_lite") is None and dm.get("ssim_refused_reason"):
+                ssim_s = "REFUSED" if is_en else "RECUSADO"
+            else:
+                ssim_s = str(dm.get("ssim_lite"))
+            chg_lbl = "Changed(>5%)" if is_en else "Alterados(>5%)"
+            parts = [
+                f"PSNR: {psnr_s}",
+                f"SSIM: {ssim_s}",
+                f"MAE Y:{dm.get('mae_luma_0_255')} C:{dm.get('mae_chroma_0_255')}",
+                f"{chg_lbl}: {dm.get('changed_pixels_over_5pct')}%",
+            ]
+            al = dm.get("alignment")
+            if isinstance(al, dict) and al.get("enabled"):
+                if al.get("succeeded"):
+                    sx, sy = al.get("shift_xy", [0, 0])
+                    parts.append(f"Align: ({sx},{sy})px")
+                else:
+                    parts.append("Align: FAIL" if is_en else "Alinh.: FALHA")
+            footer_txt = " | ".join(parts)
+    else:
+        footer_txt = (
+            f"{left_tag} vs {right_tag} (fidelity analyzer skipped)"
+            if is_en
+            else f"{left_tag} vs {right_tag} (analisador fidelity desativado)"
+        )
+
+    footer_txt = _fit_text(footer_txt, total_w)
+    draw.text((8, total_h - footer_h + max(5, (footer_h - font_size) // 2)), footer_txt, fill=(248, 250, 252), font=font)
+    return atomic_save_png(canvas, out_path)

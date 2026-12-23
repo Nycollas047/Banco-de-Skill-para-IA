@@ -232,11 +232,39 @@ def dilate_3x3(mask: np.ndarray) -> np.ndarray:
     return v_dil
 
 
+_LAZY_SUBMODULE_EXPORTS: dict[str, tuple[str, str]] = {
+    "analyze_color": ("via.analyzers.color", "analyze_color"),
+    "analyze_fps_csv": ("via.analyzers.fps", "analyze_fps_csv"),
+    "analyze_hdr": ("via.analyzers.hdr", "analyze_hdr"),
+    "evaluate_multiscene": ("via.analyzers.multiscene", "evaluate_multiscene"),
+    "load_targets_json": ("via.analyzers.multiscene", "load_targets_json"),
+    "analyze_radiograph_reference": ("via.analyzers.radiology", "analyze_radiograph_reference"),
+    "MANDATORY_DISCLAIMER": ("via.analyzers.radiology", "MANDATORY_DISCLAIMER"),
+}
+
+
+def __getattr__(name: str):
+    if name in _LAZY_SUBMODULE_EXPORTS:
+        import importlib
+
+        mod_name, attr_name = _LAZY_SUBMODULE_EXPORTS[name]
+        mod = importlib.import_module(mod_name)
+        return getattr(mod, attr_name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
 __all__ = [
+    "MANDATORY_DISCLAIMER",
+    "analyze_color",
+    "analyze_fps_csv",
+    "analyze_hdr",
+    "analyze_radiograph_reference",
     "dilate_3x3",
+    "evaluate_multiscene",
     "gaussian_blur",
     "gaussian_blur_1d",
     "laplacian_response",
+    "load_targets_json",
     "local_max_5x5",
     "local_min_max_3x3",
     "sobel_gradients",

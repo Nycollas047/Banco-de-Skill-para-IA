@@ -1,10 +1,10 @@
 ================================================================================
-VISUAL INFERENCE ANALYZER v2.0.0 — GUIA PRATICO DE USO
+VISUAL INFERENCE ANALYZER v2.1.0 — GUIA PRATICO DE USO
 ================================================================================
 
 1. VISAO GERAL RAPIDA E REQUISITOS
 --------------------------------------------------------------------------------
-O Visual Inference Analyzer (v2.0.0) e uma ferramenta leve de diagnostico visual
+O Visual Inference Analyzer (v2.1.0) e uma ferramenta leve de diagnostico visual
 para jogos (3D realista, estilizado, pixel art, cel-shading, retro/low-poly),
 fotografias reais, ilustracoes e interfaces (UI/HUD), sem dependencia de IA
 pesada, OpenCV ou SciPy.
@@ -13,17 +13,26 @@ O que ele faz:
 - Mede densidade espacial de detalhes em grade (8 faixas), zonas esparsas,
   concentracao (Gini), balanco centro/periferia e pontos de interesse (Harris).
 - Analisa iluminacao e cor: entropia tonal (bits), limiar de Otsu + bimodalidade
-  (eta), fluxo luminoso (sombras/medios/altas), contraste efetivo (P95-P05),
-  clipping de luminancia e por canal (R/G/B), temperatura e saturacao.
-- Detecta oversharpening real (halos direcionais sem falso positivo em degraus
-  limpos de pixel art/UI) e separa ruido isotropico de detalhe estruturado.
-- Executa analise leve de Regiao de Interesse (ROI) + detector de contaminacao
-  por HUD/legendas nas bordas superior e inferior.
-- Faz comparacao A/B (Modo B) com guarda de paridade geometrica (>2% de desvio
-  de proporcao e bloqueado por padrao), PSNR monotono em float64, MAE separado
-  em luminancia/croma, SSIM-lite e alertas de inflacao/upscaling com halos.
-- Organiza o diagnostico em 5 camadas explicitas com sistema de confianca
-  calibrado (Low / Medium / High) e limites rigidos de honestidade tecnica.
+  (eta), fluxo luminoso (sombras/medios/altas), contraste efetivo (P95-P05 e
+  P99-P01 com protecao de silhueta escura intencional), clipping de luminancia e
+  por canal (R/G/B), temperatura (global e por amostra neutra), saturacao,
+  contagem exata de cores unicas, paleta dominante e deteccao de banding.
+- Detecta oversharpening real (halos direcionais com desconto previo de ruido e
+  confirmacao obrigatoria em zoom 3x para pixel_art/cel_npr/painterly), desfoque/
+  blur calibrado e ruido isotropico fraco-a-forte separado de textura fina.
+- Executa analise leve de Regiao de Interesse (ROI) com guarda de fundo minimo
+  (<10% marca como inconclusivo em vez de gerar razoes infladas) + mascara de
+  exclusao de HUD/webcam (--exclude-rect) + metadados EXIF de camera.
+- Faz comparacao A/B (Modo B) com guarda de paridade geometrica, auto-alinhamento
+  translacional opcional (--auto-align, recusando SSIM se alinhamento falhar),
+  comparativo visual lado a lado (--maps before_after), PSNR monotono em float64,
+  MAE luma/croma e SSIM-lite.
+- Verifica telemetria de FPS/frametime via CSV (--fps-csv: PresentMon, CapFrameX,
+  MangoHud), HDR real (--check-hdr / PNG 16-bit PQ/HLG), calibracao multi-cena
+  (--multiscene-targets) e referencia tonal de radiografias (--radiograph; nunca
+  para diagnostico medico).
+- Organiza o diagnostico em 5 camadas explicitas com etiqueta epistemica em cada
+  alerta ("medido" / "provavel" / "nao deu para medir") e confianca calibrada.
 
 Requisitos minimos:
 - Python >= 3.10
@@ -150,25 +159,67 @@ por "visual-inference-analyzer" caso tenha usado "pip install -e .".)
   # Rotulos de exibicao em ingles (--lang en) ou portugues (--lang pt, padrao):
   python3 scripts/analyze_visual_inference.py cena.png --lang en --no-overlay
 
+3.8. Novos recursos da v2.1 (exclusao de HUD, antes/depois, FPS CSV, HDR, etc.):
+
+  # Excluir retangulos de HUD/webcam (coordenadas x,y,w,h em %; flag repetivel):
+  python3 scripts/analyze_visual_inference.py gameplay.png \
+    --exclude-rect 0,0,100,12 --exclude-rect 80,75,20,25 --out-dir ./saida
+
+  # Comparacao A/B com imagem unica lado a lado (ANTES | DEPOIS) e auto-alinhamento:
+  python3 scripts/analyze_visual_inference.py antes.png depois.png \
+    --auto-align --out-dir ./saida_ab --maps before_after,diff
+
+  # Medir temperatura de luz em superficie neutra (ponto x,y ou caixa x,y,w,h em %):
+  python3 scripts/analyze_visual_inference.py foto.jpg \
+    --style photo --neutral-sample 50,50 --no-overlay
+
+  # Verificar FPS/frametime a partir de CSV (PresentMon, CapFrameX ou MangoHud;
+  # funciona sozinho sem precisar passar imagem):
+  python3 scripts/analyze_visual_inference.py --fps-csv presentmon.csv --json
+
+  # Verificar HDR real (PQ/HLG, pico em nits, >203 nits, gama ampla):
+  python3 scripts/analyze_visual_inference.py captura_hdr.png --check-hdr --no-overlay
+
+  # Calibracao multi-cena com alvos e deteccao de regressao cruzada:
+  python3 scripts/analyze_visual_inference.py caverna.png floresta.png \
+    --multiscene-targets alvos.json --multiscene-baseline antes.json --no-overlay
+
+  # Referencia tonal/ruido/desfoque em radiografia (SOMENTE calibracao — NAO E
+  # DIAGNOSTICO MEDICO; preserva >8-bit e aplica guarda de privacidade PHI):
+  python3 scripts/analyze_visual_inference.py --radiograph rx_16bit.png --json
+
 
 4. RESUMO DE TODAS AS FLAGS CLI E DOS ARTEFATOS GERADOS
 --------------------------------------------------------------------------------
 4.1. Flags CLI disponiveis:
-  images                  Um ou mais caminhos de imagem (1a = referencia no Modo B).
+  images                  Um ou mais caminhos de imagem (opcional se usar --fps-csv
+                          ou --radiograph; 1a imagem = referencia no Modo B).
   --grid COLSxROWS        Grade espacial entre 2x2 e 64x64 (padrao: 16x9; 12x9 p/ 4:3).
   --analysis-width N      Dimensao maxima de analise em px: 0 (nativo) ou >= 64
                           (padrao: 1280; preserva proporcao sem distorcao).
   --crop T,R,B,L          Recorte externo em % finitas (cada lado <50, somas
                           opostas <85, area final >= 32px). Roda antes do auto-trim.
+  --exclude-rect x,y,w,h  Exclui retangulo(s) interno(s) (HUD/webcam) em % 0..100
+                          (repetivel ou separado por ';').
   --auto-trim-bars        Remove automaticamente barras pretas letterbox/pillarbox.
-  --analyzers LISTA       Modulos executados: all (padrao) ou subconjunto separado
-                          por virgula de: spatial, photometric, sharpness,
-                          fidelity, roi.
+  --analyzers LISTA       Modulos executados: all (padrao: spatial,photometric,
+                          sharpness,fidelity,roi,color) ou subconjunto incluindo hdr.
+  --check-hdr             Forca verificacao HDR (PQ/HLG, nits, wide-gamut) mesmo em 8-bit.
+  --fps-csv ARQUIVO       Log CSV de frametime/FPS (PresentMon/CapFrameX/MangoHud).
+  --fps-source DICA       Dica opcional para --fps-csv (auto, presentmon, capframex,
+                          mangohud, video).
   --roi MODO              Modo ROI: auto (padrao), thirds, off ou caixa x,y,w,h (%).
   --style ESTILO          Estilo artistico: auto (padrao), photorealistic,
                           painterly, cel_npr, pixel_art, low_poly, photo, ui.
   --align-mode MODO       Alinhamento no Modo B se proporcao diferir >2%:
                           error (padrao, recusa diff distorcido), letterbox, stretch.
+  --auto-align            Auto-alinhamento translacional no Modo B (recusa SSIM se falhar).
+  --neutral-sample SPEC   Mede temperatura/tint em ponto neutro 'x,y' ou caixa 'x,y,w,h' (%).
+  --multiscene-targets F  JSON de faixas-alvo para relatorio multi-cena.
+  --multiscene-baseline F JSON VIA anterior para detectar regressoes entre cenas.
+  --radiograph ARQUIVO    Referencia de calibracao tonal/ruido/blur em radiografia
+                          (NAO E DIAGNOSTICO MEDICO; guarda PHI para DICOM).
+  --allow-8bit-downscale  Opt-in explicito para reducao 8-bit em --radiograph.
   --alpha-bg COR          Fundo para alpha-compositing de RGBA/LA/P transparente:
                           gray (padrao, 128,128,128), black, white.
   --max-megapixels N      Limite de seguranca em megapixels antes da decodificacao
@@ -176,13 +227,14 @@ por "visual-inference-analyzer" caso tenha usado "pip install -e .".)
   --out-dir PASTA         Diretorio para salvar os mapas PNG.
   --maps LISTA            Mapas seletivos: default (heatmap,zoom_check), all, none
                           ou subconjunto de: heatmap, zoom_check, keypoints,
-                          light_flow, binary_entropy, diff (ou diff_map), roi.
+                          light_flow, binary_entropy, diff (diff_map), roi,
+                          before_after (alias: comparison).
   --extra-maps            Atalho retrocompativel: adiciona keypoints, light_flow,
                           binary_entropy e diff ao --out-dir.
   --no-overlay            Nao gera nenhum PNG e nem importa o modulo de renderizacao.
   --overwrite             Sobrescreve arquivos existentes em --out-dir (sem esta
                           flag, o script adiciona sufixos seguros _1, _2, etc.).
-  --lang pt|en            Idioma dos rotulos legados de risco/temperatura (padrao: pt).
+  --lang pt|en            Idioma dos rotulos e etiquetas epistemicas (padrao: pt).
   --json                  Imprime somente JSON estrito no stdout (allow_nan=False).
                           Em caso de erro, retorna exit code 1 e {"error": {...}}.
   --json-out ARQUIVO      Grava o JSON estrito atomicamente em arquivo.
@@ -199,6 +251,8 @@ por "visual-inference-analyzer" caso tenha usado "pip install -e .".)
                           leitura de entropia tonal em bits.
   *_diff.png              Mapa amplificado de diferenca pixel a pixel (somente Modo B).
   *_roi.png               Sobreposicao da caixa de ROI detectada/definida + centroide.
+  *_before_after.png      Imagem unica lado a lado (ANTES | DEPOIS) com barra de
+                          deltas A/B (PSNR, SSIM, MAE, % alterado, alinhamento).
 
 Nota sobre integridade de entrada:
 - Orientacao EXIF (fotos de celular) e aplicada automaticamente antes do recorte.
@@ -258,17 +312,18 @@ Para executar categorias especificas:
   pytest -v evaluations/regression/    # Compatibilidade v1.2 e zoom 3x nativo
   pytest -v evaluations/performance/   # Execucao seletiva, RAM e tempo
   pytest -v evaluations/stress/        # 4K, banners extremos, 8x8 e streaming
+  pytest -v evaluations/calibration/   # Gabarito calibrado v2.1 (ondas 1 e 2)
 
-Resultado esperado na v2.0.0: 74 passed, 0 failed, 0 skipped, 0 warnings.
+Resultado esperado na v2.1.0: todos os testes passam (0 failed, 0 skipped).
 
 
 7. LIMITACOES CONHECIDAS (HONESTIDADE TECNICA)
 --------------------------------------------------------------------------------
-- Analise temporal e de video (Modo C) AINDA NAO IMPLEMENTADA na v2.0.0:
-  Passar multiplos frames sequenciais hoje executa comparacao estatica (Modo B)
-  contra o 1o frame. Nao e possivel medir FPS real, frame pacing, TAA smearing,
-  stutter ou shimmering temporal a partir de uma imagem estatica (o estudo de
-  viabilidade para uma futura Fase 2 esta em references/visual-inference-theory.md).
+- Portao de aprovacao obrigatorio: antes de alterar qualquer coisa no projeto do
+  usuario, apresente problema, mudanca, risco e verificacao, e aguarde aprovacao.
+- Analise temporal de video quadro-a-quadro continua fora de escopo: para medir
+  FPS/frametime real e stutter, use --fps-csv com logs do PresentMon, CapFrameX
+  ou MangoHud (nunca infira FPS de um unico frame estatico).
 - Pontos de interesse (Harris) e densidade de bordas NAO equivalem diretamente
   a "qualidade visual" nem a inferencia humana Gestalt: ruido, aliasing, texto de
   HUD e halos podem inflar contagens — sempre combine metricas + zoom_check 3x.

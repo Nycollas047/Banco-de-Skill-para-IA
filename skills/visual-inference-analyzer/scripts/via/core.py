@@ -9,7 +9,7 @@ import tempfile
 import warnings
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Iterator, Sequence
 
 import numpy as np
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -161,6 +161,114 @@ def parse_roi_spec(spec: str) -> tuple[str, tuple[float, float, float, float] | 
         ) from exc
 
 
+def parse_exclude_rects(
+    specs: Sequence[str] | str | None,
+) -> list[tuple[float, float, float, float]]:
+    """Parse one or more '--exclude-rect x,y,w,h' percentage specs (supports ';' separators)."""
+    if specs is None:
+        return []
+    raw_items: list[str] = [specs] if isinstance(specs, str) else list(specs)
+    rects: list[tuple[float, float, float, float]] = []
+    for item in raw_items:
+        for chunk in item.split(";"):
+            s = chunk.strip()
+            if not s:
+                continue
+            try:
+                raw_parts = s.split(",")
+                if len(raw_parts) != 4:
+                    raise ValueError("expected 4 comma-separated percentages 'x,y,w,h'")
+                x, y, w, h = [float(p.strip()) for p in raw_parts]
+                if not all(math.isfinite(v) for v in (x, y, w, h)):
+                    raise ValueError("exclude rect values must be finite")
+                if x < 0.0 or y < 0.0 or w <= 0.0 or h <= 0.0 or (x + w) > 100.0 or (y + h) > 100.0:
+                    raise ValueError("exclude rect must satisfy x,y>=0, w,h>0, x+w<=100, y+h<=100")
+                rects.append((x, y, w, h))
+            except ValueError as exc:
+                raise ValidationError(
+                    "invalid_exclude_rect",
+                    f"Invalid --exclude-rect specification {s!r}: {exc}.",
+                    {"exclude_rect": s},
+                ) from exc
+    return rects
+
+
+def build_exclude_mask(
+    width: int,
+    height: int,
+    rects_pct: Sequence[tuple[float, float, float, float]] | None,
+) -> tuple[np.ndarray | None, dict[str, Any]]:
+    """Build a boolean exclude_mask (True = excluded pixel) on (height, width) canvas.
+
+    Returns (mask_or_none, metadata_dict). Raises ValidationError if excluded area >= 99%.
+    """
+    if width < 1 or height < 1:
+        raise ValidationError("invalid_dimensions", f"Invalid canvas dimensions: {width}x{height}.")
+    if not rects_pct:
+        return None, {
+            "exclude_rects_pct": [],
+            "exclude_rects_px": [],
+            "excluded_area_pct": 0.0,
+        }
+
+    mask = np.zeros((height, width), dtype=np.bool_)
+    rects_pct_out: list[list[float]] = []
+    rects_px_out: list[list[int]] = []
+
+    for x, y, w, h in rects_pct:
+        x0 = max(0, min(width - 1, int(round(width * x / 100.0))))
+        y0 = max(0, min(height - 1, int(round(height * y / 100.0))))
+        x1 = max(x0 + 1, min(width, int(round(width * (x + w) / 100.0))))
+        y1 = max(y0 + 1, min(height, int(round(height * (y + h) / 100.0))))
+        mask[y0:y1, x0:x1] = True
+        rects_pct_out.append([round(float(x), 3), round(float(y), 3), round(float(w), 3), round(float(h), 3)])
+        rects_px_out.append([x0, y0, x1, y1])
+
+    excluded_pct = round(100.0 * float(mask.mean()), 2)
+    if excluded_pct >= 99.0 or bool(mask.all()):
+        raise ValidationError(
+            "exclude_mask_too_large",
+            f"Excluded rectangles cover {excluded_pct:.2f}% of the canvas; at least 1% must remain for analysis.",
+            {"excluded_area_pct": excluded_pct, "exclude_rects_pct": rects_pct_out},
+        )
+
+    return mask, {
+        "exclude_rects_pct": rects_pct_out,
+        "exclude_rects_px": rects_px_out,
+        "excluded_area_pct": excluded_pct,
+    }
+
+
+def parse_neutral_sample(
+    spec: str,
+) -> tuple[str, tuple[float, float] | tuple[float, float, float, float]]:
+    """Parse --neutral-sample: 'x,y' (point %) or 'x,y,w,h' (box %)."""
+    s = spec.strip()
+    try:
+        raw_parts = [p.strip() for p in s.split(",")]
+        if len(raw_parts) == 2:
+            x, y = float(raw_parts[0]), float(raw_parts[1])
+            if not (math.isfinite(x) and math.isfinite(y)):
+                raise ValueError("point coordinates must be finite")
+            if x < 0.0 or x > 100.0 or y < 0.0 or y > 100.0:
+                raise ValueError("point coordinates must be in [0, 100]")
+            return "point", (x, y)
+        if len(raw_parts) == 4:
+            x, y, w, h = [float(p) for p in raw_parts]
+            if not all(math.isfinite(v) for v in (x, y, w, h)):
+                raise ValueError("box values must be finite")
+            if x < 0.0 or y < 0.0 or w <= 0.0 or h <= 0.0 or (x + w) > 100.0 or (y + h) > 100.0:
+                raise ValueError("box must satisfy x,y>=0, w,h>0, x+w<=100, y+h<=100")
+            return "box", (x, y, w, h)
+        raise ValueError("expected 'x,y' or 'x,y,w,h' in percentages")
+    except ValueError as exc:
+        raise ValidationError(
+            "invalid_neutral_sample",
+            f"Invalid --neutral-sample specification {spec!r}: {exc}.",
+            {"neutral_sample": spec},
+        ) from exc
+
+
 # ---------------------------------------------------------------------------
 # Color & preprocessing helpers
 # ---------------------------------------------------------------------------
@@ -298,6 +406,112 @@ def _pillow_pixel_limit(max_megapixels: float) -> Iterator[None]:
             yield
     finally:
         Image.MAX_IMAGE_PIXELS = prev_limit
+
+
+def _exif_to_float(value: Any) -> float | None:
+    """Safely coerce a Pillow EXIF numeric/rational value into a finite float."""
+    if value is None:
+        return None
+    if isinstance(value, (list, tuple)):
+        if len(value) == 2 and all(isinstance(v, (int, float)) for v in value):
+            num, den = float(value[0]), float(value[1])
+            if den == 0.0:
+                return None
+            val = num / den
+            return val if math.isfinite(val) else None
+        if len(value) >= 1:
+            return _exif_to_float(value[0])
+        return None
+    try:
+        val = float(value)
+        return val if math.isfinite(val) else None
+    except (TypeError, ValueError, ZeroDivisionError):
+        return None
+
+
+def _exif_to_str(value: Any) -> str | None:
+    """Safely clean an EXIF string/bytes field."""
+    if value is None:
+        return None
+    if isinstance(value, bytes):
+        try:
+            text = value.decode("utf-8", errors="replace")
+        except Exception:
+            return None
+    else:
+        text = str(value)
+    cleaned = text.replace("\x00", "").strip()
+    return cleaned if cleaned else None
+
+
+def extract_camera_exif(img: Image.Image) -> dict[str, Any] | None:
+    """Extract camera EXIF fields cleanly without failing on images lacking EXIF.
+
+    Returns dict with keys (iso, exposure_time_s, f_number, focal_length_mm, camera_model)
+    when at least one field is present, or None otherwise.
+    """
+    try:
+        exif = img.getexif()
+    except Exception:
+        return None
+    if not exif:
+        return None
+
+    exif_ifd: Any = {}
+    try:
+        if hasattr(exif, "get_ifd"):
+            exif_ifd = exif.get_ifd(0x8769) or {}
+    except Exception:
+        exif_ifd = {}
+
+    def _get_tag(*tag_ids: int) -> Any:
+        for tid in tag_ids:
+            if tid in exif_ifd and exif_ifd[tid] is not None:
+                return exif_ifd[tid]
+            if tid in exif and exif[tid] is not None:
+                return exif[tid]
+        return None
+
+    # ISO: 34855 (ISOSpeedRatings/PhotographicSensitivity), 34866 (REI), 34867 (ISOSpeed)
+    raw_iso = _get_tag(34855, 34866, 34867)
+    iso_f = _exif_to_float(raw_iso)
+    iso: int | None = int(round(iso_f)) if (iso_f is not None and iso_f > 0) else None
+
+    # ExposureTime: 33434 (seconds)
+    exp_f = _exif_to_float(_get_tag(33434))
+    exposure_time_s: float | None = (
+        round(exp_f, 6) if (exp_f is not None and exp_f > 0.0) else None
+    )
+
+    # FNumber: 33437
+    fn_f = _exif_to_float(_get_tag(33437))
+    f_number: float | None = round(fn_f, 2) if (fn_f is not None and fn_f > 0.0) else None
+
+    # FocalLength: 37386 (mm)
+    fl_f = _exif_to_float(_get_tag(37386))
+    focal_length_mm: float | None = round(fl_f, 2) if (fl_f is not None and fl_f > 0.0) else None
+
+    # Make (271) & Model (272)
+    make = _exif_to_str(_get_tag(271))
+    model = _exif_to_str(_get_tag(272))
+    camera_model: str | None = None
+    if model and make:
+        camera_model = model if make.lower() in model.lower() else f"{make} {model}"
+    elif model:
+        camera_model = model
+    elif make:
+        camera_model = make
+
+    if all(v is None for v in (iso, exposure_time_s, f_number, focal_length_mm, camera_model)):
+        return None
+
+    return {
+        "iso": iso,
+        "exposure_time_s": exposure_time_s,
+        "f_number": f_number,
+        "focal_length_mm": focal_length_mm,
+        "camera_model": camera_model,
+    }
 
 
 def _detect_lossy_format(image_path: Path, orig_format: str, info: dict[str, Any]) -> tuple[bool, bool]:
@@ -474,6 +688,8 @@ def load_and_prepare_image(
                 except Exception:
                     exif_orientation = 1
 
+                camera_exif = extract_camera_exif(orig)
+
                 lossy_jpeg, lossy_input = _detect_lossy_format(image_path, orig_format, orig.info)
                 if lossy_input and not lossy_jpeg:
                     validation_warnings.append(
@@ -533,6 +749,7 @@ def load_and_prepare_image(
         "n_frames": n_frames,
         "has_alpha": conv_meta["has_alpha"],
         "bit_depth_scaled": conv_meta["bit_depth_scaled"],
+        "camera_exif": camera_exif,
     }
     if "alpha_composited_bg" in conv_meta:
         prep_meta["alpha_composited_bg"] = conv_meta["alpha_composited_bg"]

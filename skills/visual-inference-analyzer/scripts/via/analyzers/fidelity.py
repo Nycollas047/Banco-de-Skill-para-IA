@@ -7,7 +7,310 @@ from typing import Any
 
 import numpy as np
 
+from PIL import Image
+
 from via.analyzers import gaussian_blur
+
+
+def _rgb_to_luma_f32(rgb: np.ndarray) -> np.ndarray:
+    """Rec.709 float32 luminance in [0, 1] without allocating a 3-channel float32 copy."""
+    h, w = rgb.shape[:2]
+    out = np.empty((h, w), dtype=np.float32)
+    tmp = np.empty((h, w), dtype=np.float32)
+    np.multiply(rgb[:, :, 0], np.float32(0.2126 / 255.0), out=out)
+    np.multiply(rgb[:, :, 1], np.float32(0.7152 / 255.0), out=tmp)
+    out += tmp
+    np.multiply(rgb[:, :, 2], np.float32(0.0722 / 255.0), out=tmp)
+    out += tmp
+    return out
+
+
+def _overlap_slices(
+    h: int,
+    w: int,
+    dx: int,
+    dy: int,
+) -> tuple[tuple[int, int, int, int], tuple[int, int, int, int]]:
+    """Return ((ry0, ry1, rx0, rx1), (cy0, cy1, cx0, cx1)) for shift (dx, dy) where cand[y+dy, x+dx] ~= ref[y, x]."""
+    rx0 = max(0, -dx)
+    rx1 = min(w, w - dx)
+    ry0 = max(0, -dy)
+    ry1 = min(h, h - dy)
+    cx0 = rx0 + dx
+    cx1 = rx1 + dx
+    cy0 = ry0 + dy
+    cy1 = ry1 + dy
+    return (ry0, ry1, rx0, rx1), (cy0, cy1, cx0, cx1)
+
+
+def _overlap_ncc(
+    ref_luma: np.ndarray,
+    cand_luma: np.ndarray,
+    dx: int,
+    dy: int,
+    *,
+    stride: int = 1,
+) -> tuple[float, float]:
+    """Strip-chunked normalized cross-correlation and overlap % on the valid shift overlap."""
+    h, w = ref_luma.shape
+    (ry0, ry1, rx0, rx1), (cy0, cy1, cx0, cx1) = _overlap_slices(h, w, dx, dy)
+    if rx1 <= rx0 or ry1 <= ry0:
+        return 0.0, 0.0
+
+    overlap_px = (ry1 - ry0) * (rx1 - rx0)
+    overlap_pct = 100.0 * float(overlap_px) / float(max(1, h * w))
+
+    r_view = ref_luma[ry0:ry1:stride, rx0:rx1:stride]
+    c_view = cand_luma[cy0:cy1:stride, cx0:cx1:stride]
+    n = r_view.size
+    if n == 0:
+        return 0.0, 0.0
+
+    # Two-pass strip-chunked float64 accumulation keeps RAM tiny even at 4K
+    r_mean = float(r_view.mean(dtype=np.float64))
+    c_mean = float(c_view.mean(dtype=np.float64))
+
+    sum_rr = 0.0
+    sum_cc = 0.0
+    sum_rc = 0.0
+    vh = r_view.shape[0]
+    strip = 256
+    r_m32 = np.float32(r_mean)
+    c_m32 = np.float32(c_mean)
+    for y0 in range(0, vh, strip):
+        y1 = min(vh, y0 + strip)
+        rz = r_view[y0:y1] - r_m32
+        cz = c_view[y0:y1] - c_m32
+        sum_rr += float(np.sum(rz * rz, dtype=np.float64))
+        sum_cc += float(np.sum(cz * cz, dtype=np.float64))
+        sum_rc += float(np.sum(rz * cz, dtype=np.float64))
+
+    if sum_rr <= 1e-12 and sum_cc <= 1e-12:
+        return (1.0 if abs(r_mean - c_mean) < 1e-3 else 0.0), overlap_pct
+    if sum_rr <= 1e-12 or sum_cc <= 1e-12:
+        return 0.0, overlap_pct
+
+    corr = sum_rc / math.sqrt(sum_rr * sum_cc)
+    return max(-1.0, min(1.0, float(corr))), overlap_pct
+
+
+def _phase_corr_candidates(
+    ref_proxy: np.ndarray,
+    cand_proxy: np.ndarray,
+    *,
+    top_k: int = 3,
+    max_shift_frac: float = 0.65,
+) -> list[tuple[int, int]]:
+    """Estimate top-K coarse integer (dx, dy) shifts on proxy luma via windowed FFT phase correlation."""
+    ph, pw = ref_proxy.shape
+    if ph < 4 or pw < 4:
+        return [(0, 0)]
+
+    r_z = ref_proxy - np.float32(ref_proxy.mean(dtype=np.float64))
+    c_z = cand_proxy - np.float32(cand_proxy.mean(dtype=np.float64))
+    if float(np.std(r_z)) <= 1e-6 or float(np.std(c_z)) <= 1e-6:
+        return [(0, 0)]
+
+    # 2D separable Hann window suppresses cyclic wrap-around border artifacts
+    wy = np.hanning(ph).astype(np.float32)
+    wx = np.hanning(pw).astype(np.float32)
+    win = wy[:, None] * wx[None, :]
+    r_w = r_z * win
+    c_w = c_z * win
+
+    f_r = np.fft.rfft2(r_w)
+    f_c = np.fft.rfft2(c_w)
+    cross = f_c * np.conj(f_r)
+    mag = np.abs(cross)
+    max_mag = float(mag.max())
+    if max_mag <= 1e-12:
+        return [(0, 0)]
+
+    # Regularized phase spectrum prevents high-frequency noise from swamping structural phase
+    eps = 1e-4 * max_mag
+    surface = np.fft.irfft2(cross / (mag + eps), s=(ph, pw)).real
+
+    max_dx = max(1, int(round(pw * max_shift_frac)))
+    max_dy = max(1, int(round(ph * max_shift_frac)))
+
+    work = surface.copy()
+    candidates: list[tuple[int, int]] = [(0, 0)]
+    seen: set[tuple[int, int]] = {(0, 0)}
+    suppress_r = max(2, min(ph, pw) // 20)
+
+    for _ in range(top_k * 2):
+        if len(candidates) >= top_k + 1:
+            break
+        flat_idx = int(np.argmax(work))
+        py, px = divmod(flat_idx, pw)
+        if work[py, px] <= 0.0:
+            break
+
+        # Suppress local neighborhood around found peak before next pick
+        for sy in range(py - suppress_r, py + suppress_r + 1):
+            yy = sy % ph
+            for sx in range(px - suppress_r, px + suppress_r + 1):
+                work[yy, sx % pw] = -1.0
+
+        dx = px if px <= pw // 2 else px - pw
+        dy = py if py <= ph // 2 else py - ph
+        if abs(dx) <= max_dx and abs(dy) <= max_dy and (dx, dy) not in seen:
+            seen.add((dx, dy))
+            candidates.append((int(dx), int(dy)))
+
+    return candidates
+
+
+def align_images_auto(
+    ref_luma: np.ndarray,
+    cand_luma: np.ndarray,
+    ref_rgb: np.ndarray | None = None,
+    cand_rgb: np.ndarray | None = None,
+    *,
+    min_align_corr: float = 0.45,
+    min_overlap_pct: float = 50.0,
+) -> dict[str, Any]:
+    """Pure-NumPy translational auto-alignment (FFT phase correlation proxy + local NCC refinement).
+
+    Estimates integer shift ``(dx, dy)`` such that ``cand[y + dy, x + dx]`` aligns with ``ref[y, x]``.
+    If post-alignment normalized cross-correlation is below ``min_align_corr`` or valid overlap area
+    is below ``min_overlap_pct``, marks ``alignment["succeeded"] = False`` with explicit warnings.
+    """
+    if ref_luma.shape != cand_luma.shape:
+        raise ValueError(
+            f"ref_luma shape {ref_luma.shape} does not match cand_luma shape {cand_luma.shape}."
+        )
+    h, w = ref_luma.shape
+    warnings_list: list[str] = []
+
+    if h < 8 or w < 8:
+        corr0, ov0 = _overlap_ncc(ref_luma, cand_luma, 0, 0)
+        succeeded = bool(corr0 >= min_align_corr and ov0 >= min_overlap_pct)
+        if not succeeded:
+            warnings_list.append(
+                f"Auto-alignment failed on small image ({w}x{h}): correlation={corr0:.3f} < {min_align_corr:.2f}."
+            )
+        sl = (0, h, 0, w)
+        return {
+            "alignment": {
+                "enabled": True,
+                "succeeded": succeeded,
+                "shift_xy": [0, 0],
+                "correlation": round(corr0, 4),
+                "overlap_pct": round(ov0, 2),
+                "warnings": warnings_list,
+            },
+            "ref_slice": sl,
+            "cand_slice": sl,
+            "aligned_ref_luma": ref_luma if succeeded else None,
+            "aligned_cand_luma": cand_luma if succeeded else None,
+            "aligned_ref_rgb": ref_rgb if (succeeded and ref_rgb is not None) else None,
+            "aligned_cand_rgb": cand_rgb if (succeeded and cand_rgb is not None) else None,
+        }
+
+    # Stage 1: Coarse shift estimation on <=320px proxy via FFT phase correlation
+    max_proxy = 320.0
+    scale = min(1.0, max_proxy / float(max(h, w)))
+    pw = max(16, int(round(w * scale)))
+    ph = max(16, int(round(h * scale)))
+
+    if scale < 1.0:
+        r_u8 = np.clip(np.rint(ref_luma * np.float32(255.0)), 0.0, 255.0).astype(np.uint8)
+        c_u8 = np.clip(np.rint(cand_luma * np.float32(255.0)), 0.0, 255.0).astype(np.uint8)
+        r_proxy = (
+            np.asarray(Image.fromarray(r_u8, mode="L").resize((pw, ph), Image.Resampling.BOX), dtype=np.float32)
+            / np.float32(255.0)
+        )
+        c_proxy = (
+            np.asarray(Image.fromarray(c_u8, mode="L").resize((pw, ph), Image.Resampling.BOX), dtype=np.float32)
+            / np.float32(255.0)
+        )
+    else:
+        r_proxy = ref_luma
+        c_proxy = cand_luma
+
+    proxy_cands = _phase_corr_candidates(r_proxy, c_proxy, top_k=3, max_shift_frac=0.65)
+    inv_scale_x = w / float(pw)
+    inv_scale_y = h / float(ph)
+
+    # Pick best coarse candidate by strided NCC at full-res coordinates
+    eval_stride = max(1, int(round(max(h, w) / 320.0)))
+    best_dx, best_dy = 0, 0
+    best_score = -2.0
+    for pdx, pdy in proxy_cands:
+        cdx = int(round(pdx * inv_scale_x))
+        cdy = int(round(pdy * inv_scale_y))
+        corr, ov = _overlap_ncc(ref_luma, cand_luma, cdx, cdy, stride=eval_stride)
+        if ov >= 20.0 and corr > best_score:
+            best_score = corr
+            best_dx, best_dy = cdx, cdy
+
+    # Stage 2: Local refinement around coarse shift
+    if scale < 1.0:
+        rad = max(2, int(math.ceil(max(inv_scale_x, inv_scale_y) * 1.25)))
+        coarse_step = 2 if rad >= 4 else 1
+        refine_stride = max(1, min(2, eval_stride))
+        cx, cy = best_dx, best_dy
+        for dy in range(cy - rad, cy + rad + 1, coarse_step):
+            for dx in range(cx - rad, cx + rad + 1, coarse_step):
+                corr, ov = _overlap_ncc(ref_luma, cand_luma, dx, dy, stride=refine_stride)
+                if ov >= 20.0 and corr > best_score:
+                    best_score = corr
+                    best_dx, best_dy = dx, dy
+
+    # Final exact 1-pixel neighborhood search (3x3) at full resolution
+    fx, fy = best_dx, best_dy
+    final_corr, final_ov = _overlap_ncc(ref_luma, cand_luma, fx, fy, stride=1)
+    for dy in range(fy - 1, fy + 2):
+        for dx in range(fx - 1, fx + 2):
+            if dx == fx and dy == fy:
+                continue
+            corr, ov = _overlap_ncc(ref_luma, cand_luma, dx, dy, stride=1)
+            if ov >= 20.0 and corr > final_corr:
+                final_corr = corr
+                final_ov = ov
+                best_dx, best_dy = dx, dy
+
+    # Also verify (0, 0) at full resolution in case exact zero shift beats noisy peak
+    corr0, ov0 = _overlap_ncc(ref_luma, cand_luma, 0, 0, stride=1)
+    if corr0 >= final_corr - 1e-5:
+        final_corr = corr0
+        final_ov = ov0
+        best_dx, best_dy = 0, 0
+
+    succeeded = bool(final_corr >= min_align_corr and final_ov >= min_overlap_pct)
+    if final_ov < min_overlap_pct:
+        warnings_list.append(
+            f"Auto-alignment failed: overlapping area {final_ov:.1f}% is below minimum {min_overlap_pct:.1f}% "
+            f"(estimated shift dx={best_dx}, dy={best_dy})."
+        )
+    if final_corr < min_align_corr:
+        warnings_list.append(
+            f"Auto-alignment failed: post-alignment correlation {final_corr:.3f} is below minimum {min_align_corr:.2f} "
+            f"(estimated shift dx={best_dx}, dy={best_dy})."
+        )
+
+    ref_sl, cand_sl = _overlap_slices(h, w, best_dx, best_dy)
+    ry0, ry1, rx0, rx1 = ref_sl
+    cy0, cy1, cx0, cx1 = cand_sl
+
+    alignment_info: dict[str, Any] = {
+        "enabled": True,
+        "succeeded": succeeded,
+        "shift_xy": [int(best_dx), int(best_dy)],
+        "correlation": round(float(final_corr), 4),
+        "overlap_pct": round(float(final_ov), 2),
+        "warnings": warnings_list,
+    }
+    return {
+        "alignment": alignment_info,
+        "ref_slice": ref_sl,
+        "cand_slice": cand_sl,
+        "aligned_ref_luma": ref_luma[ry0:ry1, rx0:rx1] if succeeded else None,
+        "aligned_cand_luma": cand_luma[cy0:cy1, cx0:cx1] if succeeded else None,
+        "aligned_ref_rgb": ref_rgb[ry0:ry1, rx0:rx1] if (succeeded and ref_rgb is not None) else None,
+        "aligned_cand_rgb": cand_rgb[cy0:cy1, cx0:cx1] if (succeeded and cand_rgb is not None) else None,
+    }
 
 
 def check_geometric_parity(
@@ -61,10 +364,58 @@ def compute_pixel_diff(
     need_diff_map: bool = True,
     compute_ssim: bool = True,
     native_pixel_exact: bool = False,
+    auto_align: bool = False,
+    min_align_corr: float = 0.45,
 ) -> tuple[dict[str, Any], np.ndarray | None]:
-    """Chunked low-RAM pixel diff with strictly monotonic float64 PSNR, luma/chroma MAE, and SSIM-lite."""
-    h, w = ref_arr.shape[:2]
-    per_px_diff = np.empty((h, w), dtype=np.float32) if need_diff_map else None
+    """Chunked low-RAM pixel diff with strictly monotonic float64 PSNR, luma/chroma MAE, SSIM-lite, and optional translational auto-alignment."""
+    orig_h, orig_w = ref_arr.shape[:2]
+
+    alignment_info: dict[str, Any] = {
+        "enabled": False,
+        "succeeded": False,
+        "shift_xy": [0, 0],
+        "correlation": None,
+        "overlap_pct": None,
+        "warnings": [],
+    }
+    ssim_refused_reason: str | None = None
+    ref_slice = (0, orig_h, 0, orig_w)
+    work_ref = ref_arr
+    work_cand = cand_arr
+    work_ref_luma = ref_luma
+    work_cand_luma = cand_luma
+    eff_native_exact = native_pixel_exact
+
+    if auto_align:
+        r_luma = ref_luma if ref_luma is not None else _rgb_to_luma_f32(ref_arr)
+        c_luma = cand_luma if cand_luma is not None else _rgb_to_luma_f32(cand_arr)
+        align_res = align_images_auto(
+            r_luma,
+            c_luma,
+            ref_arr,
+            cand_arr,
+            min_align_corr=min_align_corr,
+        )
+        alignment_info = align_res["alignment"]
+        if alignment_info["succeeded"]:
+            ref_slice = align_res["ref_slice"]
+            assert align_res["aligned_ref_rgb"] is not None
+            assert align_res["aligned_cand_rgb"] is not None
+            work_ref = align_res["aligned_ref_rgb"]
+            work_cand = align_res["aligned_cand_rgb"]
+            work_ref_luma = align_res["aligned_ref_luma"]
+            work_cand_luma = align_res["aligned_cand_luma"]
+            if alignment_info["shift_xy"] != [0, 0]:
+                eff_native_exact = False
+        else:
+            ssim_refused_reason = "alignment_failed"
+            eff_native_exact = False
+            work_ref_luma = r_luma
+            work_cand_luma = c_luma
+
+    h, w = work_ref.shape[:2]
+    per_px_diff = np.zeros((orig_h, orig_w), dtype=np.float32) if need_diff_map else None
+    ry0_off, _, rx0_off, _ = ref_slice
 
     sum_abs = 0.0
     sum_sq = 0.0
@@ -76,8 +427,8 @@ def compute_pixel_diff(
     strip = 256
     for y0 in range(0, h, strip):
         y1 = min(h, y0 + strip)
-        r_s = ref_arr[y0:y1].astype(np.float32)
-        c_s = cand_arr[y0:y1].astype(np.float32)
+        r_s = work_ref[y0:y1].astype(np.float32)
+        c_s = work_cand[y0:y1].astype(np.float32)
         signed = r_s - c_s
         abs_d = np.abs(signed)
 
@@ -106,7 +457,7 @@ def compute_pixel_diff(
         px_mean = abs_d.mean(axis=2)
         changed_count += int((px_mean > np.float32(12.75)).sum())
         if per_px_diff is not None:
-            per_px_diff[y0:y1] = px_mean
+            per_px_diff[ry0_off + y0 : ry0_off + y1, rx0_off : rx0_off + w] = px_mean
 
     total_px = max(1, h * w)
     total_vals = total_px * 3
@@ -125,16 +476,16 @@ def compute_pixel_diff(
         psnr_infinite = False
 
     ssim_lite: float | None = None
-    if compute_ssim:
+    if compute_ssim and ssim_refused_reason is None:
         if mse == 0.0:
             ssim_lite = 1.0
-        elif ref_luma is not None and cand_luma is not None:
-            ssim_lite = compute_ssim_lite(ref_luma, cand_luma)
+        elif work_ref_luma is not None and work_cand_luma is not None:
+            ssim_lite = compute_ssim_lite(work_ref_luma, work_cand_luma)
 
     metrics: dict[str, Any] = {
         "pixel_diff_valid": True,
         "geometric_mismatch": False,
-        "native_pixel_exact": native_pixel_exact,
+        "native_pixel_exact": eff_native_exact,
         "mae_0_255": round(mae, 2),
         "mae_luma_0_255": round(mae_luma, 2),
         "mae_chroma_0_255": round(mae_chroma, 2),
@@ -143,7 +494,14 @@ def compute_pixel_diff(
         "ssim_lite": ssim_lite,
         "changed_pixels_over_5pct": round(changed_5pct, 2),
         "changed_pixels_pct": round(changed_5pct, 2),
+        "alignment": alignment_info,
     }
+    if auto_align:
+        metrics["alignment_succeeded"] = bool(alignment_info["succeeded"])
+        if ssim_refused_reason is not None:
+            metrics["ssim_refused_reason"] = ssim_refused_reason
+            if alignment_info["warnings"]:
+                metrics["warning"] = " ".join(alignment_info["warnings"])
     return metrics, per_px_diff
 
 

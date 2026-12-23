@@ -12,7 +12,7 @@ description: >-
 
 # Visual Inference Analyzer
 
-Version 2.0.0 · Lightweight pure NumPy + Pillow perceptual QA, 5-layer diagnostics, and validated A/B fidelity
+Version 2.1.0 · Lightweight pure NumPy + Pillow perceptual QA, 5-layer diagnostics, and validated A/B fidelity
 
 Separate **objective pixel measurements** from **human perceptual inference**, execute only the analyzers and maps needed, and translate corroborated signals into concrete project decisions (`P0 / P1 / P2`). Never soften real defects with polite filler, never misread intentional art style as a bug, and never claim `High` confidence when input data or context is insufficient.
 
@@ -21,8 +21,8 @@ Read [visual-inference-theory.md](./references/visual-inference-theory.md) for m
 ## Modes
 
 - **Mode A — Single image audit:** Spatial density grid (`detail_gini`, `center_periphery_ratio`, Harris `IP/MP`), lightweight ROI & border HUD check, photometric/Otsu bimodality/clipping, directional oversharpening + noise-vs-detail separation, and 5-layer diagnostics (`P0/P1/P2`).
-- **Mode B — A/B comparison (2+ images):** First image is the `100%` reference. Enforces a **Geometric Parity Guard** (`> 2%` aspect-ratio delta refuses silent stretched pixel diff under default `--align-mode error`), computes relative interest-point retention (`%`), strictly monotonic `float64` `PSNR` (`null` + `psnr_infinite=true` when bit-identical), luma/chroma `MAE`, `SSIM-lite`, `% changed`, and both `oversharpening_inflation_warning` (`<= ref` pixels) and `upscaled_oversharpening_warning` (`> ref` pixels).
-- **Mode C — Temporal / Motion / FPS (NOT implemented in v2.0.0):** Full video and multi-frame temporal analysis is **not yet implemented** in code (see the Temporal Analysis Feasibility Study in [visual-inference-theory.md](./references/visual-inference-theory.md)). Passing multiple frames to the script executes static Mode B comparison against image 1. Never infer runtime FPS, temporal shimmer, TAA smearing, or stutter from a single static image (`temporal confidence = 0.0 / Low`).
+- **Mode B — A/B comparison (2+ images):** First image is the `100%` reference. Enforces a **Geometric Parity Guard** (`> 2%` aspect-ratio delta refuses silent stretched pixel diff under default `--align-mode error`), supports optional translational auto-alignment (`--auto-align`, refusing SSIM if alignment fails), computes relative interest-point retention (`%`), strictly monotonic `float64` `PSNR` (`null` + `psnr_infinite=true` when bit-identical), luma/chroma `MAE`, `SSIM-lite`, `% changed`, and both `oversharpening_inflation_warning` (`<= ref` pixels) and `upscaled_oversharpening_warning` (`> ref` pixels).
+- **Mode C — Temporal / FPS CSV Telemetry (`--fps-csv`):** Parses real frametime CSV logs (**PresentMon**, **CapFrameX**, **MangoHud**, or generic CSVs) standalone or alongside images (`avg/median/1%/0.1% low FPS`, `p99/p99.9 ms`, stutter spikes, pacing CV, video-container caveat). Full multi-frame video temporal analysis is still out of scope: never infer runtime FPS, temporal shimmer, TAA smearing, or stutter from a single static image (`temporal confidence = 0.0 / Low`).
 
 ## Fast 4-step workflow
 
@@ -30,19 +30,27 @@ Read [visual-inference-theory.md](./references/visual-inference-theory.md) for m
    ```bash
    python3 ./scripts/analyze_visual_inference.py <img_or_ref> [others...] --out-dir <dir>
    ```
-   - **Source hygiene:** EXIF orientation is auto-applied before cropping; 16-bit (`I;16`/`I`) and 32-bit float (`F`) modes are safely scaled; `RGBA`/`LA`/`P` transparency is alpha-composited onto `--alpha-bg gray|black|white` (default `gray`). Strip overlays with `--crop T,R,B,L` (finite %, each `<50`, opposing sums `<85`, runs first) and/or `--auto-trim-bars`. Cap decode size with `--max-megapixels` (default `50.0`).
+   - **Source hygiene:** EXIF orientation is auto-applied before cropping, and real camera EXIF metadata (`iso`, `exposure_time_s`, `f_number`, `focal_length_mm`, `camera_model`) is extracted cleanly into L1 `objective_measurements` when present (contextualizing high-ISO noise and slow-shutter blur in photos); 16-bit (`I;16`/`I`) and 32-bit float (`F`) modes are safely scaled; `RGBA`/`LA`/`P` transparency is alpha-composited onto `--alpha-bg gray|black|white` (default `gray`). Strip outer overlays with `--crop T,R,B,L` (finite %, each `<50`, opposing sums `<85`, runs first) and/or `--auto-trim-bars`, or mask inner HUD/webcam rectangles with repeatable `--exclude-rect x,y,w,h` (% coordinates `0..100`, also supports `;`-separated rects). Cap decode size with `--max-megapixels` (default `50.0`).
    - **Resolution & aspect safety:** `--analysis-width` defaults to `1280` (caps both width & height using aspect-safe `BOX` downscale / `BILINEAR` upscale, no `BICUBIC` ringing); pass `0` for native viewport analysis or `>= 64`. `zoom_check` 3× ALWAYS crops from the **native cropped viewport** (not the downsampled analysis buffer).
    - **Grid & style prior:** Match grid aspect with `--grid 16x9` (default), `12x9` (`4:3`), `12x12` (square), `9x16` (portrait; `2x2..64x64`, clamped automatically on tiny images). Supply `--style auto|photorealistic|painterly|cel_npr|pixel_art|low_poly|photo|ui` when known to calibrate style-aware triage and lift the `style_auto_intent` confidence cap.
    - **Selective execution (stay light):**
-     - `--analyzers all` (default) or any comma subset of `spatial,photometric,sharpness,fidelity,roi`.
-     - `--roi auto|thirds|off|x,y,w,h` (default `auto` lightweight `160x90` saliency proxy + border HUD contamination detector).
-     - `--maps default` (`heatmap,zoom_check`) or selective subset of `heatmap,zoom_check,keypoints,light_flow,binary_entropy,diff,roi` (or `all` / `none`). `--extra-maps` remains as a backward-compatible alias adding `keypoints,light_flow,binary_entropy,diff`. `--no-overlay` skips all PNG generation and avoids importing the renderer.
-     - Mode B aspect alignment: `--align-mode error|letterbox|stretch` (default `error`).
-     - Output controls: `--json` (strict `allow_nan=False` stdout; structured `{"error": ...}` with exit code 1 on failure), `--json-out <path>` (atomic write), `--overwrite` (disable collision-safe `_1/_2` filename suffixing), `--lang pt|en` (legacy display labels, default `pt`).
+     - `--analyzers all` (default: `spatial,photometric,sharpness,fidelity,roi,color`) or any comma subset of `spatial,photometric,sharpness,fidelity,roi,color,hdr`.
+     - `--check-hdr` forces HDR verification (`PQ`/`HLG` metadata, peak nits, `>203 nits` %, wide gamut outside sRGB; also auto-checked safely when bit depth `> 8` or PNG HDR chunks are present). On 8-bit SDR or untagged files, reports explicit `unverifiable` / `sdr_only` (`não verificável`).
+     - `--fps-csv <path>` (optional `--fps-source auto|presentmon|capframex|mangohud|video`) verifies frametime/FPS telemetry standalone (no image required) or alongside images.
+     - `--neutral-sample x,y` or `x,y,w,h` measures light temperature & tint strictly from a user-specified neutral gray/stone reference patch (warns when clipped/saturated/too dark).
+     - `--multiscene-targets <targets.json>` (+ optional `--multiscene-baseline <prior.json>`) evaluates multi-scene target ranges and flags cross-scene regressions.
+     - `--radiograph <path>` runs grayscale radiograph tonal/contrast/noise/blur calibration reference ONLY (preserves `>8-bit` dynamic range, enforces DICOM PHI privacy guard, excludes non-transferable color/lighting metrics; **NEVER for medical diagnosis**).
+     - `--roi auto|thirds|off|x,y,w,h` (default `auto` lightweight `160x90` saliency proxy + border HUD contamination detector; marks ROI comparison `inconclusive` when background `< 10%` instead of emitting inflated ratios).
+     - `--maps default` (`heatmap,zoom_check`) or selective subset of `heatmap,zoom_check,keypoints,light_flow,binary_entropy,diff,roi,before_after` (alias `comparison`, or `all` / `none`). `before_after` generates a single side-by-side labeled `ANTES/DEPOIS` (`BEFORE/AFTER`) PNG with compact A/B delta bar in Mode B. `--extra-maps` remains as a backward-compatible alias adding `keypoints,light_flow,binary_entropy,diff`. `--no-overlay` skips all PNG generation and avoids importing the renderer.
+     - Mode B aspect alignment: `--align-mode error|letterbox|stretch` (default `error`), plus `--auto-align` for translational shift correction (refuses SSIM on alignment failure).
+     - Output controls: `--json` (strict `allow_nan=False` stdout; structured `{"error": ...}` with exit code 1 on failure), `--json-out <path>` (atomic write), `--overwrite` (disable collision-safe `_1/_2` filename suffixing), `--lang pt|en` (display & epistemic labels, default `pt`).
    - If Python/local files are unavailable, run visual-only inspection and mark all observations as **visual estimates**.
 2. **Classify style & dominant perceptual pillar:** Identify style (`3D Photorealistic`, `3D Painterly`, `Cel-Shading/NPR`, `Pixel Art`, `Retro/Low-Poly`, `Real Photo`, `UI/Diagram`) and which pillar carries perception (*density*, *lighting/PBR*, *silhouette/negative space*, or *motion/camera*).
 3. **Triangulate (`Numbers × Heatmap × Native Zoom 3×`):** Inspect the original image, `heatmap`, and native-res `zoom_check` (plus selective extra maps only when needed) before concluding. Use `estimated_noise_sigma` + `edge_coherence` (`noise_dominated`) and native 3× zoom to classify strong edges into one of **4 causes**: *artificial oversharpening halos*, *stylized ink outlines*, *pixel-art step grid (check non-integer scaling + JPEG)*, or *isotropic noise / dithering*.
-4. **Deliver explicit 5-layer diagnostics & ranked decisions (`P0 / P1 / P2`):** Keep measurements, math, perception, hypotheses, and fixes strictly separated, and state the calibrated confidence level and limitations.
+4. **Deliver explicit 5-layer diagnostics & ranked decisions (`P0 / P1 / P2`):** Keep measurements, math, perception, hypotheses, and fixes strictly separated, tag every alert/diagnosis with its explicit epistemic certainty (`medido` / `provável` / `não deu para medir`, i.e. `measured` / `probable` / `unmeasurable`), and state the calibrated confidence level and limitations. For `pixel_art`, `cel_npr`, and `painterly`, never issue an automatic `P1` oversharpening verdict directly — require native 3× zoom confirmation first (`zoom_verification_required=true`).
+5. **Mandatory approval gate before any modification (Portão obrigatório de aprovação):**
+   - **PT:** **Antes de alterar qualquer coisa, apresente problema, mudança, risco e verificação, e aguarde a aprovação do usuário.**
+   - **EN:** **Before changing anything, present the problem, proposed change, risk, and verification plan, and wait for the user's approval.**
 
 ## What each signal points to in your project
 
@@ -65,7 +73,7 @@ Match the user's language and keep the 5 diagnostic layers explicitly separated 
 1. **L1 — Objective Measurements & Hygiene:** Native resolution, cropped viewport, analysis canvas (`downsampled` flag), format/bit-depth/EXIF/alpha/lossy preconditions, and raw numeric metrics with exact units (zero verdicts).
 2. **L2 — Mathematical Interpretations:** Domain-neutral signal properties (histogram spread, Otsu `eta` bimodality, Gini clustering, isotropic noise vs coherent edges, luma/chroma diff).
 3. **L3 — Perceptual Inferences:** Calibrated visual perception hypotheses (`indicates` / `suggests`) combining L1+L2, style pillar, ROI deltas, and native 3× zoom observations.
-4. **L4 — Probable Diagnoses (`P0 / P1 / P2`) & Confidence:** Ranked root-cause hypotheses with `supporting_evidence`, mandatory `alternative_explanations`, and calibrated `Confidence` (`Low | Medium | High`, score, evidence, and active limitations/hard caps).
+4. **L4 — Probable Diagnoses (`P0 / P1 / P2`) & Confidence:** Ranked root-cause hypotheses with explicit `epistemic_status` / `epistemic_label` (`medido` / `provável` / `não deu para medir`, or `measured` / `probable` / `unmeasurable`), `supporting_evidence`, mandatory `alternative_explanations`, and calibrated `Confidence` (`Low | Medium | High`, score, evidence, and active limitations/hard caps).
 5. **L5 — Correction Recommendations:** Concrete fixes (`target_domain`, `action`, `verification_step`) prioritized by visual ROI, plus clickable links to generated artifacts.
 
 ## Resource budget (measured v2.0.0)
@@ -75,7 +83,10 @@ Match the user's language and keep the 5 diagnostic layers explicitly separated 
 
 ## Guardrails
 
+- **Mandatory approval gate:** Antes de alterar qualquer coisa, apresente problema, mudança, risco e verificação, e aguarde a aprovação do usuário. *(Before changing anything, present the problem, proposed change, risk, and verification plan, and wait for the user's approval.)*
 - Never invent pixel counts, internal game resolutions, camera EXIF, or runtime FPS not visible or supplied.
+- Never emit an automatic `P1` oversharpening defect verdict for `pixel_art`, `cel_npr`, or `painterly` without native 3× zoom confirmation (`zoom_verification_required=true`); always account for drawn/pixel edges and video compression.
+- Always tag every alert/diagnosis with its explicit epistemic certainty (`measured` / `probable` / `unmeasurable` — `medido` / `provável` / `não deu para medir`).
 - Never claim `High` confidence (`>= 0.75`) when any hard cap is active: lossy input (`<=0.65`), downsampled analysis (`<=0.65`), `--style auto` (`<=0.60`), unverified edge triage before native 3× zoom (`<=0.65`), auto/thirds ROI (`<=0.65`), `<128px` / `<50` edges (`<=0.35`), Mode B geometric mismatch (`0.0`), or temporal claims from a single static frame (`0.0`).
 - Never silently stretch mismatched aspect ratios in Mode B, and never treat Harris corner counts (`interest_points`) or raw tracker density as equivalent to human visual quality or Gestalt inference.
 - Never generate extra maps unless lighting, silhouette, ROI, or A/B pixel diff actually needs visual proof (`--maps` selects only what is needed).
