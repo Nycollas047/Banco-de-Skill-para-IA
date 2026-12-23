@@ -1,0 +1,4 @@
+interface:
+  display_name: "Lexical Text Decomposer"
+  short_description: "Decomposição de texto e código, sem misturar métodos"
+  default_prompt: "Use $lexical-text-decomposer para analisar linguisticamente este texto ou decompor estaticamente este código: [cole o conteúdo]."

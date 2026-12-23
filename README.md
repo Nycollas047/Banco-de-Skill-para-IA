@@ -1,0 +1,74 @@
+# Banco de Skill para IA
+
+Um lugar único para guardar, validar e instalar skills para assistentes de IA.
+Uma **skill** é uma pasta com um arquivo `SKILL.md`: instruções que a IA segue em um tipo de tarefa.
+
+## Como as peças se encaixam
+
+```
+modelos/skill/  ──(novo)──▶  skills/<nome>/  ──(validar)──▶  (empacotar)  ──▶  dist/<nome>.zip
+                                  │                                               │
+                                  └── copiar a pasta ──▶ Claude Code / Codex      └──▶ app do Claude
+```
+
+| Caminho | O que é |
+| --- | --- |
+| `skills/` | O banco: uma pasta por skill |
+| `modelos/skill/` | Ponto de partida para uma skill nova |
+| `scripts/banco.py` | Cria, valida e empacota (só precisa de Python 3) |
+| `dist/` | Pacotes gerados (não vai para o Git) |
+
+## Skills disponíveis
+
+| Skill | Para que serve |
+| --- | --- |
+| [`lexical-text-decomposer`](skills/lexical-text-decomposer/SKILL.md) | Decompõe texto palavra por palavra e, com confirmação, código token por token |
+
+## Começar a usar
+
+Baixe o repositório (`git clone` ou **Code → Download ZIP**) e escolha onde usar.
+
+### App do Claude
+
+1. `python scripts/banco.py empacotar lexical-text-decomposer`
+2. Abra [claude.ai/plugins](https://claude.ai/plugins) → **Add** → **Upload plugin**.
+3. Envie `dist/lexical-text-decomposer.zip`.
+
+Se o menu ainda mostrar **Customize**: Customize → Skills → **+** → Upload a skill.
+A execução de código precisa estar ativada em Settings → Capabilities.
+[Ajuda oficial](https://support.claude.com/en/articles/12512180-use-skills-in-claude).
+
+### Claude Code
+
+Copie a pasta da skill para `~/.claude/skills/` e chame com `/lexical-text-decomposer`.
+[Documentação](https://code.claude.com/docs/en/skills).
+
+```bash
+mkdir -p ~/.claude/skills
+cp -r skills/lexical-text-decomposer ~/.claude/skills/
+```
+
+### Codex (OpenAI)
+
+Copie a pasta para `~/.agents/skills/` e chame com `$lexical-text-decomposer`.
+[Documentação](https://learn.chatgpt.com/docs/build-skills).
+
+```bash
+mkdir -p ~/.agents/skills
+cp -r skills/lexical-text-decomposer ~/.agents/skills/
+```
+
+### Teste rápido
+
+> Use a skill lexical-text-decomposer: "O banco fica perto do banco."
+
+Esperado: 6 ocorrências, 5 formas distintas e a ambiguidade de "banco" apontada.
+
+## Adicionar uma skill
+
+1. `python scripts/banco.py novo nome-da-skill`
+2. Edite `skills/nome-da-skill/SKILL.md`.
+3. `python scripts/banco.py validar`
+4. Acrescente a linha na tabela **Skills disponíveis**.
+
+Os arquivos em `evaluations/` registram testes manuais feitos seguindo o protocolo; não são testes automatizados.
