@@ -9,15 +9,16 @@ Uma **skill** é uma pasta com um arquivo `SKILL.md`: instruções que a IA segu
 | --- | --- | --- |
 | [`lexical-text-decomposer`](skills/lexical-text-decomposer/SKILL.md) | Estudar um texto palavra por palavra, ou um código token por token (com confirmação) | Execuções manuais registradas |
 | [`visual-inference-analyzer`](skills/visual-inference-analyzer/SKILL.md) | Analisar ou comparar imagens: jogos, fotos, arte e interfaces ([guia](skills/visual-inference-analyzer/COMO_USAR.txt)) | Testes automatizados dos scripts |
+| [`eco-code-ai`](skills/eco-code-ai/SKILL.md) | Fazer um software gastar menos energia e recursos sem perder qualidade ([guia](skills/eco-code-ai/README.md)) | Testes dos scripts e casos para revisão humana |
 | [`skill-pointer`](skills/skill-pointer/SKILL.md) | Saber qual skill usar em cada fase de um projeto e quando parar | Cenários esperados, sem resultado registrado |
 
 ```
-              skill-pointer (escolhe)
-                       │
-          ┌────────────┴─────────────┐
-          ▼                          ▼
-lexical-text-decomposer    visual-inference-analyzer
-     (texto e código)              (imagens)
+                      skill-pointer (escolhe)
+                                │
+        ┌───────────────────────┼───────────────────────┐
+        ▼                       ▼                       ▼
+lexical-text-decomposer  visual-inference-analyzer  eco-code-ai
+   (texto e código)            (imagens)          (desempenho e energia)
 ```
 
 ## Começar

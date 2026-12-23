@@ -33,3 +33,10 @@ cd skills/visual-inference-analyzer
 pip install numpy Pillow pytest
 pytest
 ```
+
+Para os da `eco-code-ai` (Python 3.10+, só biblioteca padrão):
+
+```bash
+cd skills/eco-code-ai
+python3 -m unittest discover -s tests -v
+```

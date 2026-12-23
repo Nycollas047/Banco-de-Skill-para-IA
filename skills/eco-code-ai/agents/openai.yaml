@@ -1,0 +1,6 @@
+interface:
+  display_name: "EcoCode AI"
+  short_description: "Optimize software while preserving behavior"
+  default_prompt: "Use $eco-code-ai to profile this workload and propose a behavior-preserving optimization."
+policy:
+  allow_implicit_invocation: true
