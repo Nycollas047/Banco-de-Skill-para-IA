@@ -72,3 +72,11 @@ Esperado: 6 ocorrências, 5 formas distintas e a ambiguidade de "banco" apontada
 4. Acrescente a linha na tabela **Skills disponíveis**.
 
 Os arquivos em `evaluations/` registram testes manuais feitos seguindo o protocolo; não são testes automatizados.
+
+## Sobre
+
+Projeto de pesquisa para estudar português e código.
+
+## Licença
+
+[MIT](LICENSE): qualquer pessoa pode usar, copiar, modificar e redistribuir, mantendo o aviso de copyright e da licença.
