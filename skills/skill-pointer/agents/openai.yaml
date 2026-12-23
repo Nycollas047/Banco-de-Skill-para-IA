@@ -1,0 +1,4 @@
+interface:
+  display_name: "Skill Pointer"
+  short_description: "Aponta skills ideais por fase do projeto e quando parar de usá-las"
+  default_prompt: "Use $skill-pointer para indicar quais skills fazem sentido para este projeto (e quando parar de usar cada uma): [descreva o projeto e liste suas skills]."

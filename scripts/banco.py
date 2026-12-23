@@ -15,6 +15,20 @@ SKILLS = RAIZ / "skills"
 NOME_VALIDO = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 
 
+def ler_campos(cabecalho):
+    """Lê os campos do cabeçalho, inclusive texto em várias linhas (> ou |)."""
+    campos = {}
+    chave = None
+    for linha in cabecalho.splitlines():
+        achado = re.match(r"([\w-]+):[ \t]*(.*)$", linha)
+        if achado:
+            chave, valor = achado.group(1), achado.group(2).strip()
+            campos[chave] = "" if re.fullmatch(r"[>|][+-]?", valor) else valor
+        elif chave and linha[:1] in (" ", "\t"):
+            campos[chave] = f"{campos[chave]} {linha.strip()}".strip()
+    return campos
+
+
 def problemas(pasta):
     """Devolve a lista de problemas de uma skill (vazia = ok)."""
     arquivo = pasta / "SKILL.md"
@@ -23,7 +37,7 @@ def problemas(pasta):
     bloco = re.match(r"---\n(.*?)\n---\n", arquivo.read_text(encoding="utf-8-sig"), re.S)
     if not bloco:
         return ["SKILL.md precisa começar com o cabeçalho entre linhas ---"]
-    campos = dict(re.findall(r"^([\w-]+):[ \t]*(.*)$", bloco.group(1), re.M))
+    campos = ler_campos(bloco.group(1))
     nome = campos.get("name", "").strip("\"' ")
     descricao = campos.get("description", "").strip()
     erros = []
@@ -32,7 +46,7 @@ def problemas(pasta):
     if not NOME_VALIDO.fullmatch(nome) or len(nome) > 64:
         erros.append("name: use minúsculas, números e hífens (até 64 caracteres)")
     if not descricao:
-        erros.append("falta a description (em uma linha só)")
+        erros.append("falta a description")
     elif len(descricao) > 1024:
         erros.append("description passa de 1024 caracteres")
     return erros

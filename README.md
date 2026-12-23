@@ -23,10 +23,12 @@ modelos/skill/  ──(novo)──▶  skills/<nome>/  ──(validar)──▶ 
 | Skill | Para que serve |
 | --- | --- |
 | [`lexical-text-decomposer`](skills/lexical-text-decomposer/SKILL.md) | Decompõe texto palavra por palavra e, com confirmação, código token por token |
+| [`skill-pointer`](skills/skill-pointer/SKILL.md) | Indica qual skill usar em cada fase de um projeto e quando parar |
 
 ## Começar a usar
 
 Baixe o repositório (`git clone` ou **Code → Download ZIP**) e escolha onde usar.
+Os exemplos abaixo usam `lexical-text-decomposer`; para outra skill, troque o nome.
 
 ### App do Claude
 
@@ -71,7 +73,8 @@ Esperado: 6 ocorrências, 5 formas distintas e a ambiguidade de "banco" apontada
 3. `python scripts/banco.py validar`
 4. Acrescente a linha na tabela **Skills disponíveis**.
 
-Os arquivos em `evaluations/` registram testes manuais feitos seguindo o protocolo; não são testes automatizados.
+As pastas `evaluations/` não são testes automatizados: em `lexical-text-decomposer` registram execuções manuais;
+em `skill-pointer` descrevem cenários com o comportamento esperado, ainda sem resultado registrado.
 
 ## Sobre
 
