@@ -161,6 +161,19 @@ def _phase_corr_candidates(
     return candidates
 
 
+def _alignment_representation(luma: np.ndarray) -> np.ndarray:
+    """Local-contrast normalization in [0, 1]: z = (L - mean) / (std + 0.02), Gaussian window sigma=6.
+
+    Removes local brightness and contrast, so correlation compares structure instead of
+    lighting. z is clipped to [-3, 3] and mapped linearly to [0, 1] (NCC is unaffected).
+    A perfectly flat image maps to the constant 0.5.
+    """
+    mean = gaussian_blur(luma, 6.0)
+    var = np.maximum(gaussian_blur(luma * luma, 6.0) - mean * mean, np.float32(0.0))
+    z = (luma - mean) / (np.sqrt(var) + np.float32(0.02))
+    return ((np.clip(z, -3.0, 3.0) + np.float32(3.0)) / np.float32(6.0)).astype(np.float32)
+
+
 def align_images_auto(
     ref_luma: np.ndarray,
     cand_luma: np.ndarray,
@@ -182,6 +195,15 @@ def align_images_auto(
         )
     h, w = ref_luma.shape
     warnings_list: list[str] = []
+
+    # Search and accept/reject on a lighting-invariant representation; return original pixels.
+    # Flat frames have no structure to normalize, so they keep the plain luminance comparison.
+    source_ref_luma, source_cand_luma = ref_luma, cand_luma
+    method = "luma_ncc"
+    if h >= 8 and w >= 8 and float(ref_luma.std()) > 0.004 and float(cand_luma.std()) > 0.004:
+        ref_luma = _alignment_representation(ref_luma)
+        cand_luma = _alignment_representation(cand_luma)
+        method = "local_contrast_ncc"
 
     if h < 8 or w < 8:
         corr0, ov0 = _overlap_ncc(ref_luma, cand_luma, 0, 0)
@@ -299,6 +321,7 @@ def align_images_auto(
         "succeeded": succeeded,
         "shift_xy": [int(best_dx), int(best_dy)],
         "correlation": round(float(final_corr), 4),
+        "correlation_method": method,
         "overlap_pct": round(float(final_ov), 2),
         "warnings": warnings_list,
     }
@@ -306,8 +329,8 @@ def align_images_auto(
         "alignment": alignment_info,
         "ref_slice": ref_sl,
         "cand_slice": cand_sl,
-        "aligned_ref_luma": ref_luma[ry0:ry1, rx0:rx1] if succeeded else None,
-        "aligned_cand_luma": cand_luma[cy0:cy1, cx0:cx1] if succeeded else None,
+        "aligned_ref_luma": source_ref_luma[ry0:ry1, rx0:rx1] if succeeded else None,
+        "aligned_cand_luma": source_cand_luma[cy0:cy1, cx0:cx1] if succeeded else None,
         "aligned_ref_rgb": ref_rgb[ry0:ry1, rx0:rx1] if (succeeded and ref_rgb is not None) else None,
         "aligned_cand_rgb": cand_rgb[cy0:cy1, cx0:cx1] if (succeeded and cand_rgb is not None) else None,
     }

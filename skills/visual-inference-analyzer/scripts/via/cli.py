@@ -376,6 +376,10 @@ def _print_fps_section(fps: dict[str, Any], fps_diag: dict[str, Any] | None = No
             f"1% low {fps['fps_1_pct_low']:.1f} FPS | 0.1% low {fps['fps_0_1_pct_low']:.1f} FPS"
         )
         print(
+            f"  Worst-frame mean  : 1% low {fps['fps_1_pct_low_mean_worst']:.1f} FPS | "
+            f"0.1% low {fps['fps_0_1_pct_low_mean_worst']:.1f} FPS"
+        )
+        print(
             f"  Frametime         : avg {fps['avg_frametime_ms']:.2f} ms | p99 {fps['frametime_p99_ms']:.2f} ms | "
             f"p99.9 {fps['frametime_p999_ms']:.2f} ms | max {fps['max_frametime_ms']:.2f} ms | cv {fps['frame_pacing_cv']:.3f}"
         )

@@ -466,6 +466,12 @@ def build_diagnostics(
     ]
     global_caps: list[tuple[float, str]] = []
 
+    if sharp is not None and sharp.get("blur_borderline"):
+        global_limitations.append(
+            f"Blur score {float(sharp.get('blur_score', 0.0)):.1f}/100 is borderline (15-22): "
+            "insufficient data to tell a soft original from mild blur; no blur diagnosis emitted."
+        )
+
     if lossy_input:
         msg = f"Lossy input format ({metrics.get('format')}) introduces compression/ringing artifacts (hard cap <= 0.65 Medium)."
         global_limitations.append(msg)
@@ -1425,6 +1431,8 @@ def build_fps_diagnostics(
             "median_fps": fps_data.get("median_fps"),
             "fps_1_pct_low": fps_data.get("fps_1_pct_low"),
             "fps_0_1_pct_low": fps_data.get("fps_0_1_pct_low"),
+            "fps_1_pct_low_mean_worst": fps_data.get("fps_1_pct_low_mean_worst"),
+            "fps_0_1_pct_low_mean_worst": fps_data.get("fps_0_1_pct_low_mean_worst"),
             "avg_frametime_ms": fps_data.get("avg_frametime_ms"),
             "median_frametime_ms": fps_data.get("median_frametime_ms"),
             "frametime_p99_ms": fps_data.get("frametime_p99_ms"),

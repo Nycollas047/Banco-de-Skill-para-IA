@@ -144,6 +144,8 @@ def _unmeasurable_result(
         "median_frametime_ms": None,
         "fps_1_pct_low": None,
         "fps_0_1_pct_low": None,
+        "fps_1_pct_low_mean_worst": None,
+        "fps_0_1_pct_low_mean_worst": None,
         "frametime_p99_ms": None,
         "frametime_p999_ms": None,
         "stutter_count": None,
@@ -439,6 +441,11 @@ def analyze_fps_csv(
     median_fps = 1000.0 / med_ft
     fps_1_pct_low = 1000.0 / p99_ft
     fps_0_1_pct_low = 1000.0 / p999_ft
+    # Second common definition: average of the slowest 1% / 0.1% frames (at least one frame).
+    # The percentile form above can miss hitches that are exactly at or below that fraction.
+    slowest = np.sort(ft)[::-1]
+    low_mean_1 = 1000.0 / float(slowest[: max(1, n // 100)].mean())
+    low_mean_01 = 1000.0 / float(slowest[: max(1, n // 1000)].mean())
 
     # Stutter detection: frames exceeding max(1.95 * median, median + 10 ms)
     # Catches both 2x VSync frame drops (e.g. 33.3ms at 60fps) and large hitches at high FPS.
@@ -491,6 +498,8 @@ def analyze_fps_csv(
         "median_frametime_ms": _safe_float(med_ft, ndigits=3),
         "fps_1_pct_low": _safe_float(fps_1_pct_low, ndigits=2),
         "fps_0_1_pct_low": _safe_float(fps_0_1_pct_low, ndigits=2),
+        "fps_1_pct_low_mean_worst": _safe_float(low_mean_1, ndigits=2),
+        "fps_0_1_pct_low_mean_worst": _safe_float(low_mean_01, ndigits=2),
         "frametime_p99_ms": _safe_float(p99_ft, ndigits=3),
         "frametime_p999_ms": _safe_float(p999_ft, ndigits=3),
         "stutter_count": stutter_count,

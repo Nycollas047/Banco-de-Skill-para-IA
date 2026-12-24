@@ -266,6 +266,25 @@ def map_hotspot_to_native(
     return max(0, min(vw - 1, nx)), max(0, min(vh - 1, ny))
 
 
+BLUR_BORDERLINE_MIN = 15.0
+BLUR_DETECT_MIN = 22.0
+
+
+def classify_blur(score: float) -> tuple[str, bool]:
+    """Return (blur_level, borderline). Scores in [15, 22) are inconclusive.
+
+    Unblurred screenshots reached 19 in the 2026-12-24 audit and a sigma=0.6 blur started
+    at 16, so this band cannot separate a soft original from mild blur.
+    """
+    if score >= 65.0:
+        return "severe", False
+    if score >= 35.0:
+        return "moderate", False
+    if score >= BLUR_DETECT_MIN:
+        return "mild", False
+    return "none", score >= BLUR_BORDERLINE_MIN
+
+
 def _compute_blur_metrics(
     luma: np.ndarray,
     gx: np.ndarray,
@@ -294,6 +313,7 @@ def _compute_blur_metrics(
         "blur_level": "none",
         "blur_detected": False,
         "blur_measurable": False,
+        "blur_borderline": False,
         "local_sharpness": 0.0,
         "hf_energy_ratio": 0.0,
         "edge_transition_width_px": 0.0,
@@ -427,20 +447,14 @@ def _compute_blur_metrics(
     comp_w = max(0.0, min(1.0, (eff_width - 2.05) / 2.15))
     blur_score = round(100.0 * (0.40 * comp_hf + 0.30 * comp_ls + 0.30 * comp_w), 2)
 
-    if blur_score >= 65.0:
-        blur_level = "severe"
-    elif blur_score >= 35.0:
-        blur_level = "moderate"
-    elif blur_score >= 15.0:
-        blur_level = "mild"
-    else:
-        blur_level = "none"
+    blur_level, blur_borderline = classify_blur(blur_score)
 
     return {
         "blur_score": float(blur_score),
         "blur_level": blur_level,
         "blur_detected": blur_level != "none",
         "blur_measurable": True,
+        "blur_borderline": blur_borderline,
         "local_sharpness": round(max(0.0, min(1.0, local_sharpness)), 3),
         "hf_energy_ratio": round(max(0.0, hf_energy_ratio), 3),
         "edge_transition_width_px": round(max(0.0, w_med), 2),

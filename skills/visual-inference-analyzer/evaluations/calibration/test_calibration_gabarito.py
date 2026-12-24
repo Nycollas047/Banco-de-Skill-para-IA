@@ -717,20 +717,20 @@ def test_wave2_auto_align_neutral_multiscene_radiograph(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# 3.4 Before & After single labeled side-by-side image + v2.1.0 version check
+# 3.4 Before & After single labeled side-by-side image + v2.1.1 version check
 # ---------------------------------------------------------------------------
 
 
 def test_3_4_before_after_side_by_side_and_v21_version(tmp_path: Path) -> None:
     """Verify --maps before_after (and alias comparison) renders a valid side-by-side PNG with
     ANTES/DEPOIS or BEFORE/AFTER headers, handles --auto-align, --exclude-rect, collision-safe
-    naming, and confirms v2.1.0 version bump."""
+    naming, and confirms v2.1.1 version bump."""
     from PIL import Image
     import via
 
-    assert via.__version__ == "2.1.0"
+    assert via.__version__ == "2.1.1"
     pyproject_text = (PROJECT_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'version = "2.1.0"' in pyproject_text
+    assert 'version = "2.1.1"' in pyproject_text
 
     sc = make_rich_scene(480, 270, seed=42)
     p_ref = tmp_path / "before_ref.png"

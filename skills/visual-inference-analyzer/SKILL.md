@@ -12,7 +12,7 @@ description: >-
 
 # Visual Inference Analyzer
 
-Version 2.1.0 · Lightweight pure NumPy + Pillow perceptual QA, 5-layer diagnostics, and validated A/B fidelity
+Version 2.1.1 · Lightweight pure NumPy + Pillow perceptual QA, 5-layer diagnostics, and validated A/B fidelity
 
 Separate **objective pixel measurements** from **human perceptual inference**, execute only the analyzers and maps needed, and translate corroborated signals into concrete project decisions (`P0 / P1 / P2`). Never soften real defects with polite filler, never misread intentional art style as a bug, and never claim `High` confidence when input data or context is insufficient.
 
@@ -42,7 +42,9 @@ Read [visual-inference-theory.md](./references/visual-inference-theory.md) for m
      - `--radiograph <path>` runs grayscale radiograph tonal/contrast/noise/blur calibration reference ONLY (preserves `>8-bit` dynamic range, enforces DICOM PHI privacy guard, excludes non-transferable color/lighting metrics; **NEVER for medical diagnosis**).
      - `--roi auto|thirds|off|x,y,w,h` (default `auto` lightweight `160x90` saliency proxy + border HUD contamination detector; marks ROI comparison `inconclusive` when background `< 10%` instead of emitting inflated ratios).
      - `--maps default` (`heatmap,zoom_check`) or selective subset of `heatmap,zoom_check,keypoints,light_flow,binary_entropy,diff,roi,before_after` (alias `comparison`, or `all` / `none`). `before_after` generates a single side-by-side labeled `ANTES/DEPOIS` (`BEFORE/AFTER`) PNG with compact A/B delta bar in Mode B. `--extra-maps` remains as a backward-compatible alias adding `keypoints,light_flow,binary_entropy,diff`. `--no-overlay` skips all PNG generation and avoids importing the renderer.
-     - Mode B aspect alignment: `--align-mode error|letterbox|stretch` (default `error`), plus `--auto-align` for translational shift correction (refuses SSIM on alignment failure).
+     - Mode B aspect alignment: `--align-mode error|letterbox|stretch` (default `error`), plus `--auto-align` for translational shift correction (refuses SSIM on alignment failure). Alignment is translation-only: it cannot fix scale, rotation or perspective, and accepting a pair does not prove the camera was identical, so inspect the overlay or diff map before quoting per-pixel numbers.
+     - Blur scores from 15 to 22 are inconclusive: report them as such, not as blur or as sharp.
+     - FPS logs report two 1% / 0.1% low definitions (percentile frametime and `_mean_worst`); state which one you quote.
      - Output controls: `--json` (strict `allow_nan=False` stdout; structured `{"error": ...}` with exit code 1 on failure), `--json-out <path>` (atomic write), `--overwrite` (disable collision-safe `_1/_2` filename suffixing), `--lang pt|en` (display & epistemic labels, default `pt`).
    - If Python/local files are unavailable, run visual-only inspection and mark all observations as **visual estimates**.
 2. **Classify style & dominant perceptual pillar:** Identify style (`3D Photorealistic`, `3D Painterly`, `Cel-Shading/NPR`, `Pixel Art`, `Retro/Low-Poly`, `Real Photo`, `UI/Diagram`) and which pillar carries perception (*density*, *lighting/PBR*, *silhouette/negative space*, or *motion/camera*).
