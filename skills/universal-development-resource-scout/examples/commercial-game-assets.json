@@ -1,0 +1,12 @@
+{
+  "query": "free commercial-use game image assets with attribution information",
+  "context": {
+    "project_type": "game",
+    "resource_type": "visual_asset",
+    "commercial_usage": true,
+    "platforms": ["Linux", "Windows"]
+  },
+  "providers": ["openverse"],
+  "limit": 5,
+  "check_security": false
+}

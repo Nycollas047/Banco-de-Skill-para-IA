@@ -1,0 +1,12 @@
+{
+  "query": "lightweight 2D physics library for a Rust game on Linux and Windows",
+  "context": {
+    "project_type": "game",
+    "languages": ["Rust"],
+    "platforms": ["Linux", "Windows"],
+    "performance_constraints": ["low_overhead"]
+  },
+  "providers": ["crates", "github"],
+  "limit": 5,
+  "check_security": true
+}

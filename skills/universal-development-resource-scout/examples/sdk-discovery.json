@@ -1,0 +1,11 @@
+{
+  "query": "official SDK for a cross-platform Rust application on Linux and Windows",
+  "context": {
+    "languages": ["Rust"],
+    "platforms": ["Linux", "Windows"],
+    "resource_type": "development_tool"
+  },
+  "providers": ["github", "crates"],
+  "limit": 5,
+  "check_security": true
+}

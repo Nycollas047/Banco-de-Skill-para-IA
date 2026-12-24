@@ -1,0 +1,16 @@
+{
+  "max_parallel": 3,
+  "default_result_limit": 5,
+  "maximum_result_limit": 30,
+  "request_timeout_seconds": 8,
+  "maximum_response_bytes": 1500000,
+  "maximum_download_bytes": 50000000,
+  "cache_entries": 64,
+  "maximum_cache_bytes": 16777216,
+  "maximum_cache_entry_bytes": 2097152,
+  "cache_ttl_seconds": {
+    "search": 300,
+    "metadata": 3600,
+    "security": 900
+  }
+}

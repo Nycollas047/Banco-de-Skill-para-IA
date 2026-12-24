@@ -1,0 +1,8 @@
+{
+  "provider": "osv",
+  "enabled_by_default": true,
+  "maximum_batch_items": 100,
+  "timeout_seconds": 8,
+  "empty_result_status": "no_known_vulnerability_found_in_osv",
+  "failure_status": "not_assessed"
+}

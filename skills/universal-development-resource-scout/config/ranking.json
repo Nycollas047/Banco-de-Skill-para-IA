@@ -1,0 +1,9 @@
+{
+  "functional_suitability": 0.25,
+  "compatibility": 0.2,
+  "source_reliability": 0.15,
+  "maintenance": 0.1,
+  "security_evidence": 0.1,
+  "license_suitability": 0.1,
+  "resource_efficiency": 0.1
+}

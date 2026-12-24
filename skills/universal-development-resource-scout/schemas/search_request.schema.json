@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "UDRS search request",
+  "type": "object",
+  "required": ["query"],
+  "properties": {
+    "query": {"type": "string", "minLength": 1, "maxLength": 2000},
+    "context": {
+      "type": "object",
+      "properties": {
+        "project_type": {"type": ["string", "null"]},
+        "languages": {"type": "array", "items": {"type": "string"}},
+        "frameworks": {"type": "array", "items": {"type": "string"}},
+        "platforms": {"type": "array", "items": {"type": "string"}},
+        "architecture": {"type": "array", "items": {"type": "string"}},
+        "runtime": {"type": ["string", "null"]},
+        "graphics_api": {"type": ["string", "null"]},
+        "resource_type": {"type": ["string", "null"]},
+        "commercial_usage": {"type": ["boolean", "null"]},
+        "required_format": {"type": ["string", "null"]}
+      }
+    },
+    "providers": {"type": "array", "items": {"enum": ["github", "crates", "npm", "pypi", "openverse"]}},
+    "limit": {"type": "integer", "minimum": 1, "maximum": 30},
+    "check_security": {"type": "boolean"}
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "UDRS discovery report",
+  "type": "object",
+  "required": ["schema_version", "task_id", "status", "context", "requirements", "resources", "recommendations", "provider_results", "sources", "risks", "acquisition", "generated_at"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "task_id": {"type": "string", "format": "uuid"},
+    "status": {"enum": ["completed", "partial", "failed"]},
+    "context": {"type": "object"},
+    "requirements": {"type": "array", "items": {"type": "object"}},
+    "resources": {"type": "array", "items": {"$ref": "resource.schema.json"}},
+    "recommendations": {"type": "array", "items": {"type": "object", "required": ["resource_id", "status", "score", "reasons", "limitations", "dimensions"]}},
+    "provider_results": {"type": "array", "items": {"type": "object", "required": ["provider", "status", "error", "resource_count"]}},
+    "sources": {"type": "array", "items": {"type": "object", "required": ["claim", "source_url", "source_type", "retrieved_at"]}},
+    "risks": {"type": "array", "items": {"type": "string"}},
+    "acquisition": {
+      "type": "object",
+      "required": ["requested", "authorized", "completed", "status"],
+      "properties": {
+        "requested": {"type": "boolean"},
+        "authorized": {"type": "boolean"},
+        "completed": {"type": "boolean"},
+        "status": {"enum": ["not_downloaded", "awaiting_authorization", "download_approved", "download_completed", "verification_failed"]}
+      }
+    },
+    "generated_at": {"type": "string", "format": "date-time"}
+  },
+  "additionalProperties": false
+}

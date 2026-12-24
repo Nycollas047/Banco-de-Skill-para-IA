@@ -1,0 +1,13 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "universal-development-resource-scout"
+version = "0.1.0"
+description = "Bounded, evidence-aware discovery of development resources"
+requires-python = ">=3.10"
+dependencies = []
+
+[tool.setuptools]
+packages = ["udrs", "udrs.adapters"]
