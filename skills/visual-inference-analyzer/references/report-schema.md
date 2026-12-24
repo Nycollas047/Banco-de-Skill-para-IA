@@ -1,0 +1,42 @@
+# v3 evidence report
+
+```bash
+python scripts/analyze_visual_inference.py shot.png --report report.json     # full L1-L5 report
+python scripts/analyze_visual_inference.py shot.png --summary                # verdicts and diagnoses only
+python scripts/analyze_visual_inference.py shot.png --query "sharpness.*"    # selected measurements
+```
+
+Agents should read `--summary` first and `--query` what they need.
+
+| Field | Content |
+|---|---|
+| `schema_version`, `analysis_id` | "3.0"; hash of inputs, options and values (same input, same id) |
+| `input[]` | `id` (img1...), format, compression flags, resolutions, bit depth, colour space, sha256, limitations |
+| `measurements[]` (L1) | `id` = `img1:section.metric`, value, unit, method, region, parameters, reliability, artifact |
+| `interpretations[]` (L2) | what a measurement means; `evidence` = measurement ids |
+| `inferences[]` (L3) | probable perceptual reading; `evidence` |
+| `diagnostics[]` (L4) | hypothesis, severity, `evidence`, alternatives, `applied_limits`, `heuristic_score` |
+| `recommendations[]` (L5) | action and verification, tied to a diagnosis and its evidence |
+| `comparisons[]` | `comparability` verdict and the 3 most different regions |
+| `environment` | capture sidecars and what changed between them (`--capture-meta`) |
+| `limitations[]`, `artifacts[]` | everything that limits or illustrates the above |
+| `unresolved_evidence[]` | evidence ids that could not be matched; expected to be empty |
+| `confidence` | `value: null`, `type: heuristic` |
+
+`reliability.level`: `normal`, `reduced` (read with the listed reasons) or `insufficient` (do not conclude).
+"normal" means no rule lowered it, not that the metric is calibrated.
+
+## Capture environment sidecar (one per image, same order)
+
+```json
+{"game": "", "game_version": "", "build": "", "os": "", "kernel": "", "proton": "", "wine": "",
+ "gpu": "", "cpu": "", "driver": "", "mesa": "", "graphics_api": "", "resolution": "",
+ "graphics_preset": "", "upscaler": "", "frame_generation": "", "captured_at": "", "capture_id": ""}
+```
+
+Omit what you do not know. A visual match says nothing about audio, input, stability or compatibility.
+
+## Frame sequences (experimental)
+
+`--frames DIR [--timestamps ts.csv]` (column `timestamp_ms`). Needs 3+ frames with the same aspect ratio,
+sorted by file name. Two frames are held in memory at a time.

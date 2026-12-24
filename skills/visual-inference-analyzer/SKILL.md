@@ -6,13 +6,14 @@ description: >-
   using Visual Inference, spatial detail grids, lightweight ROI, light-flow/entropy,
   directional oversharpening and noise-vs-detail separation, and geometrically
   validated A/B diffs (PSNR, luma/chroma MAE, SSIM-lite). Produces explicit
-  5-layer diagnostics with calibrated confidence hard caps and concrete P0/P1/P2
+  5-layer evidence-linked diagnostics with rule-based (not statistically calibrated)
+  confidence caps, input quality and A/B comparability checks, and concrete P0/P1/P2
   project decisions without heavy AI dependencies.
 ---
 
 # Visual Inference Analyzer
 
-Version 2.1.1 · Lightweight pure NumPy + Pillow perceptual QA, 5-layer diagnostics, and validated A/B fidelity
+Version 3.0.0 · Lightweight pure NumPy + Pillow perceptual QA, 5-layer diagnostics, and validated A/B fidelity
 
 Separate **objective pixel measurements** from **human perceptual inference**, execute only the analyzers and maps needed, and translate corroborated signals into concrete project decisions (`P0 / P1 / P2`). Never soften real defects with polite filler, never misread intentional art style as a bug, and never claim `High` confidence when input data or context is insufficient.
 
@@ -23,6 +24,17 @@ Read [visual-inference-theory.md](./references/visual-inference-theory.md) for m
 - **Mode A — Single image audit:** Spatial density grid (`detail_gini`, `center_periphery_ratio`, Harris `IP/MP`), lightweight ROI & border HUD check, photometric/Otsu bimodality/clipping, directional oversharpening + noise-vs-detail separation, and 5-layer diagnostics (`P0/P1/P2`).
 - **Mode B — A/B comparison (2+ images):** First image is the `100%` reference. Enforces a **Geometric Parity Guard** (`> 2%` aspect-ratio delta refuses silent stretched pixel diff under default `--align-mode error`), supports optional translational auto-alignment (`--auto-align`, refusing SSIM if alignment fails), computes relative interest-point retention (`%`), strictly monotonic `float64` `PSNR` (`null` + `psnr_infinite=true` when bit-identical), luma/chroma `MAE`, `SSIM-lite`, `% changed`, and both `oversharpening_inflation_warning` (`<= ref` pixels) and `upscaled_oversharpening_warning` (`> ref` pixels).
 - **Mode C — Temporal / FPS CSV Telemetry (`--fps-csv`):** Parses real frametime CSV logs (**PresentMon**, **CapFrameX**, **MangoHud**, or generic CSVs) standalone or alongside images (`avg/median/1%/0.1% low FPS`, `p99/p99.9 ms`, stutter spikes, pacing CV, video-container caveat). Full multi-frame video temporal analysis is still out of scope: never infer runtime FPS, temporal shimmer, TAA smearing, or stutter from a single static image (`temporal confidence = 0.0 / Low`).
+
+## Read this first (v3)
+
+1. Start with `--summary`. It lists input flags, comparability verdicts and diagnoses in a few lines.
+2. Fetch numbers with `--query "sharpness.*"` instead of loading the whole JSON; use `--report file.json` for the full L1-L5 report ([report-schema.md](./references/report-schema.md)).
+3. Obey `reliability.level`: `insufficient` means answer "not enough data", `reduced` means say why.
+4. In A/B, if `comparability.verdict` is not `comparable`, do **not** quote PSNR, MAE, SSIM or region differences as evidence of better or worse.
+5. Flags `suspected_prior_compression` and `low_high_frequency_content` mean a blur, noise or banding finding may be a capture artifact.
+6. `--frames DIR` is experimental. A frametime CSV is not visual temporal evidence.
+
+Formulas, ranges and failure cases for each metric: [metrics.md](./references/metrics.md).
 
 ## Fast 4-step workflow
 
@@ -41,7 +53,7 @@ Read [visual-inference-theory.md](./references/visual-inference-theory.md) for m
      - `--multiscene-targets <targets.json>` (+ optional `--multiscene-baseline <prior.json>`) evaluates multi-scene target ranges and flags cross-scene regressions.
      - `--radiograph <path>` runs grayscale radiograph tonal/contrast/noise/blur calibration reference ONLY (preserves `>8-bit` dynamic range, enforces DICOM PHI privacy guard, excludes non-transferable color/lighting metrics; **NEVER for medical diagnosis**).
      - `--roi auto|thirds|off|x,y,w,h` (default `auto` lightweight `160x90` saliency proxy + border HUD contamination detector; marks ROI comparison `inconclusive` when background `< 10%` instead of emitting inflated ratios).
-     - `--maps default` (`heatmap,zoom_check`) or selective subset of `heatmap,zoom_check,keypoints,light_flow,binary_entropy,diff,roi,before_after` (alias `comparison`, or `all` / `none`). `before_after` generates a single side-by-side labeled `ANTES/DEPOIS` (`BEFORE/AFTER`) PNG with compact A/B delta bar in Mode B. `--extra-maps` remains as a backward-compatible alias adding `keypoints,light_flow,binary_entropy,diff`. `--no-overlay` skips all PNG generation and avoids importing the renderer.
+     - `--maps default` (`heatmap,zoom_check`) or selective subset of `heatmap,zoom_check,keypoints,light_flow,binary_entropy,diff,roi,before_after,clipping,sharpness` (alias `comparison`, or `all` / `none`). `before_after` generates a single side-by-side labeled `ANTES/DEPOIS` (`BEFORE/AFTER`) PNG with compact A/B delta bar in Mode B. `--extra-maps` remains as a backward-compatible alias adding `keypoints,light_flow,binary_entropy,diff`. `--no-overlay` skips all PNG generation and avoids importing the renderer.
      - Mode B aspect alignment: `--align-mode error|letterbox|stretch` (default `error`), plus `--auto-align` for translational shift correction (refuses SSIM on alignment failure). Alignment is translation-only: it cannot fix scale, rotation or perspective, and accepting a pair does not prove the camera was identical, so inspect the overlay or diff map before quoting per-pixel numbers.
      - Blur scores from 15 to 22 are inconclusive: report them as such, not as blur or as sharp.
      - FPS logs report two 1% / 0.1% low definitions (percentile frametime and `_mean_worst`); state which one you quote.
@@ -49,7 +61,7 @@ Read [visual-inference-theory.md](./references/visual-inference-theory.md) for m
    - If Python/local files are unavailable, run visual-only inspection and mark all observations as **visual estimates**.
 2. **Classify style & dominant perceptual pillar:** Identify style (`3D Photorealistic`, `3D Painterly`, `Cel-Shading/NPR`, `Pixel Art`, `Retro/Low-Poly`, `Real Photo`, `UI/Diagram`) and which pillar carries perception (*density*, *lighting/PBR*, *silhouette/negative space*, or *motion/camera*).
 3. **Triangulate (`Numbers × Heatmap × Native Zoom 3×`):** Inspect the original image, `heatmap`, and native-res `zoom_check` (plus selective extra maps only when needed) before concluding. Use `estimated_noise_sigma` + `edge_coherence` (`noise_dominated`) and native 3× zoom to classify strong edges into one of **4 causes**: *artificial oversharpening halos*, *stylized ink outlines*, *pixel-art step grid (check non-integer scaling + JPEG)*, or *isotropic noise / dithering*.
-4. **Deliver explicit 5-layer diagnostics & ranked decisions (`P0 / P1 / P2`):** Keep measurements, math, perception, hypotheses, and fixes strictly separated, tag every alert/diagnosis with its explicit epistemic certainty (`medido` / `provável` / `não deu para medir`, i.e. `measured` / `probable` / `unmeasurable`), and state the calibrated confidence level and limitations. For `pixel_art`, `cel_npr`, and `painterly`, never issue an automatic `P1` oversharpening verdict directly — require native 3× zoom confirmation first (`zoom_verification_required=true`).
+4. **Deliver explicit 5-layer diagnostics & ranked decisions (`P0 / P1 / P2`):** Keep measurements, math, perception, hypotheses, and fixes strictly separated, tag every alert/diagnosis with its explicit epistemic certainty (`medido` / `provável` / `não deu para medir`, i.e. `measured` / `probable` / `unmeasurable`), and state the heuristic confidence level and limitations. For `pixel_art`, `cel_npr`, and `painterly`, never issue an automatic `P1` oversharpening verdict directly — require native 3× zoom confirmation first (`zoom_verification_required=true`).
 5. **Mandatory approval gate before any modification (Portão obrigatório de aprovação):**
    - **PT:** **Antes de alterar qualquer coisa, apresente problema, mudança, risco e verificação, e aguarde a aprovação do usuário.**
    - **EN:** **Before changing anything, present the problem, proposed change, risk, and verification plan, and wait for the user's approval.**
@@ -75,13 +87,17 @@ Match the user's language and keep the 5 diagnostic layers explicitly separated 
 1. **L1 — Objective Measurements & Hygiene:** Native resolution, cropped viewport, analysis canvas (`downsampled` flag), format/bit-depth/EXIF/alpha/lossy preconditions, and raw numeric metrics with exact units (zero verdicts).
 2. **L2 — Mathematical Interpretations:** Domain-neutral signal properties (histogram spread, Otsu `eta` bimodality, Gini clustering, isotropic noise vs coherent edges, luma/chroma diff).
 3. **L3 — Perceptual Inferences:** Calibrated visual perception hypotheses (`indicates` / `suggests`) combining L1+L2, style pillar, ROI deltas, and native 3× zoom observations.
-4. **L4 — Probable Diagnoses (`P0 / P1 / P2`) & Confidence:** Ranked root-cause hypotheses with explicit `epistemic_status` / `epistemic_label` (`medido` / `provável` / `não deu para medir`, or `measured` / `probable` / `unmeasurable`), `supporting_evidence`, mandatory `alternative_explanations`, and calibrated `Confidence` (`Low | Medium | High`, score, evidence, and active limitations/hard caps).
+4. **L4 — Probable Diagnoses (`P0 / P1 / P2`) & Confidence:** Ranked root-cause hypotheses with explicit `epistemic_status` / `epistemic_label` (`medido` / `provável` / `não deu para medir`, or `measured` / `probable` / `unmeasurable`), `supporting_evidence`, mandatory `alternative_explanations`, and heuristic `Confidence` (`Low | Medium | High`, score, evidence, and active limitations/hard caps).
 5. **L5 — Correction Recommendations:** Concrete fixes (`target_domain`, `action`, `verification_step`) prioritized by visual ROI, plus clickable links to generated artifacts.
 
-## Resource budget (measured v2.0.0)
+## Resource budget
+
+Older v2.0.0 measurements on a different image set:
 
 - **Default `--analysis-width 1280` (recommended):** `~0.39–0.78s` / `62–135 MB` RSS single (`~0.56–0.98s` with `heatmap+zoom`), and `~0.53–1.42s` / `66–170 MB` RSS in A/B across `360p–4K` inputs (native 3× `zoom_check` still inspects true native pixels at `~15 ms` / `+0.28 MB`).
 - **Native `--analysis-width 0`:** `1080p` `1.12s` / `180 MB` RSS (`2.20s` / `222 MB` A/B); `4K` `3.06s` / `572 MB` RSS (`7.09s` / `765 MB` A/B — `1.58×` faster and `-31.2%` RSS vs v1.2). Full `4K` native PNG maps add `~0.83–1.16s` each (zlib encode); use `--analyzers` (e.g., `photometric` alone is `0.30s` / `60 MB` at `720p`) and selective `--maps` / `--no-overlay` to stay lean. Full Before/After tables are in [visual-inference-theory.md](./references/visual-inference-theory.md#7-resource-consumption--benchmarks-v12-vs-v200).
+
+**Measured v3.0.0** (`python benchmarks/run_benchmarks.py`, seeded synthetic frame, one Linux cloud VM): at width 1280, 1080p all analyzers 1.0 s / 180 MB, A/B 2.0 s / 188 MB. Native 4K: all 8.5 s / 1.1 GB, A/B 18.8 s / 1.2 GB (sharpness dominates). Prefer the default width on a machine that is also running a game.
 
 ## Guardrails
 

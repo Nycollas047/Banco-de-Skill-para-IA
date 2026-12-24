@@ -13,6 +13,10 @@ import numpy as np
 from PIL import Image
 
 from via import __version__
+from via.analyzers.comparability import assess_comparability, region_differences
+from via.environment import load_environment
+from via.evidence import SCHEMA_VERSION, build_report, query, summarize
+from via.input_quality import assess_input
 from via.analyzers.color import analyze_color
 from via.analyzers.fidelity import (
     check_geometric_parity,
@@ -66,6 +70,8 @@ ALL_MAPS = (
     "diff",
     "roi",
     "before_after",
+    "clipping",
+    "sharpness",
 )
 DEFAULT_MAPS = ("heatmap", "zoom_check")
 EXTRA_MAPS = ("keypoints", "light_flow", "binary_entropy", "diff")
@@ -356,6 +362,13 @@ def _build_parser() -> _StructuredArgumentParser:
         default=None,
         help="Atomically write strict JSON output to this file path.",
     )
+    v3 = parser.add_argument_group("v3 evidence, sequences and capture environment")
+    v3.add_argument("--report", type=Path, default=None, help="Write the v3 evidence report (L1-L5 JSON) to this path.")
+    v3.add_argument("--summary", action="store_true", help="Print a compact JSON summary instead of the full output.")
+    v3.add_argument("--query", default=None, help="Comma-separated measurement id globs, e.g. 'sharpness.*,img2:fidelity.ssim_lite'.")
+    v3.add_argument("--frames", type=Path, default=None, help="EXPERIMENTAL: folder of consecutive frames for temporal analysis.")
+    v3.add_argument("--timestamps", type=Path, default=None, help="CSV with timestamp_ms, one row per frame in --frames.")
+    v3.add_argument("--capture-meta", type=Path, action="append", default=None, help="Capture environment JSON, one per image, in order.")
     return parser
 
 
@@ -419,6 +432,18 @@ def _print_text_report(
         nr = item["native_resolution"]
         tag = " [REFERENCE]" if item.get("is_reference") else ""
         print(f"[{idx}] {item['name']}{tag}")
+        quality = item.get("input_quality") or {}
+        flags = [
+            label
+            for key, label in (
+                ("suspected_prior_compression", "compression block grid"),
+                ("low_high_frequency_content", "little high-frequency content"),
+                ("small_image", "small image"),
+            )
+            if quality.get(key)
+        ]
+        if flags:
+            print(f"  Input quality     : {', '.join(flags)} (affects confidence)")
         print(f"  File resolution   : {nr['width']}x{nr['height']} ({nr['megapixels']} MP, {item['format']}, {item['color_mode']})")
         if "effective_viewport" in item:
             ev = item["effective_viewport"]
@@ -476,6 +501,10 @@ def _print_text_report(
                     f"(Y:{dm['mae_luma_0_255']} C:{dm['mae_chroma_0_255']}) | "
                     f"SSIM {ssim_s} | changed(>5%) {dm['changed_pixels_over_5pct']}%"
                 )
+                pair = dm.get("comparability")
+                if pair:
+                    flag = "" if pair["per_pixel_metrics_reliable"] else " -> do not use per-pixel numbers"
+                    print(f"  Comparability     : {pair['verdict']}{flag}")
                 al = dm.get("alignment")
                 if isinstance(al, dict) and al.get("enabled"):
                     if al.get("succeeded"):
@@ -641,12 +670,30 @@ def _print_text_report(
 def run_cli(argv: Sequence[str] | None = None) -> int:
     """Execute the Visual Inference Analyzer CLI pipeline with streaming low-RAM processing."""
     raw_argv = list(sys.argv[1:] if argv is None else argv)
-    wants_json = "--json" in raw_argv
+    wants_json = any(a in raw_argv for a in ("--json", "--summary")) or any(
+        a.startswith(("--query", "--frames")) for a in raw_argv
+    )
 
     try:
         parser = _build_parser()
         args = parser.parse_args(raw_argv)
-        wants_json = bool(args.json)
+        wants_json = wants_json or bool(args.json)
+
+        if args.frames is not None:
+            if args.images or args.fps_csv is not None or args.radiograph is not None:
+                raise ValidationError("frames_exclusive", "--frames runs alone: do not mix it with images, FPS or radiograph.")
+            from via.analyzers.temporal import analyze_sequence
+
+            temporal_payload = {
+                "version": __version__,
+                "schema_version": SCHEMA_VERSION,
+                "mode": "temporal",
+                "temporal": analyze_sequence(args.frames, args.timestamps),
+            }
+            if args.json_out is not None:
+                atomic_write_json(temporal_payload, args.json_out)
+            print(dumps_strict_json(temporal_payload))
+            return 0
 
         if not args.images and args.fps_csv is None and args.radiograph is None:
             raise ValidationError(
@@ -666,6 +713,10 @@ def run_cli(argv: Sequence[str] | None = None) -> int:
         analyzers, is_default_all = parse_analyzers(args.analyzers)
         if args.check_hdr:
             analyzers.add("hdr")
+
+        environment = (
+            load_environment(args.capture_meta, len(args.images)) if args.capture_meta else None
+        )
 
         fps_result: dict[str, Any] | None = None
         fps_diag: dict[str, Any] | None = None
@@ -694,6 +745,7 @@ def run_cli(argv: Sequence[str] | None = None) -> int:
             )
             payload_standalone: dict[str, Any] = {
                 "version": __version__,
+                "schema_version": SCHEMA_VERSION,
                 "mode": mode_standalone,
                 "style": args.style,
                 "analyzers": used_an,
@@ -708,6 +760,17 @@ def run_cli(argv: Sequence[str] | None = None) -> int:
                 payload_standalone["radiograph"] = rad_result
             if args.json_out is not None:
                 atomic_write_json(payload_standalone, args.json_out)
+            if args.report is not None or args.summary or args.query:
+                report = build_report(payload_standalone, environment)
+                if args.report is not None:
+                    atomic_write_json(report, args.report)
+                if args.query:
+                    patterns = [p.strip() for p in args.query.split(",") if p.strip()]
+                    print(dumps_strict_json({"analysis_id": report["analysis_id"], "measurements": query(report, patterns)}))
+                    return 0
+                if args.summary:
+                    print(dumps_strict_json(summarize(report)))
+                    return 0
             if args.json:
                 print(dumps_strict_json(payload_standalone))
                 return 0
@@ -805,6 +868,7 @@ def run_cli(argv: Sequence[str] | None = None) -> int:
 
             arr = np.asarray(work_img, dtype=np.uint8)
             cache = FeatureCache(arr)
+            input_quality = assess_input(img_p, prep_meta, viewport_img, work_img.size)
 
             # Build exclude_mask on both viewport (validation) and analysis canvas
             _, vp_excl_meta = build_exclude_mask(vp_size[0], vp_size[1], exclude_rects_pct)
@@ -817,6 +881,7 @@ def run_cli(argv: Sequence[str] | None = None) -> int:
                 "name": img_p.name,
                 **prep_meta,
                 "analysis_resolution": {"width": work_img.width, "height": work_img.height},
+                "input_quality": input_quality,
             }
             if exclude_rects_pct:
                 metrics["exclude_rects_pct"] = excl_meta["exclude_rects_pct"]
@@ -929,9 +994,9 @@ def run_cli(argv: Sequence[str] | None = None) -> int:
 
             # Free gradient/Laplacian/tracker arrays immediately before color/fidelity to keep 4K peak RAM low
             cache.release("gx", "gy", "grad_mag", "lap", "tracker_mask")
-            if "light_flow" not in requested_maps and "binary_entropy" not in requested_maps:
+            if not {"light_flow", "binary_entropy", "clipping"} & requested_maps:
                 cache.release("luma_u8")
-            if mode != "comparison":
+            if mode != "comparison" and "sharpness" not in requested_maps:
                 cache.release("luma_f32")
 
             # 4b. Color count, palette & gradient banding analyzer (2.1)
@@ -1004,6 +1069,25 @@ def run_cli(argv: Sequence[str] | None = None) -> int:
                         )
                         if isinstance(diff_m.get("alignment"), dict):
                             item_warnings.extend(diff_m["alignment"].get("warnings", []))
+                        # v3: is per-pixel comparison meaningful, and where do the frames differ?
+                        pair_ref, pair_cand = ref_luma, cache.luma_f32
+                        if exclude_mask is not None and exclude_mask.shape == pair_ref.shape == pair_cand.shape:
+                            pair_ref, pair_cand = pair_ref.copy(), pair_cand.copy()
+                            pair_ref[exclude_mask] = 0.5
+                            pair_cand[exclude_mask] = 0.5
+                        pair = assess_comparability(pair_ref, pair_cand, diff_m.get("alignment"))
+                        diff_m["comparability"] = pair
+                        dx, dy = pair["applied_shift_xy"]
+                        h_an, w_an = pair_ref.shape
+                        diff_m["region_differences"] = region_differences(
+                            pair_ref[max(0, -dy) : min(h_an, h_an - dy), max(0, -dx) : min(w_an, w_an - dx)],
+                            pair_cand[max(0, dy) : min(h_an, h_an + dy), max(0, dx) : min(w_an, w_an + dx)],
+                        )
+                        if pair["verdict"] != "comparable":
+                            item_warnings.append(
+                                f"Comparability: {pair['verdict']} - per-pixel metrics are not reliable. "
+                                + " ".join(pair["reasons"])
+                            )
                         diff_m["geometric_mismatch"] = parity_info["geometric_mismatch"]
                         diff_m["align_mode"] = args.align_mode
                         diff_m["aspect_ratio_delta_pct"] = parity_info["aspect_ratio_delta_pct"]
@@ -1070,6 +1154,16 @@ def run_cli(argv: Sequence[str] | None = None) -> int:
                     render_mod.render_keypoints(work_img, ip_pts, metrics, kp_path)
                     artifacts["keypoints"] = str(kp_path)
 
+                if "clipping" in requested_maps and "tonal_and_light" in metrics:
+                    cl_path = resolve_output_path(args.out_dir, f"{stem}_clipping.png", args.overwrite)
+                    render_mod.render_clipping(cache.luma_u8, metrics, cl_path)
+                    artifacts["clipping"] = str(cl_path)
+
+                if "sharpness" in requested_maps:
+                    sm_path = resolve_output_path(args.out_dir, f"{stem}_sharpness.png", args.overwrite)
+                    render_mod.render_sharpness(cache.luma_f32, sm_path)
+                    artifacts["sharpness"] = str(sm_path)
+
                 if "light_flow" in requested_maps and "tonal_and_light" in metrics:
                     lf_path = resolve_output_path(args.out_dir, f"{stem}_light_flow.png", args.overwrite)
                     render_mod.render_light_flow(cache.luma_u8, metrics, lf_path)
@@ -1129,6 +1223,7 @@ def run_cli(argv: Sequence[str] | None = None) -> int:
         assert ref_target_size is not None
         payload: dict[str, Any] = {
             "version": __version__,
+            "schema_version": SCHEMA_VERSION,
             "mode": mode,
             "style": args.style,
             "analyzers": sorted(analyzers) + (["fps"] if fps_result is not None else []),
@@ -1162,8 +1257,22 @@ def run_cli(argv: Sequence[str] | None = None) -> int:
                 baseline_reports=baseline_reports,
             )
 
+        if environment is not None:
+            payload["environment"] = environment
         if args.json_out is not None:
             atomic_write_json(payload, args.json_out)
+
+        if args.report is not None or args.summary or args.query:
+            report = build_report(payload, environment)
+            if args.report is not None:
+                atomic_write_json(report, args.report)
+            if args.query:
+                patterns = [p.strip() for p in args.query.split(",") if p.strip()]
+                print(dumps_strict_json({"analysis_id": report["analysis_id"], "measurements": query(report, patterns)}))
+                return 0
+            if args.summary:
+                print(dumps_strict_json(summarize(report)))
+                return 0
 
         if args.json:
             print(dumps_strict_json(payload))

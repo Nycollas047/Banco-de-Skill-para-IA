@@ -536,6 +536,18 @@ def build_diagnostics(
     ) -> None:
         caps = list(global_caps) + extra_caps
         limits = list(global_limitations) + extra_limits
+        quality = metrics.get("input_quality") or {}
+        if category.startswith("sharpness") or category == "color":
+            if quality.get("suspected_prior_compression"):
+                caps.append((0.45, "suspected_prior_compression"))
+                limits.append("Pixels show a compression block grid: this diagnosis may be a capture artifact.")
+            if quality.get("low_high_frequency_content"):
+                caps.append((0.45, "low_high_frequency_content"))
+                limits.append("Very little high-frequency content: upscaling, blur and compression cannot be told apart.")
+        comparability = (diff or {}).get("comparability") or {}
+        if category == "fidelity" and comparability and not comparability.get("per_pixel_metrics_reliable"):
+            if diag_id != "FID-COMPARABILITY":
+                caps.append((0.20, "pair_not_comparable"))
         conf = _make_confidence(base_conf, evidence_ids, limits, caps)
         entry: dict[str, Any] = {
             "id": diag_id,
@@ -557,6 +569,27 @@ def build_diagnostics(
                 "action": rec_action,
                 "verification_step": rec_verify,
             }
+        )
+
+    # 0. Pair does not support per-pixel comparison (v3)
+    pair = (diff or {}).get("comparability") or {}
+    if pair and pair.get("verdict") != "comparable":
+        _add_diag(
+            diag_id="FID-COMPARABILITY",
+            severity="P2" if pair["verdict"] == "insufficient_data" else "P1",
+            category="fidelity",
+            hypothesis=(
+                f"Per-pixel A/B numbers are not reliable for this pair ({pair['verdict']}): "
+                + " ".join(pair.get("reasons", []))
+            ),
+            evidence_ids=["fidelity.comparability"],
+            alternatives=["A very large intentional visual change (new renderer or lighting) can also break the match."],
+            base_conf=0.60,
+            extra_caps=[],
+            extra_limits=[],
+            rec_domain="capture_hygiene",
+            rec_action="Capture both frames from the same camera position, FOV and resolution; use --auto-align for pure shifts.",
+            rec_verify="Re-run and confirm comparability.verdict is 'comparable'.",
         )
 
     # 1. A/B Geometric Mismatch (P0)

@@ -290,6 +290,59 @@ def render_zoom_crop(
     return atomic_save_png(bannered, out_path)
 
 
+def _attach_legend(img: Image.Image, lut: np.ndarray, low: str, high: str, note: str) -> Image.Image:
+    """Bottom bar with the colour scale, its end values and the method/source resolution."""
+    w, h = img.size
+    out_w = max(w, 480)
+    canvas = Image.new("RGB", (out_w, h + 46), (15, 23, 42))
+    canvas.paste(img, (0, 0))
+    bar_w = min(256, out_w - 200)
+    ramp = lut[np.linspace(0, 255, bar_w).astype(np.uint8)]
+    canvas.paste(Image.fromarray(np.repeat(ramp[None, :, :], 12, axis=0)), (100, h + 6))
+    draw = ImageDraw.Draw(canvas)
+    font = load_font(11)
+    draw.text((8, h + 5), low, fill=(248, 250, 252), font=font)
+    draw.text((106 + bar_w, h + 5), high, fill=(248, 250, 252), font=font)
+    draw.text((8, h + 27), note, fill=(203, 213, 225), font=font)
+    return canvas
+
+
+def render_clipping(luma_u8: np.ndarray, metrics: dict[str, Any], out_path: Path) -> Path:
+    """Grayscale frame with crushed blacks in blue and blown highlights in red."""
+    rgb = np.repeat(luma_u8[:, :, None], 3, axis=2)
+    rgb[luma_u8 < 8] = (37, 99, 235)
+    rgb[luma_u8 >= 248] = (220, 38, 38)
+    img = Image.fromarray(rgb)
+    td = metrics["tonal_and_light"]
+    label = (
+        f"Clipping | blue: luma<8 ({td['crushed_blacks_pct']:.2f}%) | red: luma>=248 "
+        f"({td['blown_highlights_pct']:.2f}%) | source {img.width}x{img.height}"
+    )
+    return atomic_save_png(_attach_top_banner(img, label), out_path)
+
+
+def render_sharpness(luma: np.ndarray, out_path: Path) -> Path:
+    """Local edge strength (95th percentile gradient per 16 px block) over the grayscale frame."""
+    h, w = luma.shape
+    gy, gx = np.zeros_like(luma), np.zeros_like(luma)
+    gx[:, :-1] = np.abs(np.diff(luma, axis=1))
+    gy[:-1, :] = np.abs(np.diff(luma, axis=0))
+    grad = np.maximum(gx, gy)
+    block = 16
+    hh, ww = max(1, h // block), max(1, w // block)
+    bh, bw = max(1, h // hh), max(1, w // ww)
+    tiles = grad[: hh * bh, : ww * bw].reshape(hh, bh, ww, bw).transpose(0, 2, 1, 3).reshape(hh, ww, -1)
+    score = np.clip(np.percentile(tiles, 95, axis=2) / 0.25, 0.0, 1.0)
+    heat = Image.fromarray(_LIGHT_FLOW_LUT[(score * 255).astype(np.uint8)]).resize((w, h), Image.NEAREST)
+    base = Image.fromarray((np.clip(luma, 0.0, 1.0) * 255).astype(np.uint8)).convert("RGB")
+    mixed = Image.blend(base, heat, 0.45)
+    legend = _attach_legend(
+        mixed, _LIGHT_FLOW_LUT, "weak 0.00", "strong 0.25+",
+        f"p95 neighbour luma step per ~{block}px block | {w}x{h}. Flat areas are weak, not necessarily blurred.",
+    )
+    return atomic_save_png(_attach_top_banner(legend, "Local edge strength"), out_path)
+
+
 def render_light_flow(
     luma_u8: np.ndarray,
     metrics: dict[str, Any],
@@ -309,6 +362,7 @@ def render_light_flow(
         f"Light Flow ({key_t}) | S:{lz['shadows']:.1f}% "
         f"M:{lz['midtones']:.1f}% H:{lz['highlights']:.1f}%"
     )
+    img = _attach_legend(img, _LIGHT_FLOW_LUT, "luma 0", "luma 255", f"Method: sRGB luma false colour | {img.width}x{img.height}")
     bannered = _attach_top_banner(img, label)
     return atomic_save_png(bannered, out_path)
 
@@ -355,6 +409,10 @@ def render_diff_map(
         f"A/B Pixel Diff | PSNR: {psnr_str} | MAE: {diff_metrics.get('mae_0_255')}"
         f"{ssim_str} | >5%: {diff_metrics.get('changed_pixels_over_5pct')}%"
     )
+    comparability = diff_metrics.get("comparability") or {}
+    if comparability and not comparability.get("per_pixel_metrics_reliable"):
+        label = f"NOT RELIABLE ({comparability['verdict']}) | " + label
+    img = _attach_legend(img, _DIFF_LUT, "diff 0", "diff 45+", f"Mean RGB difference per pixel (0-255) | {img.width}x{img.height}")
     bannered = _attach_top_banner(img, label)
     return atomic_save_png(bannered, out_path)
 

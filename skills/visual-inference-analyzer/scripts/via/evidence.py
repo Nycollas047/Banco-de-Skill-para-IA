@@ -1,0 +1,333 @@
+"""Evidence engine and confidence limits for the v3 report.
+
+Levels: L1 measurement, L2 mathematical meaning, L3 perceptual inference, L4 probable
+diagnosis, L5 recommendation. Every L2-L5 entry carries the ids of the L1 entries it rests on.
+Reliability is rule based (input quality and comparability), never a calibrated probability.
+"""
+
+from __future__ import annotations
+
+import fnmatch
+import hashlib
+import json
+from typing import Any
+
+SCHEMA_VERSION = "3.0"
+
+# key: (unit/scale, method, meaning used for L2 or None, category)
+_REGISTRY: dict[str, tuple[str, str, str | None, str]] = {
+    "spatial.sparse_cells_pct": ("% of cells", "share of grid cells in the lowest detail tiers", "Share of the frame with little local detail.", "detail"),
+    "spatial.detail_gini": ("0-1", "Gini coefficient of detail trackers per cell", "0 = detail evenly spread; near 1 = concentrated in few cells.", "detail"),
+    "spatial.center_periphery_ratio": ("ratio", "mean central detail density / mean peripheral density", "Above 1 = more detail in the centre.", "detail"),
+    "spatial.interest_points": ("count", "Harris corners after non-maximum suppression", "Number of distinct corner-like structures; not a quality score.", "detail"),
+    "photometric.entropy_bits": ("bits, 0-8", "Shannon entropy of the 256-bin luma histogram", "Spread of tones; says nothing about where they are.", "tone"),
+    "photometric.effective_contrast_p95_p05": ("0-1", "luma percentile 95 minus percentile 5", "Tonal range ignoring the darkest and brightest 5% of pixels.", "tone"),
+    "photometric.effective_contrast_p99_p01": ("0-1", "luma percentile 99 minus percentile 1", "Tonal range ignoring 1% at each end.", "tone"),
+    "photometric.crushed_blacks_pct": ("% of pixels", "pixels at or below the black clipping limit", "Pixels with almost no shadow detail.", "tone"),
+    "photometric.blown_highlights_pct": ("% of pixels", "pixels at or above the white clipping limit", "Pixels with almost no highlight detail.", "tone"),
+    "photometric.normalized_warmth_index": ("(R-B)/mean luma", "mean red minus mean blue, divided by mean luma", "Positive = warmer average; mixes object colour with light colour.", "color"),
+    "photometric.mean_saturation": ("0-1", "mean of (max-min)/max per pixel, near-black pixels count as 0", "Average colourfulness of pixels.", "color"),
+    "sharpness.oversharpening_score_0_100": ("0-100", "edge overshoot, clipping and high-frequency ratios", "Heuristic halo risk; hard-edged art styles raise it.", "sharpness"),
+    "sharpness.blur_score": ("0-100", "edge transition width, local sharpness and HF ratio", "Heuristic softness; 15-22 is inconclusive.", "sharpness"),
+    "sharpness.edge_transition_width_px": ("analysis px", "median width of strong-edge transitions", "Wider transitions mean softer edges.", "sharpness"),
+    "sharpness.estimated_noise_sigma": ("0-1 luma", "Immerkaer 3x3 high-pass kernel, median absolute response, strong edges excluded", "Estimated grain standard deviation.", "noise"),
+    "color.unique_colors_count": ("count", "distinct RGB triples", "Depends on resolution and compression.", "color"),
+    "color.banding_score": ("0-1", "stair-step transitions inside smooth gradients", "Possible quantization steps; compression can cause them.", "banding"),
+    "roi.detail_density_ratio": ("ratio", "tracker density inside ROI / outside", "Above 1 = more detail inside the region.", "detail"),
+    "fidelity.psnr_db": ("dB", "10*log10(255^2 / MSE) over RGB", "Pixel error on a log scale; not perceived quality.", "fidelity"),
+    "fidelity.mae_0_255": ("0-255", "mean absolute RGB difference", "Average size of the pixel change.", "fidelity"),
+    "fidelity.ssim_lite": ("-1 to 1", "Gaussian-window (sigma 1.5) SSIM on luma", "Structural similarity; 1 = identical.", "fidelity"),
+}
+
+_CATEGORY_BY_SECTION = {
+    "spatial": "detail", "photometric": "tone", "sharpness": "sharpness", "color": "color",
+    "roi": "detail", "fidelity": "fidelity", "hdr": "hdr", "neutral_sample": "color",
+    "camera_exif": "metadata", "preconditions": "metadata", "geometry": "metadata", "input": "metadata",
+}
+
+_SECTION_SOURCE = {
+    "sharpness": "oversharpening", "photometric": "tonal_and_light", "fidelity": "pixel_diff_vs_ref",
+    "roi": "roi", "color": "color", "hdr": "hdr", "neutral_sample": "neutral_sample",
+    "camera_exif": "camera_exif",
+}
+
+_ARTIFACTS = {
+    "spatial": ("heatmap", "keypoints"), "photometric": ("clipping", "luminance", "light_flow", "binary_entropy"),
+    "sharpness": ("sharpness", "zoom_check"), "roi": ("roi",), "fidelity": ("diff", "before_after"),
+}
+
+# Ids the diagnostics use to mean "this whole analyzer".
+_COMPOSITES = {
+    "spatial.grid_and_harris", "photometric.histogram_and_color", "sharpness.directional_and_noise",
+    "color.unique_palette_banding", "hdr.verified_eotf", "fidelity.pixel_diff_and_ssim",
+}
+
+
+def reliability_for(category: str, quality: dict[str, Any], comparability: dict[str, Any] | None) -> dict[str, Any]:
+    """Return {level: normal|reduced|insufficient, reasons} for one metric category."""
+    level, reasons = 0, []
+
+    def cap(new: int, reason: str) -> None:
+        nonlocal level
+        level = max(level, new)
+        reasons.append(reason)
+
+    compressed = quality.get("lossy_compression") or quality.get("suspected_prior_compression")
+    if category in ("sharpness", "noise", "detail", "banding", "color", "fidelity") and compressed:
+        cap(1, "compression_may_alter_this_metric")
+    if category in ("sharpness", "noise", "detail") and quality.get("low_high_frequency_content"):
+        cap(1, "little_high_frequency_content")
+    if category in ("sharpness", "noise") and quality.get("downsampled_for_analysis"):
+        cap(1, "downsampled_for_analysis")
+    if category in ("sharpness", "noise", "detail") and quality.get("small_image"):
+        cap(2, "image_too_small_for_micro_detail")
+    if category == "fidelity" and comparability is not None and not comparability.get("per_pixel_metrics_reliable"):
+        cap(2, f"pair_{comparability.get('verdict')}")
+    return {"level": ("normal", "reduced", "insufficient")[level], "reasons": reasons}
+
+
+def _lookup(metrics: dict[str, Any], section: str, key: str) -> tuple[bool, Any]:
+    objective = metrics.get("diagnostics", {}).get("objective_measurements", {})
+    sources = [objective.get(section), metrics.get(_SECTION_SOURCE.get(section, ""))]
+    if section == "spatial":
+        sources.append(metrics)
+    for source in sources:
+        if isinstance(source, dict) and key in source:
+            return True, source[key]
+    return False, None
+
+
+def _measurement(
+    image_id: str, evidence_id: str, value: Any, metrics: dict[str, Any], quality: dict[str, Any]
+) -> dict[str, Any]:
+    section, key = evidence_id.split(".", 1)
+    unit, method, _, category = _REGISTRY.get(
+        evidence_id, ("see method", f"{section} analyzer (references/metrics.md)", None, _CATEGORY_BY_SECTION.get(section, "other"))
+    )
+    comparability = (metrics.get("pixel_diff_vs_ref") or {}).get("comparability")
+    reliability = reliability_for(category, quality, comparability)
+    if value is None:
+        reliability = {"level": "insufficient", "reasons": reliability["reasons"] + ["not_measurable"]}
+    region = "full frame"
+    if section == "roi":
+        region = f"box % {(metrics.get('roi') or {}).get('box_pct')}"
+    elif metrics.get("exclude_rects_pct"):
+        region = f"frame minus excluded % {metrics['exclude_rects_pct']}"
+    params = {"analysis_resolution": metrics.get("analysis_resolution")}
+    if section == "spatial":
+        params["grid"] = metrics.get("grid")
+    artifacts = metrics.get("artifacts", {})
+    return {
+        "id": f"{image_id}:{evidence_id}",
+        "level": "L1",
+        "name": key,
+        "value": value,
+        "unit": unit,
+        "method": method,
+        "region": region,
+        "parameters": params,
+        "input": image_id,
+        "reliability": reliability,
+        "limitations": quality.get("limitations", []) if reliability["reasons"] else [],
+        "artifact": next((artifacts[n] for n in _ARTIFACTS.get(section, ()) if n in artifacts), None),
+    }
+
+
+def build_report(payload: dict[str, Any], environment: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Turn the analyzer payload into the v3 evidence report. Pure function of its inputs."""
+    report: dict[str, Any] = {
+        "schema_version": SCHEMA_VERSION,
+        "analysis_id": "",
+        "generator": {"version": payload.get("version"), "algorithms": {"input_quality": 1, "comparability": 1, "evidence": 1}},
+        "input": [],
+        "measurements": [],
+        "interpretations": [],
+        "inferences": [],
+        "diagnostics": [],
+        "recommendations": [],
+        "comparisons": [],
+        "limitations": [],
+        "artifacts": [],
+        "unresolved_evidence": [],
+        "confidence": {
+            "value": None,
+            "type": "heuristic",
+            "explanation": "Rule-based limits only. No independent human calibration set exists yet.",
+        },
+    }
+    if environment:
+        report["environment"] = environment
+    limitations: list[str] = []
+    measured: dict[str, dict[str, Any]] = {}
+
+    for index, metrics in enumerate(payload.get("results", []), start=1):
+        image_id = f"img{index}"
+        quality = metrics.get("input_quality", {})
+        report["input"].append({"id": image_id, "name": metrics.get("name"), **quality})
+        limitations.extend(quality.get("limitations", []))
+        diagnostics = metrics.get("diagnostics", {})
+
+        def add(evidence_id: str, value: Any) -> str:
+            full = f"{image_id}:{evidence_id}"
+            if full not in measured:
+                measured[full] = _measurement(image_id, evidence_id, value, metrics, quality)
+            return full
+
+        for evidence_id in _REGISTRY:
+            found, value = _lookup(metrics, *evidence_id.split(".", 1))
+            if found:
+                add(evidence_id, value)
+
+        def resolve(ids: list[str]) -> list[str]:
+            out: list[str] = []
+            for evidence_id in ids:
+                section, _, key = evidence_id.partition(".")
+                if evidence_id in _COMPOSITES or section == "roi" and key in ("auto", "manual", "thirds"):
+                    out.extend(i for i in measured if i.startswith(f"{image_id}:{section}."))
+                    continue
+                found, value = _lookup(metrics, section, key)
+                if found:
+                    out.append(add(evidence_id, value))
+                else:
+                    report["unresolved_evidence"].append(f"{image_id}:{evidence_id}")
+            return out
+
+        for inference in diagnostics.get("perceptual_inferences", []):
+            report["inferences"].append(
+                {
+                    "id": f"{image_id}:{inference['id']}", "level": "L3", "statement": inference["statement"],
+                    "evidence": resolve(inference.get("confidence", {}).get("evidence", [])),
+                    "status": inference.get("epistemic_status"),
+                    "heuristic_score": inference.get("confidence", {}).get("score"),
+                }
+            )
+        size = quality.get("analysis_resolution") or [0, 0]
+        too_small = 0 < min(size) < 32
+        by_diag: dict[str, list[str]] = {}
+        for diag in diagnostics.get("probable_diagnoses", []):
+            evidence = resolve(diag.get("supporting_evidence", []))
+            by_diag[diag["id"]] = evidence
+            report["diagnostics"].append(
+                {
+                    "id": f"{image_id}:{diag['id']}", "level": "L4", "severity": diag.get("severity"),
+                    "category": diag.get("category"), "hypothesis": diag.get("hypothesis"),
+                    "evidence": evidence, "alternatives": diag.get("alternative_explanations", []),
+                    "status": "insufficient_data" if too_small else diag.get("epistemic_status"),
+                    "heuristic_score": diag.get("confidence", {}).get("score"),
+                    "applied_limits": [c["reason"] for c in diag.get("confidence", {}).get("applied_caps", [])],
+                }
+            )
+        for rec in diagnostics.get("correction_recommendations", []):
+            report["recommendations"].append(
+                {
+                    "diagnosis_id": f"{image_id}:{rec['diagnosis_id']}", "level": "L5", "action": rec.get("action"),
+                    "verification": rec.get("verification_step"), "evidence": by_diag.get(rec["diagnosis_id"], []),
+                }
+            )
+        limitations.extend(diagnostics.get("confidence", {}).get("limitations", []))
+        diff = metrics.get("pixel_diff_vs_ref")
+        if diff and diff.get("comparability"):
+            report["comparisons"].append(
+                {
+                    "reference": "img1", "candidate": image_id, "comparability": diff["comparability"],
+                    "most_different_regions": diff.get("region_differences", [])[:3],
+                }
+            )
+        for kind, path in (metrics.get("artifacts") or {}).items():
+            report["artifacts"].append({"input": image_id, "kind": kind, "path": path})
+
+    fps = payload.get("fps")
+    if fps:
+        fps_diag = payload.get("fps_diagnostics") or {}
+        for key, value in fps.items():
+            if isinstance(value, (int, float, str)) or value is None:
+                measured[f"fps:{key}"] = {
+                    "id": f"fps:{key}", "level": "L1", "name": key, "value": value,
+                    "unit": "ms" if key.endswith("_ms") else "fps" if "fps" in key else "see method",
+                    "method": "frametime CSV statistics (references/metrics.md)", "region": "capture log",
+                    "parameters": {}, "input": "fps",
+                    "reliability": {"level": "insufficient" if value is None else "normal", "reasons": []},
+                    "limitations": fps.get("warnings", []), "artifact": None,
+                }
+        limitations.append("A frametime log is not visual temporal evidence.")
+        by_diag = {}
+        for diag in fps_diag.get("probable_diagnoses", []):
+            evidence = []
+            for evidence_id in diag.get("supporting_evidence", []):
+                full = "fps:" + evidence_id.split(".", 1)[-1]
+                if full in measured:
+                    evidence.append(full)
+                else:
+                    report["unresolved_evidence"].append(f"fps:{evidence_id}")
+            by_diag[diag["id"]] = evidence
+            report["diagnostics"].append(
+                {
+                    "id": f"fps:{diag['id']}", "level": "L4", "severity": diag.get("severity"),
+                    "category": diag.get("category"), "hypothesis": diag.get("hypothesis"), "evidence": evidence,
+                    "alternatives": diag.get("alternative_explanations", []), "status": diag.get("epistemic_status"),
+                    "heuristic_score": diag.get("confidence", {}).get("score"), "applied_limits": [],
+                }
+            )
+        for rec in fps_diag.get("correction_recommendations", []):
+            report["recommendations"].append(
+                {
+                    "diagnosis_id": f"fps:{rec['diagnosis_id']}", "level": "L5", "action": rec.get("action"),
+                    "verification": rec.get("verification_step"), "evidence": by_diag.get(rec["diagnosis_id"], []),
+                }
+            )
+    for key in ("radiograph", "multiscene"):
+        if key in payload:
+            report[key] = payload[key]
+
+    report["measurements"] = list(measured.values())
+    for entry in report["measurements"]:
+        evidence_id = entry["id"].split(":", 1)[1]
+        meaning = _REGISTRY.get(evidence_id, (None, None, None, None))[2]
+        if meaning and entry["reliability"]["level"] != "insufficient":
+            report["interpretations"].append(
+                {"id": f"L2-{entry['id']}", "level": "L2", "statement": meaning, "evidence": [entry["id"]]}
+            )
+    report["limitations"] = list(dict.fromkeys(limitations))
+    sizes = [min(i.get("analysis_resolution") or [0, 0]) for i in report["input"]]
+    enough = bool(report["measurements"]) and not (sizes and max(sizes) < 32)
+    report["data_status"] = "ok" if enough else "insufficient_data"
+    seed = json.dumps(
+        [
+            payload.get("version"), payload.get("style"), payload.get("analyzers"), payload.get("analysis_resolution"),
+            [(i.get("sha256"), i.get("analysis_resolution")) for i in report["input"]],
+            [(m["id"], m["value"]) for m in report["measurements"]],
+        ],
+        sort_keys=True, default=str,
+    )
+    report["analysis_id"] = hashlib.sha256(seed.encode("utf-8")).hexdigest()[:16]
+    return report
+
+
+def summarize(report: dict[str, Any]) -> dict[str, Any]:
+    """Small view for agents: verdicts and diagnoses without the measurement list."""
+    return {
+        "schema_version": report["schema_version"],
+        "analysis_id": report["analysis_id"],
+        "data_status": report["data_status"],
+        "inputs": [
+            {
+                "id": i["id"], "name": i.get("name"),
+                "flags": [k for k in ("lossy_compression", "suspected_prior_compression", "low_high_frequency_content", "small_image", "downsampled_for_analysis") if i.get(k)],
+            }
+            for i in report["input"]
+        ],
+        "comparisons": [
+            {"candidate": c["candidate"], "verdict": c["comparability"]["verdict"], "reasons": c["comparability"]["reasons"]}
+            for c in report["comparisons"]
+        ],
+        "diagnostics": [
+            {k: d[k] for k in ("id", "severity", "status", "heuristic_score", "hypothesis")} for d in report["diagnostics"]
+        ],
+        "measurement_count": len(report["measurements"]),
+    }
+
+
+def query(report: dict[str, Any], patterns: list[str]) -> list[dict[str, Any]]:
+    """Measurements whose id matches any glob; a pattern without 'imgN:' matches every image."""
+    wanted = [p if ":" in p else f"*:{p}" for p in patterns]
+    return [m for m in report["measurements"] if any(fnmatch.fnmatchcase(m["id"], p) for p in wanted)]

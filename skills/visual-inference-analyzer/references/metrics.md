@@ -1,0 +1,37 @@
+# Metric definitions (v3)
+
+All values are heuristics or direct statistics of one decoded frame. "Scores" (0-100) are weighted
+combinations chosen by hand, not probabilities. Luma is Rec. 709 on encoded sRGB values, 0-1.
+"Res." = how much the value moves when the same scene is resized; "Comp." = effect of lossy compression.
+
+| Metric | Formula | Range | Res. | Comp. | Do not trust when | Validated by |
+|---|---|---|---|---|---|---|
+| detail trackers, sparse cells | pixel is a tracker if grad > 0.065 or abs(laplacian) > 0.115; counted per grid cell | 0-100% | high | medium | noisy or tiny image | `test_regression.py` |
+| detail Gini | G = 2*sum(i*x_i)/(n*sum(x)) - (n+1)/n over sorted cell densities | 0-1 | medium | low | frame almost without detail | regression |
+| interest points | Harris R = det - 0.04*trace^2, threshold, 5x5 non-maximum suppression | count | high | medium | noise creates corners; blur removes them | regression |
+| entropy | -sum(p*log2 p) over 256 luma bins | 0-8 bits | low | low | used as a quality score | known values 1 and 8 bits |
+| contrast P95-P05, P99-P01 | luma percentile difference | 0-1 | low | low | small bright subject on dark frame | known values |
+| crushed / blown | % of pixels with luma8 < 8 / >= 248 | 0-100% | low | low | intentional black or white art | known values |
+| warmth | (mean R - mean B) / mean luma | unbounded | low | low | read as light temperature: object colour mixes in | regression |
+| saturation | mean of (max-min)/max | 0-1 | low | medium | dark frames | regression |
+| noise sigma | Immerkaer 3x3 kernel, median abs response / (6*0.6745) | 0-1 | high | high | dense texture; very light noise is missed | calibration ladder |
+| blur score | 100*(0.40 HF ratio + 0.30 local sharpness + 0.30 edge width), normalized | 0-100 | high | high | 15-22 is inconclusive; fewer than 50 edges; upscaled input | calibration ladder |
+| halo score | 100*(0.15 HF + 0.60 overshoot + 0.25 edge clipping) | 0-100 | high | high | pixel art, cel shading, UI; weak (25%) sharpening is missed | calibration ladder |
+| banding score | share of area in stair-step plateaus times step severity; flag needs >= 5% area | 0-1 | medium | high | video frames, flat art, dithering | regression |
+| MAE | mean abs RGB difference | 0-255 | low | medium | pair not comparable | known value 10 |
+| PSNR | 10*log10(255^2 / MSE) | dB, inf if identical | low | medium | pair not comparable; never a perceptual verdict | known value 28.13 dB |
+| SSIM-lite | Wang et al. 2004 on luma, Gaussian sigma 1.5, C1=0.01^2, C2=0.03^2 | -1 to 1 | medium | medium | pair not comparable | identical = 1 |
+| block grid ratio | strongest / second strongest of the 8 column phases of abs luma differences | >= 1 | destroyed by resize | detects it | 8 px pixel-art tiles | JPEG q40 test |
+| high-frequency ratio | FFT power (0.6-1.0 Nyquist) / (0.15-0.35), P75 of textured tiles | >= 0 | high | medium | cannot separate upscaling from blur | upscale test |
+| comparability | local-contrast NCC, per-tile phase correlation 4x3, 80 px coarse check | verdict | - | medium | large intentional lighting or renderer changes read as `not_matched` | verdict tests |
+| flicker (experimental) | % of pixels changing > 8/255 and reversing on the next transition, camera still | 0-100% | medium | medium | animation, particles, moving camera | synthetic patch |
+| 1% low | percentile: 1000/P99 frametime; `_mean_worst`: 1000/mean of slowest 1% | FPS | - | - | short logs | 990+10 frame test |
+
+## Thresholds and where they came from
+
+- Block grid >= 1.07 and high-frequency < 0.008: nine screenshots plus JPEG q30/50/75 and 1.5x/2x
+  upscaled copies (2026-12-24). Set and checked on the same images.
+- Coarse content match >= 0.40: zoomed/rotated copies 0.45-0.80, different games at most 0.24.
+- Blur 15-22 inconclusive: unblurred screenshots reached 19.
+
+None of these is an independent validation.

@@ -1,10 +1,10 @@
 ================================================================================
-VISUAL INFERENCE ANALYZER v2.1.1 — GUIA PRATICO DE USO
+VISUAL INFERENCE ANALYZER v3.0.0 — GUIA PRATICO DE USO
 ================================================================================
 
 1. VISAO GERAL RAPIDA E REQUISITOS
 --------------------------------------------------------------------------------
-O Visual Inference Analyzer (v2.1.1) e uma ferramenta leve de diagnostico visual
+O Visual Inference Analyzer (v3.0.0) e uma ferramenta leve de diagnostico visual
 para jogos (3D realista, estilizado, pixel art, cel-shading, retro/low-poly),
 fotografias reais, ilustracoes e interfaces (UI/HUD), sem dependencia de IA
 pesada, OpenCV ou SciPy.
@@ -314,7 +314,20 @@ Para executar categorias especificas:
   pytest -v evaluations/stress/        # 4K, banners extremos, 8x8 e streaming
   pytest -v evaluations/calibration/   # Gabarito calibrado v2.1 (ondas 1 e 2)
 
-Resultado esperado na v2.1.1: todos os testes passam (0 failed, 0 skipped).
+Resultado esperado na v3.0.0: todos os testes passam (0 failed, 0 skipped).
+
+
+NOVIDADES DA 3.0
+--------------------------------------------------------------------------------
+  --summary                 resumo curto: alertas, qualidade da entrada, A/B
+  --report relatorio.json   relatorio completo, cada conclusao com sua medicao
+  --query "sharpness.*"     so as medicoes pedidas
+  --maps clipping,sharpness mapas novos com legenda
+  --capture-meta a.json     ficha do ambiente do jogo, uma por imagem
+  --frames pasta/           EXPERIMENTAL: cintilacao entre frames consecutivos
+
+Se o A/B disser "not_pixel_comparable" ou "not_matched", nao use PSNR/SSIM como prova
+de melhora ou piora: capture de novo da mesma posicao.
 
 
 7. LIMITACOES CONHECIDAS (HONESTIDADE TECNICA)
