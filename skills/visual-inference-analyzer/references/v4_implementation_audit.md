@@ -1,0 +1,53 @@
+# VIA 4.0 — Auditoria inicial (2026-12-24)
+
+Base: VIA 3.0.0, commit 04d3a31 (clone raso da main).
+
+## Executado
+- `pytest`: 120 aprovados, 0 reprovados (53 s, uma VM Linux, NumPy 2.5.3, Pillow 13.0.0).
+
+## Não executado
+- Benchmarks, teste em máquina sem pacotes extras, capturas HDR e DICOM reais, calibração com pessoas.
+- Leitura linha a linha: a auditoria foi estrutural. Continuam sem revisão detalhada spatial, photometric,
+  color, hdr, radiology, multiscene, render e diagnostics.
+
+## Estrutura
+CLI (`cli.py`) -> preparo da entrada (`core.py`, `input_quality.py`) -> analisadores -> `diagnostics.py`
+-> `evidence.py` (relatório) / `render.py` (PNG). Dependências de execução: NumPy e Pillow.
+
+## Mapa de capacidades
+| Capacidade V4 | Estado na 3.0.0 | Ação |
+|---|---|---|
+| Espacial, ROI retangular | existe (`spatial.py`) | ampliar |
+| Fotométrica | existe (`photometric.py`) | ampliar mapas |
+| Cor, cores únicas, paleta, banding | existe (`color.py`) | falta HSV/Lab e comparação de paletas |
+| Fidelidade A/B | existe (`fidelity.py`, `comparability.py`) | manter |
+| Registro | só translação | escala, rotação, homografia |
+| Bordas | só primitivas (Sobel em `analyzers/__init__.py`) | módulo novo, reaproveitando-as |
+| Frequência | FFT só em qualidade de entrada e alinhamento | módulo novo |
+| Colormaps | tabelas soltas em `render.py` | centralizar |
+| Máscaras e polígonos | só retângulos | novo |
+| Temporal | experimental, pasta de quadros | vídeo, optical flow, ghosting, shimmer |
+| FPS / frametime | existe (`fps.py`) | ampliar pouco |
+| HDR | existe (`hdr.py`) | validar com arquivos reais |
+| Media probe (vídeo) | não existe | novo, ffprobe opcional |
+| Áudio e sincronização A/V | não existe | novo |
+| Registry e planner | não existe (`--analyzers` manual) | novo |
+| Evidências | existe (`evidence.py`) | ampliar, não recriar |
+| Verificador de conclusões | parcial (comparabilidade, confiabilidade) | módulo novo sobre o que existe |
+
+## Problemas e riscos
+1. `run_cli` tem cerca de 620 linhas e orquestra quase tudo. Um registry que selecione de fato os módulos
+   exige dividir essa função primeiro. Risco de regressão: gravar saídas de referência (JSON) antes.
+2. `diagnostics.py` (1658 linhas) concentra regras de vários analisadores.
+3. A especificação sugere arquivos que se sobrepõem a `input_quality.py` e `evidence.py`: reaproveitar.
+4. Documentação defasada: o wrapper `analyze_visual_inference.py` ainda se apresenta como v2.0.
+5. O pacote de referências tem quadros de terceiros e marcas. O README dele não concede redistribuição:
+   não incluir no repositório público. Testes devem usar imagens sintéticas.
+
+## Plano proposto (uma entrega revisável por etapa)
+1. Fundação: saídas de referência, contrato de capacidade, registry, divisão de `run_cli`.
+2. Bordas, diferença de bordas A/B e colormaps.
+3. Frequência, máscaras, registro com escala e rotação.
+4. Media probe, vídeo por janelas, análise temporal.
+5. Áudio e sincronização A/V.
+6. Verificador, documentação, benchmarks.
