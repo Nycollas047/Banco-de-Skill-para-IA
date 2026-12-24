@@ -1,4 +1,4 @@
-"""Visual Inference Analyzer (via) — pure NumPy + Pillow visual diagnostics v2.1."""
+"""Visual Inference Analyzer (via) — pure NumPy + Pillow visual diagnostics."""
 
 from __future__ import annotations
 

@@ -330,11 +330,25 @@ Se o A/B disser "not_pixel_comparable" ou "not_matched", nao use PSNR/SSIM como 
 de melhora ou piora: capture de novo da mesma posicao.
 
 
+FERRAMENTAS DISPONIVEIS E PLANO DE EXECUCAO (base da V4)
+--------------------------------------------------------------------------------
+  python3 scripts/analyze_visual_inference.py --list-capabilities
+      Lista cada ferramenta: entradas, saidas, custo relativo, limitacoes e se
+      pode rodar neste computador.
+
+  python3 scripts/analyze_visual_inference.py a.png b.png --plan
+      Mostra o que seria executado e por que, sem abrir nenhum arquivo.
+
+  maturity "tested" = tem testes automatizados; nao significa validado por
+  avaliacao humana independente.
+
+
 7. LIMITACOES CONHECIDAS (HONESTIDADE TECNICA)
 --------------------------------------------------------------------------------
 - Portao de aprovacao obrigatorio: antes de alterar qualquer coisa no projeto do
   usuario, apresente problema, mudanca, risco e verificacao, e aguarde aprovacao.
-- Analise temporal de video quadro-a-quadro continua fora de escopo: para medir
+- Video nao e lido diretamente. --frames (experimental) analisa uma pasta de
+  quadros consecutivos, sem detectar ghosting ou shimmer. Para medir
   FPS/frametime real e stutter, use --fps-csv com logs do PresentMon, CapFrameX
   ou MangoHud (nunca infira FPS de um unico frame estatico).
 - Pontos de interesse (Harris) e densidade de bordas NAO equivalem diretamente

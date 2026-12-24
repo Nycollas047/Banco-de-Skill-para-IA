@@ -1,0 +1,367 @@
+"""Capability registry: what VIA can run, what each tool needs, and which ones a request selects.
+
+The CLI executes only what :func:`plan` selects, and loads each tool through :func:`load`, so this file
+is the single list of capabilities. Adding one means adding an entry here and writing its runner.
+
+``maturity`` is ``tested`` (has automated tests) or ``experimental``. Nothing here is validated against
+independent human judgement, so no capability claims more than that.
+"""
+
+from __future__ import annotations
+
+import importlib
+import importlib.util
+import shutil
+from dataclasses import asdict, dataclass
+from typing import Any, Callable
+
+from via.core import ValidationError
+
+# Input kinds and how a user supplies each one.
+INPUT_KINDS = {
+    "image": "one or more image paths",
+    "image_pair": "two or more images (the first is the reference)",
+    "image_set": "images plus --multiscene-targets or --multiscene-baseline",
+    "fps_csv": "--fps-csv",
+    "radiograph": "--radiograph",
+    "frame_dir": "--frames",
+}
+COST_TIERS = ("low", "medium", "high", "optional_heavy")
+
+
+@dataclass(frozen=True)
+class Capability:
+    name: str
+    category: str
+    purpose: str
+    inputs: tuple[str, ...]
+    outputs: tuple[str, ...]
+    cost_tier: str
+    runner: str  # "module:function", imported only when the capability runs
+    version: str = "3.0.0"
+    maturity: str = "tested"
+    selectable: bool = False  # accepted by --analyzers
+    default: bool = False  # part of --analyzers all
+    stage: str = "standalone"  # "always", "features", "post", "batch" or "standalone"
+    optional_inputs: tuple[str, ...] = ()
+    requirements: tuple[str, ...] = ("module:numpy", "module:PIL")
+    execution: str = "cpu"
+    memory_strategy: str = "bounded"
+    assumptions: tuple[str, ...] = ()
+    failure_modes: tuple[str, ...] = ()
+    limitations: tuple[str, ...] = ()
+    confidence_policy: str = "rule_based_uncalibrated"
+
+
+# Order matters: per-image capabilities run in this order (photometric reads the spatial result).
+CAPABILITIES: tuple[Capability, ...] = (
+    Capability(
+        name="input_quality",
+        category="input",
+        purpose="Flag compression, upscaling and other conditions that limit what a frame can show",
+        inputs=("image",),
+        outputs=("input_quality",),
+        cost_tier="low",
+        runner="via.input_quality:assess_input",
+        stage="always",
+        limitations=(
+            "Thresholds were set and checked on the same nine screenshots.",
+            "ICC profiles are reported, not applied.",
+        ),
+    ),
+    Capability(
+        name="spatial",
+        category="spatial",
+        purpose="Measure where detail sits: grid density, Gini, sparse cells and Harris interest points",
+        inputs=("image",),
+        outputs=("grid_metrics", "interest_points"),
+        cost_tier="medium",
+        runner="via.pipeline.steps:run_spatial",
+        selectable=True,
+        default=True,
+        stage="features",
+        failure_modes=("Noise creates corners and blur removes them.",),
+        limitations=("Detail density is not image quality.",),
+    ),
+    Capability(
+        name="sharpness",
+        category="spatial",
+        purpose="Estimate blur, oversharpening halos and noise versus coherent detail",
+        inputs=("image",),
+        outputs=("oversharpening",),
+        cost_tier="high",
+        runner="via.pipeline.steps:run_sharpness",
+        selectable=True,
+        default=True,
+        stage="features",
+        failure_modes=("Pixel art, cel shading and UI edges can look like halos.",),
+        limitations=(
+            "Depends on analysis resolution.",
+            "Blur scores from 15 to 22 are inconclusive.",
+        ),
+    ),
+    Capability(
+        name="photometric",
+        category="photometric",
+        purpose="Measure luminance distribution, contrast, clipping and warm/cool balance",
+        inputs=("image",),
+        optional_inputs=("spatial",),
+        outputs=("tonal_and_light",),
+        cost_tier="low",
+        runner="via.pipeline.steps:run_photometric",
+        selectable=True,
+        default=True,
+        stage="features",
+        assumptions=("Luma is Rec. 709 on encoded sRGB values, not physical light.",),
+        limitations=("Intentional low-key or high-key art reads as clipping.",),
+    ),
+    Capability(
+        name="neutral_sample",
+        category="photometric",
+        purpose="Measure temperature and tint on a patch the user says is neutral gray",
+        inputs=("image",),
+        outputs=("neutral_sample",),
+        cost_tier="low",
+        runner="via.pipeline.steps:run_neutral_sample",
+        stage="features",
+        assumptions=("The chosen patch is really neutral in the scene.",),
+        failure_modes=("Clipped, saturated or very dark patches give unreliable values.",),
+    ),
+    Capability(
+        name="roi",
+        category="spatial",
+        purpose="Compare a region of interest with its background",
+        inputs=("image",),
+        outputs=("roi",),
+        cost_tier="low",
+        runner="via.pipeline.steps:run_roi",
+        selectable=True,
+        default=True,
+        stage="features",
+        limitations=("The automatic region is a saliency proxy, not object recognition.",),
+    ),
+    Capability(
+        name="color",
+        category="color",
+        purpose="Count colors, extract the dominant palette and flag gradient banding",
+        inputs=("image",),
+        outputs=("color",),
+        cost_tier="medium",
+        runner="via.pipeline.steps:run_color",
+        selectable=True,
+        default=True,
+        stage="post",
+        failure_modes=("Video compression and dithering change color counts and banding.",),
+        limitations=("A color count says nothing about shader cost.",),
+    ),
+    Capability(
+        name="hdr",
+        category="hdr",
+        purpose="Verify PQ/HLG signalling, peak nits and wide gamut",
+        inputs=("image",),
+        outputs=("hdr",),
+        cost_tier="medium",
+        runner="via.pipeline.steps:run_hdr",
+        selectable=True,
+        stage="post",
+        limitations=(
+            "Untagged or 8-bit SDR input is reported as unverifiable or SDR only.",
+            "Real HDR captures remain untested.",
+        ),
+    ),
+    Capability(
+        name="fidelity",
+        category="comparison",
+        purpose="Compare candidates with a reference: MAE, PSNR, SSIM-lite, comparability and regions",
+        inputs=("image_pair",),
+        outputs=("pixel_diff_vs_ref", "comparability", "region_differences"),
+        cost_tier="medium",
+        runner="via.pipeline.steps:run_fidelity",
+        selectable=True,
+        default=True,
+        stage="post",
+        assumptions=("Both frames show the same scene from the same camera.",),
+        failure_modes=("Large lighting or renderer changes can read as not_matched.",),
+        limitations=("Alignment corrects translation only, not scale, rotation or perspective.",),
+    ),
+    Capability(
+        name="multiscene",
+        category="comparison",
+        purpose="Check several scenes against target ranges and a prior report",
+        inputs=("image_set",),
+        outputs=("multiscene",),
+        cost_tier="low",
+        runner="via.analyzers.multiscene:evaluate_multiscene",
+        stage="batch",
+        assumptions=("The scenes and targets belong to the same art style.",),
+    ),
+    Capability(
+        name="fps",
+        category="performance",
+        purpose="Summarise frametime logs: averages, low percentiles, stutters and pacing",
+        inputs=("fps_csv",),
+        outputs=("fps",),
+        cost_tier="low",
+        runner="via.analyzers.fps:analyze_fps_csv",
+        limitations=("A log does not explain why frames were slow and is not visual evidence.",),
+    ),
+    Capability(
+        name="radiograph",
+        category="radiography",
+        purpose="Tonal, contrast, noise and blur reference for calibrating radiograph display",
+        inputs=("radiograph",),
+        outputs=("radiograph",),
+        cost_tier="medium",
+        runner="via.analyzers.radiology:analyze_radiograph_reference",
+        limitations=("Never for medical diagnosis.", "Real DICOM files remain untested."),
+    ),
+    Capability(
+        name="temporal",
+        category="temporal",
+        purpose="Measure frame-to-frame change and alternating (flicker) pixels",
+        inputs=("frame_dir",),
+        optional_inputs=("timestamps_csv",),
+        outputs=("temporal",),
+        cost_tier="high",
+        runner="via.analyzers.temporal:analyze_sequence",
+        maturity="experimental",
+        memory_strategy="streaming",
+        assumptions=("Frames are consecutive and the camera is still.",),
+        failure_modes=("Particles, water and blinking lights also alternate.",),
+        limitations=("Ghosting and edge shimmer are not identified.",),
+    ),
+)
+
+_BY_NAME = {cap.name: cap for cap in CAPABILITIES}
+
+
+def get(name: str) -> Capability:
+    try:
+        return _BY_NAME[name]
+    except KeyError:
+        raise ValidationError(
+            "unknown_capability", f"Unknown capability: {name!r}. Known: {', '.join(_BY_NAME)}."
+        ) from None
+
+
+# Order in which --analyzers names are listed in help and error text (not the execution order).
+_LISTING_ORDER = ("spatial", "photometric", "sharpness", "fidelity", "roi", "color", "hdr")
+
+
+def selectable_names() -> tuple[str, ...]:
+    names = [c.name for c in CAPABILITIES if c.selectable]
+    return tuple(sorted(names, key=lambda n: _LISTING_ORDER.index(n) if n in _LISTING_ORDER else len(_LISTING_ORDER)))
+
+
+def default_names() -> tuple[str, ...]:
+    return tuple(c.name for c in CAPABILITIES if c.default)
+
+
+def missing_requirements(cap: Capability) -> list[str]:
+    """Requirements that are not installed, without importing anything."""
+    missing = []
+    for requirement in cap.requirements:
+        kind, _, target = requirement.partition(":")
+        if kind == "module":
+            found = importlib.util.find_spec(target) is not None
+        elif kind == "binary":
+            found = shutil.which(target) is not None
+        else:
+            found = False
+        if not found:
+            missing.append(requirement)
+    return missing
+
+
+def load(name: str) -> Callable[..., Any]:
+    """Import and return the runner of one capability."""
+    cap = get(name)
+    missing = missing_requirements(cap)
+    if missing:
+        raise ValidationError(
+            "capability_unavailable",
+            f"Capability {name!r} needs {', '.join(missing)}.",
+            {"capability": name, "missing": missing},
+        )
+    module_name, _, attribute = cap.runner.partition(":")
+    return getattr(importlib.import_module(module_name), attribute)
+
+
+def describe() -> list[dict[str, Any]]:
+    """Every capability with its contract and whether it can run here (JSON-serialisable)."""
+    rows = []
+    for cap in CAPABILITIES:
+        row = {key: list(value) if isinstance(value, tuple) else value for key, value in asdict(cap).items()}
+        missing = missing_requirements(cap)
+        row["available"] = not missing
+        row["missing_requirements"] = missing
+        rows.append(row)
+    return rows
+
+
+@dataclass(frozen=True)
+class Plan:
+    """``selected`` will run, ``conditional`` may run per image, ``skipped`` will not. Each with a reason."""
+
+    selected: dict[str, str]
+    conditional: dict[str, str]
+    skipped: dict[str, str]
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def plan(
+    *,
+    requested: set[str],
+    all_requested: bool,
+    image_count: int = 0,
+    has_fps_csv: bool = False,
+    has_radiograph: bool = False,
+    has_frames: bool = False,
+    has_scene_targets: bool = False,
+    has_neutral_sample: bool = False,
+    check_hdr: bool = False,
+    roi_off: bool = False,
+) -> Plan:
+    """Decide what runs from the inputs and options. Reads no file."""
+    have = {
+        "image": image_count >= 1,
+        "image_pair": image_count >= 2,
+        "image_set": image_count >= 1 and has_scene_targets,
+        "fps_csv": has_fps_csv,
+        "radiograph": has_radiograph,
+        "frame_dir": has_frames,
+    }
+    selected: dict[str, str] = {}
+    conditional: dict[str, str] = {}
+    skipped: dict[str, str] = {}
+
+    for cap in CAPABILITIES:
+        name = cap.name
+        absent = [kind for kind in cap.inputs if not have[kind]]
+        if has_frames and name != "temporal":
+            skipped[name] = "--frames runs alone"
+        elif absent:
+            skipped[name] = "needs " + "; ".join(INPUT_KINDS[kind] for kind in absent)
+        elif name == "neutral_sample" and not has_neutral_sample:
+            skipped[name] = "needs --neutral-sample"
+        elif name == "roi" and roi_off:
+            skipped[name] = "--roi off"
+        elif name == "hdr" and (check_hdr or name in requested):
+            selected[name] = "requested with --check-hdr or --analyzers hdr"
+        elif name == "hdr" and all_requested:
+            conditional[name] = "runs only for images above 8 bits or with HDR tags"
+        elif cap.selectable and name not in requested:
+            skipped[name] = "not in --analyzers"
+        elif missing := missing_requirements(cap):
+            skipped[name] = "unavailable, needs " + ", ".join(missing)
+        else:
+            if cap.stage == "always":
+                reason = "always runs on images"
+            elif cap.selectable:
+                reason = "--analyzers all" if all_requested else "listed in --analyzers"
+            else:
+                reason = "its input was provided"
+            selected[name] = reason
+    return Plan(selected, conditional, skipped)

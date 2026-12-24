@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Visual Inference Analyzer v2.0 (Pure NumPy + Pillow)
+Visual Inference Analyzer (Pure NumPy + Pillow)
 
 Thin backward-compatible CLI wrapper around the modular `via` package.
 Re-exports core and analyzer functions for direct unit testing while keeping
@@ -9,6 +9,7 @@ Re-exports core and analyzer functions for direct unit testing while keeping
 
 from __future__ import annotations
 
+import importlib
 import sys
 from pathlib import Path
 from typing import Any
@@ -27,33 +28,6 @@ from via.analyzers import (  # noqa: E402
     local_max_5x5,
     local_min_max_3x3,
     sobel_gradients,
-)
-from via.analyzers.fidelity import (  # noqa: E402
-    check_geometric_parity,
-    compute_pixel_diff,
-    compute_relative_inference,
-    compute_ssim_lite,
-    evaluate_oversharpening_warnings,
-)
-from via.analyzers.photometric import (  # noqa: E402
-    compute_light_entropy_color,
-    otsu_threshold,
-    otsu_threshold_detailed,
-)
-from via.analyzers.sharpness import (  # noqa: E402
-    compute_edge_coherence,
-    compute_oversharpening,
-    estimate_noise_sigma,
-    map_hotspot_to_native,
-)
-from via.analyzers.spatial import (  # noqa: E402
-    TIER_THRESHOLDS,
-    TIERS,
-    classify_tier,
-    compute_interest_points_per_mp,
-    compute_roi_analysis,
-    compute_spatial_grid,
-    detect_interest_points,
 )
 from via.cli import main  # noqa: E402
 from via.core import (  # noqa: E402
@@ -94,11 +68,35 @@ _LAZY_RENDER_EXPORTS = {
 }
 
 
+# Analyzer re-exports load on first access, so running the CLI imports only what the request selects.
+_LAZY_ANALYZER_EXPORTS = {
+    name: f"via.analyzers.{module}"
+    for module, names in {
+        "fidelity": (
+            "check_geometric_parity", "compute_pixel_diff", "compute_relative_inference",
+            "compute_ssim_lite", "evaluate_oversharpening_warnings",
+        ),
+        "photometric": ("compute_light_entropy_color", "otsu_threshold", "otsu_threshold_detailed"),
+        "sharpness": (
+            "compute_edge_coherence", "compute_oversharpening", "estimate_noise_sigma",
+            "map_hotspot_to_native",
+        ),
+        "spatial": (
+            "TIER_THRESHOLDS", "TIERS", "classify_tier", "compute_interest_points_per_mp",
+            "compute_roi_analysis", "compute_spatial_grid", "detect_interest_points",
+        ),
+    }.items()
+    for name in names
+}
+
+
 def __getattr__(name: str) -> Any:
     if name in _LAZY_RENDER_EXPORTS:
         from via import render
 
         return getattr(render, name)
+    if name in _LAZY_ANALYZER_EXPORTS:
+        return getattr(importlib.import_module(_LAZY_ANALYZER_EXPORTS[name]), name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 

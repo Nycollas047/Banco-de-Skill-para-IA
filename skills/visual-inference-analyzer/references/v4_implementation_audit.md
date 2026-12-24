@@ -44,6 +44,24 @@ CLI (`cli.py`) -> preparo da entrada (`core.py`, `input_quality.py`) -> analisad
 5. O pacote de referências tem quadros de terceiros e marcas. O README dele não concede redistribuição:
    não incluir no repositório público. Testes devem usar imagens sintéticas.
 
+## Etapa 1 (fundação): feita
+
+| Item | Estado |
+|---|---|
+| Contrato de capacidade (`capability-registry-schema.json`) | implementado e testado |
+| Registry que seleciona e carrega (`capabilities/registry.py`) | implementado e testado |
+| `run_cli` dividido (`pipeline/`) | feito; saídas iguais às da base em 59 cenários (72 PNG) |
+| `--list-capabilities`, `--plan` | novos |
+
+Testes: 132 aprovados (120 anteriores e 12 novos), também em um ambiente só com NumPy, Pillow e pytest.
+A comparação diferencial prova "igual à base", não "correto":
+`python evaluations/compat/compare_with_baseline.py --baseline <pasta da versão anterior>`.
+
+Corrigido: `agents/openai.yaml` anunciava "confiança calibrada"; ela é heurística.
+
+## Comportamento estranho preservado (decidir depois)
+- `--analyzers all,hdr` ignora o `hdr`, e nomes inválidos junto de `all` são aceitos em silêncio.
+
 ## Plano proposto (uma entrega revisável por etapa)
 1. Fundação: saídas de referência, contrato de capacidade, registry, divisão de `run_cli`.
 2. Bordas, diferença de bordas A/B e colormaps.

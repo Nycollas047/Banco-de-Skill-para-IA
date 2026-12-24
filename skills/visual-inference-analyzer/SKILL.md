@@ -36,6 +36,17 @@ Read [visual-inference-theory.md](./references/visual-inference-theory.md) for m
 
 Formulas, ranges and failure cases for each metric: [metrics.md](./references/metrics.md).
 
+## Capabilities and plan
+
+VIA runs only what the request selects ([v4_architecture.md](./references/v4_architecture.md)).
+
+```bash
+python3 ./scripts/analyze_visual_inference.py --list-capabilities        # tools, inputs, cost tier, limitations
+python3 ./scripts/analyze_visual_inference.py a.png b.png --plan         # what would run and why; opens no file
+```
+
+`maturity: tested` means automated tests exist. It does not mean validated against human judgement.
+
 ## Fast 4-step workflow
 
 1. **Sanitize & run only what is needed:** Inspect the input for HUDs, YouTube chrome, or black `4:3`/ultrawide bars, then run [analyze_visual_inference.py](./scripts/analyze_visual_inference.py):
