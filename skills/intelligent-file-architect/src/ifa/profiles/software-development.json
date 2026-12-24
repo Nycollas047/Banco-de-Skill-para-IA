@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "directories": [
+    "docs", "src", "tests", "scripts", "assets", "data", "archive"
+  ]
+}

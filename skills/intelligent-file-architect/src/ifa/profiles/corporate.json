@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "directories": [
+    "Administrative", "Finance", "Human_Resources", "Operational", "Projects",
+    "Documentation", "Archive_History", "Templates"
+  ]
+}

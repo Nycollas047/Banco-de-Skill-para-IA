@@ -1,0 +1,4 @@
+{
+  "extends": "default",
+  "categories": ["Documents", "Spreadsheets", "Presentations", "Images", "Audio", "Video", "Archives", "Code", "Data"]
+}

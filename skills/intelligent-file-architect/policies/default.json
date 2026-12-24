@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "hidden_files": "skip",
+  "excluded_directories": [".git", ".ifa", ".codex", ".agents", ".aws", ".ssh", ".gnupg", ".kube", ".azure", ".config"],
+  "unknown_classification": "leave_in_place",
+  "collisions": "preserve_both_and_report",
+  "overwrite": false,
+  "delete": false,
+  "follow_symlinks": false,
+  "content_inspection": "disabled_in_mvp"
+}

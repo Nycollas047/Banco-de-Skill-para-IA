@@ -1,0 +1,5 @@
+{
+  "extends": "default",
+  "categories": ["Documents", "Spreadsheets", "Presentations", "Images", "Audio", "Video", "Archives", "Code", "Data"],
+  "notes": "Adapt exclusions and retention to the organization before applying in shared folders."
+}

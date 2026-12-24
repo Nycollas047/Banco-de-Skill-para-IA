@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "directories": [
+    "Administration", "Ministries", "Events", "Finance", "Communications", "Archive"
+  ]
+}
