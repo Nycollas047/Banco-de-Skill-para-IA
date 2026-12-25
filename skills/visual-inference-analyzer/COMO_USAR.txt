@@ -203,7 +203,16 @@ por "visual-inference-analyzer" caso tenha usado "pip install -e .".)
                           (repetivel ou separado por ';').
   --auto-trim-bars        Remove automaticamente barras pretas letterbox/pillarbox.
   --analyzers LISTA       Modulos executados: all (padrao: spatial,photometric,
-                          sharpness,fidelity,roi,color) ou subconjunto incluindo hdr.
+                          sharpness,fidelity,roi,color) ou subconjunto incluindo hdr
+                          e edge. "all,edge" soma bordas ao conjunto padrao.
+  --edge-operator OP      Gradiente das bordas: scharr (padrao) ou sobel.
+  --edge-thresholds B,A   Limiares baixo,alto em mudanca de luma por pixel
+                          (padrao: 0.03,0.08).
+  --colormap NOME         Cores dos mapas luminance, edge_magnitude e edge_density:
+                          viridis (padrao), plasma, inferno, magma, cividis, gray.
+  Mapas novos em --maps:  luminance, edges, edge_magnitude, edge_orientation,
+                          edge_density, edge_diff (os "edge_*" e "edges" exigem
+                          a analise edge). Detalhes: references/edges_and_colormaps.md
   --check-hdr             Forca verificacao HDR (PQ/HLG, nits, wide-gamut) mesmo em 8-bit.
   --fps-csv ARQUIVO       Log CSV de frametime/FPS (PresentMon/CapFrameX/MangoHud).
   --fps-source DICA       Dica opcional para --fps-csv (auto, presentmon, capframex,

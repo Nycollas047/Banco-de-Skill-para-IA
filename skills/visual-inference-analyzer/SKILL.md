@@ -47,6 +47,8 @@ python3 ./scripts/analyze_visual_inference.py a.png b.png --plan         # what 
 
 `maturity: tested` means automated tests exist. It does not mean validated against human judgement.
 
+**Edges (opt-in):** `--analyzers all,edge` adds thin edges, density, direction, width and, for A/B, which edges were kept, lost or added. Maps: `edges`, `edge_diff`, `edge_orientation`, `edge_density`, `edge_magnitude`, plus `luminance` (false color, not temperature). Read [edges_and_colormaps.md](./references/edges_and_colormaps.md) before interpreting them.
+
 ## Fast 4-step workflow
 
 1. **Sanitize & run only what is needed:** Inspect the input for HUDs, YouTube chrome, or black `4:3`/ultrawide bars, then run [analyze_visual_inference.py](./scripts/analyze_visual_inference.py):

@@ -59,8 +59,24 @@ A comparação diferencial prova "igual à base", não "correto":
 
 Corrigido: `agents/openai.yaml` anunciava "confiança calibrada"; ela é heurística.
 
-## Comportamento estranho preservado (decidir depois)
-- `--analyzers all,hdr` ignora o `hdr`, e nomes inválidos junto de `all` são aceitos em silêncio.
+## Etapa 2 (bordas e mapas de cor): feita
+
+| Item | Estado |
+|---|---|
+| Analisador `edge` (Sobel, Scharr, bordas finas, densidade, direção, largura) | implementado e testado (sintético) |
+| Diferença de bordas A/B | implementado e testado (sintético) |
+| Colormaps e mapas `luminance`, `edges`, `edge_*` | implementado; conferidos visualmente em uma cena sintética |
+| Descontinuidades | não implementado |
+| Validação com capturas reais ou julgamento humano | não feita |
+
+Testes: 155 aprovados. Comparação com a 3.0.0 usando `--added-maps luminance`: 72 cenários, 69 iguais e
+3 diferentes de propósito:
+- `--analyzers all,hdr` agora executa o `hdr` (antes era ignorado);
+- nomes inválidos junto de `all` agora dão erro;
+- as mensagens de erro de `--analyzers` e `--maps` listam os nomes novos.
+
+`--plan` com `--frames` e imagens agora dá o mesmo erro da execução real.
+Detalhes: [edges_and_colormaps.md](edges_and_colormaps.md).
 
 ## Plano proposto (uma entrega revisável por etapa)
 1. Fundação: saídas de referência, contrato de capacidade, registry, divisão de `run_cli`.

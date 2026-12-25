@@ -32,6 +32,8 @@ from via.diagnostics import SUPPORTED_STYLES, build_fps_diagnostics
 from via.pipeline.context import RunOptions
 from via.pipeline.images import analyze_images
 from via.pipeline.output import emit
+from via.pipeline.steps import EDGE_MAPS
+from via.visualization.colormaps import SEQUENTIAL as SEQUENTIAL_COLORMAPS
 
 DEFAULT_ANALYZERS = registry.default_names()
 ALL_ANALYZERS = registry.selectable_names()
@@ -46,6 +48,12 @@ ALL_MAPS = (
     "before_after",
     "clipping",
     "sharpness",
+    "luminance",
+    "edges",
+    "edge_magnitude",
+    "edge_orientation",
+    "edge_density",
+    "edge_diff",
 )
 DEFAULT_MAPS = ("heatmap", "zoom_check")
 EXTRA_MAPS = ("keypoints", "light_flow", "binary_entropy", "diff")
@@ -61,16 +69,30 @@ class _StructuredArgumentParser(argparse.ArgumentParser):
 def parse_analyzers(spec: str) -> tuple[set[str], bool]:
     """Parse comma-separated --analyzers list. Returns (selected_set, is_default_all)."""
     raw = [tok.strip().lower() for tok in spec.split(",") if tok.strip()]
-    if not raw or "all" in raw:
-        return set(DEFAULT_ANALYZERS), True
-    unknown = [tok for tok in raw if tok not in ALL_ANALYZERS]
+    unknown = [tok for tok in raw if tok != "all" and tok not in ALL_ANALYZERS]
     if unknown:
         raise ValidationError(
             "invalid_analyzers",
             f"Unknown analyzer(s): {', '.join(unknown)}. Valid: all, {', '.join(ALL_ANALYZERS)}.",
             {"unknown": unknown},
         )
+    if not raw or "all" in raw:
+        # Names listed next to "all" add opt-in analyzers to the default set.
+        return set(DEFAULT_ANALYZERS) | (set(raw) - {"all"}), True
     return set(raw), False
+
+
+def parse_edge_thresholds(spec: str) -> tuple[float, float]:
+    """Parse --edge-thresholds "low,high" (luma change per pixel)."""
+    try:
+        low, high = (float(tok) for tok in spec.split(","))
+    except ValueError:
+        low, high = 0.0, 0.0
+    if not 0.0 < low <= high <= 1.0:
+        raise ValidationError(
+            "invalid_edge_thresholds", f"--edge-thresholds needs 'low,high' with 0 < low <= high <= 1, got {spec!r}."
+        )
+    return low, high
 
 
 def parse_maps(spec: str | None, extra_maps: bool, no_overlay: bool, has_out_dir: bool) -> set[str]:
@@ -260,6 +282,12 @@ def _build_parser() -> _StructuredArgumentParser:
         help=f"Selective maps to render in --out-dir (default: heatmap,zoom_check; options: all,none,{','.join(ALL_MAPS)}).",
     )
     parser.add_argument(
+        "--colormap",
+        choices=SEQUENTIAL_COLORMAPS,
+        default="viridis",
+        help="Colormap for the luminance, edge_magnitude and edge_density maps (default: viridis).",
+    )
+    parser.add_argument(
         "--extra-maps",
         action="store_true",
         help="Backward-compatible alias adding keypoints, light_flow, binary_entropy, and diff maps.",
@@ -302,6 +330,13 @@ def _build_parser() -> _StructuredArgumentParser:
     v4 = parser.add_argument_group("v4 capabilities")
     v4.add_argument("--list-capabilities", action="store_true", help="Print every capability and its contract as JSON.")
     v4.add_argument("--plan", action="store_true", help="Print what would run and why, without opening any file.")
+    edges = parser.add_argument_group("v4 edge analysis (--analyzers edge, or all,edge)")
+    edges.add_argument("--edge-operator", choices=("scharr", "sobel"), default="scharr", help="Gradient operator.")
+    edges.add_argument(
+        "--edge-thresholds",
+        default="0.03,0.08",
+        help="Hysteresis 'low,high' in luma change per pixel (default: 0.03,0.08).",
+    )
     return parser
 
 
@@ -328,9 +363,13 @@ def _make_plan(args: argparse.Namespace, analyzers: set[str], is_default_all: bo
     )
 
 
-def _run_temporal(args: argparse.Namespace) -> int:
-    if args.images or args.fps_csv is not None or args.radiograph is not None:
+def _check_frames_alone(args: argparse.Namespace) -> None:
+    if args.frames is not None and (args.images or args.fps_csv is not None or args.radiograph is not None):
         raise ValidationError("frames_exclusive", "--frames runs alone: do not mix it with images, FPS or radiograph.")
+
+
+def _run_temporal(args: argparse.Namespace) -> int:
+    _check_frames_alone(args)
     payload = {
         "version": __version__,
         "schema_version": SCHEMA_VERSION,
@@ -361,6 +400,7 @@ def _run(args: argparse.Namespace) -> int:
         return 0
 
     if args.plan:
+        _check_frames_alone(args)
         analyzers, is_default_all = parse_analyzers(args.analyzers)
         if args.check_hdr:
             analyzers.add("hdr")
@@ -441,17 +481,27 @@ def _run(args: argparse.Namespace) -> int:
         has_out_dir=args.out_dir is not None,
     )
 
+    edge_thresholds = parse_edge_thresholds(args.edge_thresholds)
+
     global_warnings: list[str] = []
     if (args.extra_maps or args.maps) and args.out_dir is None:
         global_warnings.append(
             "--extra-maps/--maps specified without --out-dir; no PNG overlays will be written."
         )
 
+    if "edge" not in analyzers and args.maps and "all" not in args.maps.lower():
+        unused = sorted(requested_maps & EDGE_MAPS)
+        if unused:
+            global_warnings.append(
+                f"Map(s) {', '.join(unused)} need the edge analyzer (--analyzers all,edge); not written."
+            )
+
     options = RunOptions(
         args=args, analyzers=analyzers, plan=plan, grid=grid, analysis_width=analysis_width,
         max_megapixels=max_megapixels, crop_pct=crop_pct, exclude_rects_pct=exclude_rects_pct,
         neutral_sample=neutral_sample, roi_mode=roi_mode, roi_box_pct=roi_box_pct,
-        requested_maps=requested_maps,
+        requested_maps=requested_maps, colormap=args.colormap, edge_operator=args.edge_operator,
+        edge_thresholds=edge_thresholds,
     )
     results, size = analyze_images(options, global_warnings)
 

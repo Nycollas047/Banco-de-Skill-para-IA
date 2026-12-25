@@ -25,6 +25,9 @@ combinations chosen by hand, not probabilities. Luma is Rec. 709 on encoded sRGB
 | high-frequency ratio | FFT power (0.6-1.0 Nyquist) / (0.15-0.35), P75 of textured tiles | >= 0 | high | medium | cannot separate upscaling from blur | upscale test |
 | comparability | local-contrast NCC, per-tile phase correlation 4x3, 80 px coarse check | verdict | - | medium | large intentional lighting or renderer changes read as `not_matched` | verdict tests |
 | flicker (experimental) | % of pixels changing > 8/255 and reversing on the next transition, camera still | 0-100% | medium | medium | animation, particles, moving camera | synthetic patch |
+| edge density | thin edge pixels / usable pixels (Scharr, NMS, hysteresis 0.03/0.08) | 0-100% | medium | medium | noise, texture and text count | synthetic step, flat |
+| edge width | median half-peak gradient width across edges | px | medium | low | resolution, thin double lines | soft vs hard ramp |
+| edges retained / added | edges with a match within 1 px, after comparability check | 0-100% | medium | medium | sub-pixel motion, contrast near the threshold | identical, blur, shift |
 | 1% low | percentile: 1000/P99 frametime; `_mean_worst`: 1000/mean of slowest 1% | FPS | - | - | short logs | 990+10 frame test |
 
 ## Thresholds and where they came from

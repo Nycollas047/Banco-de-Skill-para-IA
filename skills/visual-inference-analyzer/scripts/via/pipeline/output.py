@@ -197,6 +197,17 @@ def _print_text_report(
                 f"temp {td['color_temperature']} (norm {td['normalized_warmth_index']:+.3f}, spread {td['warm_cool_spread']:.3f}) | "
                 f"sat {td['mean_saturation']:.3f}{ds_str}{flags_str}"
             )
+        if item.get("edges") is not None:
+            ed = item["edges"]
+            change = ""
+            if ed.get("retained_pct") is not None:
+                change = f" | vs ref: kept {ed['retained_pct']}%, new {ed['added_pct']}%"
+            elif ed.get("comparison_note"):
+                change = f" | {ed['comparison_note']}"
+            print(
+                f"  Edges             : density {ed['edge_density_pct']}% | width {ed['edge_width_px_median']} px | "
+                f"axis-aligned {ed['axis_aligned_pct']}%{change}"
+            )
         if "neutral_sample" in item and item["neutral_sample"] is not None:
             ns = item["neutral_sample"]
             if ns.get("sample_reliable"):

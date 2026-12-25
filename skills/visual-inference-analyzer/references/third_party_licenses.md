@@ -1,7 +1,7 @@
 # Licenças de terceiros
 
 Lidas dos metadados dos pacotes instalados em um ambiente limpo (2026-12-24). A skill não redistribui
-nenhum deles: o usuário os instala pelo próprio gerenciador de pacotes.
+nenhum deles: o usuário os instala pelo próprio gerenciador de pacotes. A única exceção são as tabelas de cor abaixo.
 
 | Pacote | Versão testada | Licença declarada | Uso |
 |---|---|---|---|
@@ -11,3 +11,11 @@ nenhum deles: o usuário os instala pelo próprio gerenciador de pacotes.
 
 `pyproject.toml` não fixa versões. Dependências transitivas do pytest não foram listadas (não vão para a
 execução). Toda dependência nova deve entrar aqui antes de ser usada.
+
+## Dados redistribuídos
+
+| Arquivo | Origem | Licença |
+|---|---|---|
+| `scripts/via/visualization/_lut_data.py` | tabelas viridis, plasma, inferno, magma e cividis geradas do matplotlib 3.11.2 | [matplotlib](licenses/matplotlib-LICENSE.txt) |
+
+Só os valores RGB são copiados; o matplotlib não é dependência. `gray`, `diverging` e `orientation` são próprios.

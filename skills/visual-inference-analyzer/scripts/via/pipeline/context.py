@@ -30,6 +30,9 @@ class RunOptions:
     roi_mode: str
     roi_box_pct: tuple[float, float, float, float] | None
     requested_maps: set[str]
+    colormap: str
+    edge_operator: str
+    edge_thresholds: tuple[float, float]
 
 
 @dataclass
@@ -40,6 +43,7 @@ class Reference:
     target_size: tuple[int, int] | None = None
     arr: np.ndarray | None = None
     luma: np.ndarray | None = None
+    edges: np.ndarray | None = None
     metrics: dict[str, Any] | None = None
 
 
@@ -67,3 +71,4 @@ class ImageContext:
     otsu_threshold: int = 128
     sparse_pct: float | None = None
     pixel_diff_map: np.ndarray | None = None
+    edge_data: dict[str, Any] | None = None

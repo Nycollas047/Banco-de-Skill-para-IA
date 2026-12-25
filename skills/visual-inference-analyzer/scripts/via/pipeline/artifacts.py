@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+from typing import Callable
+
 from PIL import Image
 
 from via import render
@@ -88,5 +91,53 @@ def render_artifacts(ctx: ImageContext) -> None:
         )
         artifacts["before_after"] = str(path)
 
+    if "luminance" in maps:
+        from via.visualization.maps import render_luminance
+
+        path = target("luminance")
+        render_luminance(cache.luma_f32, path, colormap=options.colormap, invalid=ctx.exclude_mask)
+        artifacts["luminance"] = str(path)
+
+    if ctx.edge_data is not None:
+        _render_edge_maps(ctx, target, artifacts)
+
     if artifacts:
         metrics["artifacts"] = artifacts
+
+
+def _render_edge_maps(ctx: ImageContext, target: Callable[[str], Path], artifacts: dict[str, str]) -> None:
+    from via.visualization import maps as draw
+
+    options, data, result = ctx.options, ctx.edge_data, ctx.metrics["edges"]
+    assert data is not None
+    wanted = options.requested_maps
+
+    if "edges" in wanted:
+        path = target("edges")
+        draw.render_edge_mask(data["edges"], path, thresholds=options.edge_thresholds)
+        artifacts["edges"] = str(path)
+
+    if "edge_magnitude" in wanted:
+        path = target("edge_magnitude")
+        draw.render_edge_magnitude(
+            data["magnitude"], path, operator=options.edge_operator, colormap=options.colormap,
+            invalid=ctx.exclude_mask,
+        )
+        artifacts["edge_magnitude"] = str(path)
+
+    if "edge_orientation" in wanted:
+        path = target("edge_orientation")
+        draw.render_edge_orientation(data, path)
+        artifacts["edge_orientation"] = str(path)
+
+    if "edge_density" in wanted:
+        path = target("edge_density")
+        size = (ctx.work_img.width, ctx.work_img.height)
+        draw.render_edge_density(result["density_grid_pct"], size, path, colormap=options.colormap)
+        artifacts["edge_density"] = str(path)
+
+    if "edge_diff" in wanted and data.get("difference") is not None:
+        path = target("edge_diff")
+        difference = data["difference"]
+        draw.render_edge_diff(difference["base_luma"], difference, path)
+        artifacts["edge_diff"] = str(path)

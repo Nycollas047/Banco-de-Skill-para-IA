@@ -185,6 +185,29 @@ CAPABILITIES: tuple[Capability, ...] = (
         limitations=("Alignment corrects translation only, not scale, rotation or perspective.",),
     ),
     Capability(
+        name="edge",
+        category="edge",
+        purpose="Measure thin edges, their density, direction and width, and which edges changed between A and B",
+        inputs=("image",),
+        optional_inputs=("image_pair",),
+        outputs=("edges",),
+        cost_tier="medium",
+        runner="via.pipeline.steps:run_edge",
+        version="4.0.0",
+        selectable=True,
+        stage="post",
+        assumptions=("A and B are compared with the same operator, thresholds and analysis width.",),
+        failure_modes=(
+            "Noise, film grain, dithering and compression blocks count as edges.",
+            "Sub-pixel camera motion changes thin edges beyond the matching tolerance.",
+        ),
+        limitations=(
+            "Does not tell geometry from texture, text or lighting.",
+            "Edge width is a heuristic that depends on analysis resolution.",
+            "Validated on synthetic images only.",
+        ),
+    ),
+    Capability(
         name="multiscene",
         category="comparison",
         purpose="Check several scenes against target ranges and a prior report",
@@ -245,7 +268,7 @@ def get(name: str) -> Capability:
 
 
 # Order in which --analyzers names are listed in help and error text (not the execution order).
-_LISTING_ORDER = ("spatial", "photometric", "sharpness", "fidelity", "roi", "color", "hdr")
+_LISTING_ORDER = ("spatial", "photometric", "sharpness", "fidelity", "roi", "color", "hdr", "edge")
 
 
 def selectable_names() -> tuple[str, ...]:
@@ -360,7 +383,7 @@ def plan(
             if cap.stage == "always":
                 reason = "always runs on images"
             elif cap.selectable:
-                reason = "--analyzers all" if all_requested else "listed in --analyzers"
+                reason = "--analyzers all" if all_requested and cap.default else "listed in --analyzers"
             else:
                 reason = "its input was provided"
             selected[name] = reason

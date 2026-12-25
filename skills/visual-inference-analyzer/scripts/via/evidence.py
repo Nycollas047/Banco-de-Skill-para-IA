@@ -37,23 +37,29 @@ _REGISTRY: dict[str, tuple[str, str, str | None, str]] = {
     "fidelity.psnr_db": ("dB", "10*log10(255^2 / MSE) over RGB", "Pixel error on a log scale; not perceived quality.", "fidelity"),
     "fidelity.mae_0_255": ("0-255", "mean absolute RGB difference", "Average size of the pixel change.", "fidelity"),
     "fidelity.ssim_lite": ("-1 to 1", "Gaussian-window (sigma 1.5) SSIM on luma", "Structural similarity; 1 = identical.", "fidelity"),
+    "edge.edge_density_pct": ("%", "thin edge pixels / usable pixels", "How much of the frame is edges; texture, noise and text count.", "detail"),
+    "edge.edge_width_px_median": ("px", "half-peak gradient width across edges (heuristic)", "Higher = softer edges at this analysis resolution.", "sharpness"),
+    "edge.axis_aligned_pct": ("%", "edge pixels within 11.25 deg of horizontal or vertical", "High in UI and architecture.", "detail"),
+    "edge.retained_pct": ("%", "reference edges with a candidate edge within 1 px", "Share of A's edges still present in B.", "fidelity"),
+    "edge.added_pct": ("%", "candidate edges with no reference edge within 1 px", "Share of B's edges that are new; noise and halos add edges.", "fidelity"),
 }
 
 _CATEGORY_BY_SECTION = {
     "spatial": "detail", "photometric": "tone", "sharpness": "sharpness", "color": "color",
     "roi": "detail", "fidelity": "fidelity", "hdr": "hdr", "neutral_sample": "color",
-    "camera_exif": "metadata", "preconditions": "metadata", "geometry": "metadata", "input": "metadata",
+    "camera_exif": "metadata", "edge": "detail", "preconditions": "metadata", "geometry": "metadata", "input": "metadata",
 }
 
 _SECTION_SOURCE = {
     "sharpness": "oversharpening", "photometric": "tonal_and_light", "fidelity": "pixel_diff_vs_ref",
     "roi": "roi", "color": "color", "hdr": "hdr", "neutral_sample": "neutral_sample",
-    "camera_exif": "camera_exif",
+    "camera_exif": "camera_exif", "edge": "edges",
 }
 
 _ARTIFACTS = {
     "spatial": ("heatmap", "keypoints"), "photometric": ("clipping", "luminance", "light_flow", "binary_entropy"),
     "sharpness": ("sharpness", "zoom_check"), "roi": ("roi",), "fidelity": ("diff", "before_after"),
+    "edge": ("edges", "edge_diff"),
 }
 
 # Ids the diagnostics use to mean "this whole analyzer".
@@ -104,7 +110,7 @@ def _measurement(
     unit, method, _, category = _REGISTRY.get(
         evidence_id, ("see method", f"{section} analyzer (references/metrics.md)", None, _CATEGORY_BY_SECTION.get(section, "other"))
     )
-    comparability = (metrics.get("pixel_diff_vs_ref") or {}).get("comparability")
+    comparability = (metrics.get("pixel_diff_vs_ref") or metrics.get("edges") or {}).get("comparability")
     reliability = reliability_for(category, quality, comparability)
     if value is None:
         reliability = {"level": "insufficient", "reasons": reliability["reasons"] + ["not_measurable"]}

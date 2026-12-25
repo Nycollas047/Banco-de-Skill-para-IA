@@ -8,8 +8,11 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
 from via.pipeline.context import ImageContext
 
+EDGE_MAPS = frozenset({"edges", "edge_magnitude", "edge_orientation", "edge_density", "edge_diff"})
 _HDR_AUTO_SUFFIXES = frozenset({".avif", ".heif", ".heic", ".jxr", ".exr", ".hdr"})
 
 
@@ -193,6 +196,18 @@ def run_fidelity(ctx: ImageContext) -> None:
     metrics["upscaled_oversharpening_warning"] = upscaled
 
 
+def _masked_pair(ctx: ImageContext) -> tuple[np.ndarray, np.ndarray]:
+    """Reference and candidate luma with excluded areas flattened to the same gray."""
+    pair_ref, pair_cand = ctx.reference.luma, ctx.cache.luma_f32
+    assert pair_ref is not None
+    mask = ctx.exclude_mask
+    if mask is not None and mask.shape == pair_ref.shape == pair_cand.shape:
+        pair_ref, pair_cand = pair_ref.copy(), pair_cand.copy()
+        pair_ref[mask] = 0.5
+        pair_cand[mask] = 0.5
+    return pair_ref, pair_cand
+
+
 def _pixel_diff(ctx: ImageContext) -> dict[str, Any]:
     from via.analyzers.comparability import assess_comparability, region_differences
     from via.analyzers.fidelity import compute_pixel_diff
@@ -217,12 +232,7 @@ def _pixel_diff(ctx: ImageContext) -> dict[str, Any]:
         ctx.warnings.extend(diff["alignment"].get("warnings", []))
 
     # Is a per-pixel comparison meaningful, and where do the frames differ?
-    pair_ref, pair_cand = reference.luma, ctx.cache.luma_f32
-    mask = ctx.exclude_mask
-    if mask is not None and mask.shape == pair_ref.shape == pair_cand.shape:
-        pair_ref, pair_cand = pair_ref.copy(), pair_cand.copy()
-        pair_ref[mask] = 0.5
-        pair_cand[mask] = 0.5
+    pair_ref, pair_cand = _masked_pair(ctx)
     pair = assess_comparability(pair_ref, pair_cand, diff.get("alignment"))
     diff["comparability"] = pair
     dx, dy = pair["applied_shift_xy"]
@@ -266,3 +276,78 @@ def _refused_diff(ctx: ImageContext) -> dict[str, Any]:
         "changed_pixels_pct": None,
         "warning": f"Refused silent stretched pixel diff: aspect ratio differs by {delta:.2f}% (>2%).",
     }
+
+
+def run_edge(ctx: ImageContext) -> None:
+    """Edges of this image and, from the second image on, what changed against the reference."""
+    from via.analyzers import edge
+
+    options, reference = ctx.options, ctx.reference
+    settings = {
+        "operator": options.edge_operator,
+        "thresholds": options.edge_thresholds,
+        "exclude_mask": ctx.exclude_mask,
+    }
+    detected = edge.detect_edges(ctx.cache.luma_f32, **settings)
+    result = edge.measure_edges(ctx.cache.luma_f32, detected, grid=options.grid, **settings)
+    keep = dict(detected) if options.requested_maps & EDGE_MAPS else None
+
+    if ctx.mode == "comparison":
+        if ctx.index == 0:
+            reference.edges = detected["edges"]
+            if reference.luma is None:
+                reference.luma = ctx.cache.luma_f32.copy()
+        else:
+            change, overlay = _edge_difference(ctx, detected["edges"])
+            result.update(change)
+            if keep is not None:
+                keep["difference"] = overlay
+
+    ctx.metrics["edges"] = result
+    ctx.edge_data = keep
+
+
+def _edge_difference(ctx: ImageContext, candidate_edges: np.ndarray) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """Compare thin edges over the overlapping area. Returns the metrics and what the overlay needs."""
+    from via.analyzers.comparability import assess_comparability
+    from via.analyzers.edge import MATCH_TOLERANCE_PX, compare_edges
+
+    reference = ctx.reference
+    assert reference.edges is not None and reference.luma is not None
+    change: dict[str, Any] = {"retained_pct": None, "added_pct": None, "match_tolerance_px": MATCH_TOLERANCE_PX}
+    if not ctx.diff_allowed or reference.edges.shape != candidate_edges.shape:
+        change["comparison_note"] = "Not compared: the images have different aspect ratios."
+        return change, None
+
+    # Same verdict as the pixel metrics when they ran; otherwise judge the pair here.
+    pair = (ctx.metrics.get("pixel_diff_vs_ref") or {}).get("comparability")
+    if pair is None:
+        alignment = None
+        if ctx.options.args.auto_align:
+            from via.analyzers.fidelity import align_images_auto
+
+            alignment = align_images_auto(reference.luma, ctx.cache.luma_f32)["alignment"]
+        pair = assess_comparability(*_masked_pair(ctx), alignment)
+    change["comparability"] = pair
+    if not pair["per_pixel_metrics_reliable"]:
+        change["comparison_note"] = f"Not compared: the pair is {pair['verdict']}."
+        return change, None
+
+    dx, dy = pair["applied_shift_xy"]
+    height, width = candidate_edges.shape
+    ref_area = (slice(max(0, -dy), min(height, height - dy)), slice(max(0, -dx), min(width, width - dx)))
+    cand_area = (slice(max(0, dy), min(height, height + dy)), slice(max(0, dx), min(width, width + dx)))
+    ref_edges, cand_edges = reference.edges[ref_area], candidate_edges[cand_area]
+    if ctx.exclude_mask is not None:
+        # Excluded screen areas do not move with the scene, so apply both sides' exclusion.
+        usable = ~(ctx.exclude_mask[ref_area] | ctx.exclude_mask[cand_area])
+        ref_edges, cand_edges = ref_edges & usable, cand_edges & usable
+
+    result = compare_edges(ref_edges, cand_edges)
+    change["retained_pct"], change["added_pct"] = result["retained_pct"], result["added_pct"]
+    overlay = {
+        **result,
+        "tolerance_px": MATCH_TOLERANCE_PX,
+        "base_luma": ctx.cache.luma_f32[cand_area].copy(),
+    }
+    return change, overlay

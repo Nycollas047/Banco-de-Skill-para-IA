@@ -1,4 +1,4 @@
-# VIA 4 — arquitetura (etapa 1: fundação)
+# VIA 4 — arquitetura
 
 ```
 cli.py                  lê os argumentos, monta o plano, despacha
@@ -8,6 +8,7 @@ cli.py                  lê os argumentos, monta o plano, despacha
   +-- pipeline/images.py         uma imagem por vez
   |      +-- steps.py            um executor por capacidade (importa o analisador só quando roda)
   |      +-- artifacts.py        mapas PNG (só carregado se pedidos)
+  |              +-- visualization/  colormaps e mapas com legenda
   |
   +-- analyzers/*                algoritmos
   |
@@ -20,7 +21,7 @@ cli.py                  lê os argumentos, monta o plano, despacha
 | `always` | `input_quality` |
 | `features` (usam gradientes compartilhados) | `spatial`, `sharpness`, `photometric`, `neutral_sample`, `roi` |
 | liberação de memória | gradientes, Laplaciano, máscara de detalhe |
-| `post` | `color`, `hdr`, `fidelity` |
+| `post` | `color`, `hdr`, `fidelity`, `edge` (opcional; usa o verdict do `fidelity`) |
 
 `multiscene` roda depois de todas as imagens (`batch`). `fps`, `radiograph` e `temporal` têm entrada própria.
 

@@ -137,7 +137,33 @@ def make_inputs(folder: Path) -> None:
     (folder / "meta2.json").write_text(json.dumps({"gpu": "x", "driver": "2"}), encoding="utf-8")
 
 
-def run_case(skill: Path, inputs: Path, work: Path, args: list[str]) -> dict[str, object]:
+def _strip_added(data: bytes, suffixes: tuple[str, ...]) -> bytes:
+    """Remove every reference to maps that only the new version writes, keeping the rest comparable."""
+    if not suffixes:
+        return data
+
+    def added(value: object) -> bool:
+        if isinstance(value, str):
+            return value.endswith(suffixes)
+        return isinstance(value, dict) and isinstance(value.get("path"), str) and value["path"].endswith(suffixes)
+
+    def clean(value: object) -> object:
+        if isinstance(value, dict):
+            return {k: clean(v) for k, v in value.items() if not added(v)}
+        if isinstance(value, list):
+            return [clean(v) for v in value if not added(v)]
+        return value
+
+    try:
+        return json.dumps(clean(json.loads(data))).encode()
+    except ValueError:
+        marks = [s.encode() for s in suffixes]
+        return b"\n".join(line for line in data.split(b"\n") if not any(line.rstrip().endswith(m) for m in marks))
+
+
+def run_case(
+    skill: Path, inputs: Path, work: Path, args: list[str], suffixes: tuple[str, ...] = ()
+) -> dict[str, object]:
     if work.exists():
         shutil.rmtree(work)
     shutil.copytree(inputs, work)
@@ -148,14 +174,25 @@ def run_case(skill: Path, inputs: Path, work: Path, args: list[str]) -> dict[str
     out = work / "out"
     files = {}
     if out.is_dir():
-        files = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(out.iterdir())}
-    return {"exit": proc.returncode, "stdout": proc.stdout, "stderr": proc.stderr, "files": files}
+        files = {
+            p.name: hashlib.sha256(
+                _strip_added(p.read_bytes(), suffixes) if p.suffix == ".json" else p.read_bytes()
+            ).hexdigest()
+            for p in sorted(out.iterdir())
+            if not p.name.endswith(suffixes or ("\0",))
+        }
+    stdout = _strip_added(proc.stdout, suffixes)
+    return {"exit": proc.returncode, "stdout": stdout, "stderr": proc.stderr, "files": files}
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--baseline", type=Path, required=True, help="Skill folder of the reference version.")
+    parser.add_argument(
+        "--added-maps", default="", help="Comma-separated maps the candidate adds on purpose; ignored in the comparison."
+    )
     args = parser.parse_args()
+    suffixes = tuple(f"_{name}.png" for name in args.added_maps.split(",") if name)
     baseline = args.baseline.resolve()
 
     different: list[str] = []
@@ -167,8 +204,8 @@ def main() -> int:
         make_inputs(inputs)
         for name, argv in CASES.items():
             # Same working directory name for both runs, so paths printed in outputs match.
-            old = run_case(baseline, inputs, root / "work", argv)
-            new = run_case(CANDIDATE, inputs, root / "work", argv)
+            old = run_case(baseline, inputs, root / "work", argv, suffixes)
+            new = run_case(CANDIDATE, inputs, root / "work", argv, suffixes)
             png_count += sum(1 for f in new["files"] if f.endswith(".png"))
             diff = [key for key in old if old[key] != new[key]]
             print(f"{'DIFF' if diff else 'same'}  {name}  exit={new['exit']}" + (f"  -> {', '.join(diff)}" if diff else ""))
