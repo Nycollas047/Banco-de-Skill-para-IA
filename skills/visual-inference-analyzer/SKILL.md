@@ -49,6 +49,8 @@ python3 ./scripts/analyze_visual_inference.py a.png b.png --plan         # what 
 
 **Edges (opt-in):** `--analyzers all,edge` adds thin edges, density, direction, width and, for A/B, which edges were kept, lost or added. Maps: `edges`, `edge_diff`, `edge_orientation`, `edge_density`, `edge_magnitude`, plus `luminance` (false color, not temperature). Read [edges_and_colormaps.md](./references/edges_and_colormaps.md) before interpreting them.
 
+**Frequency, registration, regions (opt-in):** `--analyzers all,frequency` (spectrum, bands, periodic patterns, A/B band power); `--register similarity` (undo scale, rotation and shift of B before comparing); `--regions file.json` (user-annotated polygons or masks, figure/ground contrast). Read [frequency_registration_regions.md](./references/frequency_registration_regions.md) first: resampling lowers fine detail, and VIA never knows what a region contains.
+
 ## Fast 4-step workflow
 
 1. **Sanitize & run only what is needed:** Inspect the input for HUDs, YouTube chrome, or black `4:3`/ultrawide bars, then run [analyze_visual_inference.py](./scripts/analyze_visual_inference.py):

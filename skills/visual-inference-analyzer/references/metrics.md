@@ -28,6 +28,10 @@ combinations chosen by hand, not probabilities. Luma is Rec. 709 on encoded sRGB
 | edge density | thin edge pixels / usable pixels (Scharr, NMS, hysteresis 0.03/0.08) | 0-100% | medium | medium | noise, texture and text count | synthetic step, flat |
 | edge width | median half-peak gradient width across edges | px | medium | low | resolution, thin double lines | soft vs hard ramp |
 | edges retained / added | edges with a match within 1 px, after comparability check | 0-100% | medium | medium | sub-pixel motion, contrast near the threshold | identical, blur, shift |
+| frequency bands | share of luma variance below 0.1, 0.1-0.25, from 0.25 cycles/px (Hann FFT) | 0-100% | medium | medium | noise and aliasing look like detail | sinusoids, noise, blur |
+| periodic candidates | isolated spectral spikes | period px | medium | low | regular geometry is periodic too | sinusoid, step |
+| similarity registration | coarse search + Gauss-Newton on local contrast | scale, deg, px | high on synthetic | medium | parallax, moving objects, repetition | known transforms, unrelated frames |
+| figure/ground | region mean vs surrounding band (luma, CIE76) and step across outline | 0-1, dE | high if annotation is right | medium | wrong or loose annotation | synthetic square |
 | 1% low | percentile: 1000/P99 frametime; `_mean_worst`: 1000/mean of slowest 1% | FPS | - | - | short logs | 990+10 frame test |
 
 ## Thresholds and where they came from

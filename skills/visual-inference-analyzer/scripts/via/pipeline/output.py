@@ -82,6 +82,7 @@ def _print_text_report(
             print(
                 f"  Excluded regions  : {item['excluded_area_pct']:.2f}% area "
                 f"({len(item.get('exclude_rects_pct', []))} rect(s))"
+                + (f", regions: {', '.join(item['excluded_regions'])}" if item.get("excluded_regions") else "")
             )
         if item.get("camera_exif"):
             ce = item["camera_exif"]
@@ -207,6 +208,44 @@ def _print_text_report(
             print(
                 f"  Edges             : density {ed['edge_density_pct']}% | width {ed['edge_width_px_median']} px | "
                 f"axis-aligned {ed['axis_aligned_pct']}%{change}"
+            )
+        if item.get("registration") is not None:
+            rg = item["registration"]
+            if rg["succeeded"]:
+                print(
+                    f"  Registration      : scale {rg['scale']} | rotation {rg['rotation_deg']} deg | "
+                    f"shift {rg['shift_xy']} px | ncc {rg['ncc']}{' (already aligned)' if rg.get('identity') else ''}"
+                )
+            else:
+                print(f"  Registration      : not applied - {rg['reason']}")
+        if item.get("frequency") is not None:
+            fq = item["frequency"]
+            if fq.get("measurable"):
+                change = ""
+                if fq.get("band_power_ratio"):
+                    ratios = fq["band_power_ratio"]
+                    change = f" | B/A power low {ratios['low']} mid {ratios['mid']} high {ratios['high']}"
+                    if item.get("registration", {}).get("applied"):
+                        change += " (B resampled: high ratio not evidence of lost detail)"
+                elif fq.get("comparison_note"):
+                    change = f" | {fq['comparison_note']}"
+                print(
+                    f"  Frequency         : low {fq['low_share_pct']}% | high {fq['high_share_pct']}% | "
+                    f"rolloff95 {fq['rolloff_95_cpp']} c/px | periodic {len(fq['periodic_candidates'])}{change}"
+                )
+            else:
+                print(f"  Frequency         : not measurable - {fq.get('reason')}")
+        for region in (item.get("regions") or {}).get("items", []):
+            if not region["measurable"]:
+                print(f"  Region {region['name'][:11]:<11}: not measurable - {region.get('reason')}")
+                continue
+            surround = region.get("surround") or {}
+            change = region.get("change_vs_ref") or {}
+            extra = f" | vs ref: dE {change['color_delta_e76']}" if change.get("measurable") else ""
+            print(
+                f"  Region {region['name'][:11]:<11}: area {region['area_pct']}% | luma {region['luma_mean']} | "
+                f"vs surround dY {surround.get('luma_delta')} dE {surround.get('color_delta_e76')} | "
+                f"weak outline {region['weak_boundary_pct']}%{extra}"
             )
         if "neutral_sample" in item and item["neutral_sample"] is not None:
             ns = item["neutral_sample"]

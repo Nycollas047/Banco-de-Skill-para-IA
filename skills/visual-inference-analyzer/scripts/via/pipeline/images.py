@@ -105,6 +105,13 @@ def _prepare(
     rects = options.exclude_rects_pct
     _, viewport_exclusion = build_exclude_mask(vp_size[0], vp_size[1], rects)
     exclude_mask, exclusion = build_exclude_mask(work_img.width, work_img.height, rects)
+    excluded_regions = [spec for spec in options.regions or [] if spec["role"] == "exclude"]
+    if excluded_regions:
+        from via.analyzers.semantic_roi import rasterize
+
+        for spec in excluded_regions:
+            mask = rasterize(spec, work_img.size)
+            exclude_mask = mask if exclude_mask is None else exclude_mask | mask
 
     metrics: dict[str, Any] = {
         "file": str(path),
@@ -117,6 +124,9 @@ def _prepare(
         metrics["exclude_rects_pct"] = exclusion["exclude_rects_pct"]
         metrics["excluded_area_pct"] = exclusion["excluded_area_pct"]
         metrics["excluded_viewport_area_pct"] = viewport_exclusion["excluded_area_pct"]
+    if excluded_regions:
+        metrics["excluded_regions"] = [spec["name"] for spec in excluded_regions]
+        metrics["excluded_area_pct"] = round(100.0 * float(exclude_mask.mean()), 4)
 
     return ImageContext(
         options=options, reference=reference, index=index, path=path, mode=mode,
@@ -132,7 +142,7 @@ def _run_stage(ctx: ImageContext, stage: str) -> None:
     for cap in registry.CAPABILITIES:
         if cap.stage != stage:
             continue
-        if cap.name == "fidelity" and ctx.mode != "comparison":
+        if cap.name in ("fidelity", "registration") and ctx.mode != "comparison":
             continue
         if cap.name in plan.selected:
             registry.load(cap.name)(ctx)

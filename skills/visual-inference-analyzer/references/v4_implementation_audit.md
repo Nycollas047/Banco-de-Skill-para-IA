@@ -85,3 +85,23 @@ Detalhes: [edges_and_colormaps.md](edges_and_colormaps.md).
 4. Media probe, vídeo por janelas, análise temporal.
 5. Áudio e sincronização A/V.
 6. Verificador, documentação, benchmarks.
+
+## Etapa 3 (frequência, alinhamento, regiões): feita
+
+| Item | Estado |
+|---|---|
+| Análise de frequência e comparação A/B | implementado e testado (sintético) |
+| Alinhamento de escala, rotação e translação | implementado e testado (transformações sintéticas) |
+| Perspectiva/homografia, correspondência por pontos, ECC, OpenCV | não implementado |
+| Regiões por polígono, retângulo, máscara; figura/fundo | implementado e testado (sintético) |
+| Segmentação automática, objetivos declarados (SceneLang) | não implementado |
+| Validação com capturas reais | não feita |
+
+Testes: 190 aprovados. Comparação com a 3.0.0 (`--added-maps luminance`): as mesmas 3 diferenças
+intencionais da etapa 2 em 72 cenários; as análises novas são todas opcionais.
+
+Limitações encontradas:
+- reamostrar B no alinhamento remove detalhe fino e rebaixa as métricas do par;
+- área comum menor que 192×144 px não recebe verdict de comparabilidade.
+
+Detalhes: [frequency_registration_regions.md](frequency_registration_regions.md).

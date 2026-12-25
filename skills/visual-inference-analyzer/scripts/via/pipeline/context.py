@@ -33,6 +33,8 @@ class RunOptions:
     colormap: str
     edge_operator: str
     edge_thresholds: tuple[float, float]
+    register: bool
+    regions: list[dict[str, Any]] | None
 
 
 @dataclass
@@ -44,6 +46,7 @@ class Reference:
     arr: np.ndarray | None = None
     luma: np.ndarray | None = None
     edges: np.ndarray | None = None
+    frequency: dict[str, Any] | None = None
     metrics: dict[str, Any] | None = None
 
 
@@ -72,3 +75,6 @@ class ImageContext:
     sparse_pct: float | None = None
     pixel_diff_map: np.ndarray | None = None
     edge_data: dict[str, Any] | None = None
+    region_masks: dict[str, np.ndarray] | None = None
+    pair: Any = None  # pipeline.pairs.AlignedPair once a transform has been applied
+    verdict: dict[str, Any] | None = None

@@ -42,24 +42,40 @@ _REGISTRY: dict[str, tuple[str, str, str | None, str]] = {
     "edge.axis_aligned_pct": ("%", "edge pixels within 11.25 deg of horizontal or vertical", "High in UI and architecture.", "detail"),
     "edge.retained_pct": ("%", "reference edges with a candidate edge within 1 px", "Share of A's edges still present in B.", "fidelity"),
     "edge.added_pct": ("%", "candidate edges with no reference edge within 1 px", "Share of B's edges that are new; noise and halos add edges.", "fidelity"),
+    "frequency.high_share_pct": ("%", "share of luma variance at 0.25 cycles/px or finer (Hann FFT)", "Fine variation: detail, noise, aliasing or compression.", "detail"),
+    "frequency.rolloff_95_cpp": ("cycles/px", "radius holding 95% of the spectral energy", "Lower = energy concentrated in coarse structure.", "sharpness"),
+    "frequency.spectral_slope": ("slope", "log-log fit of radial mean power", "Steeper (more negative) = less fine detail relative to coarse.", "detail"),
+    "frequency.high_power_ratio": ("B/A", "high-band power of candidate / reference", "Below 1 = B has less fine variation; not a quality score.", "detail"),
+    "registration.scale": ("x", "similarity registration", "Content size in B relative to A.", "metadata"),
+    "registration.rotation_deg": ("deg", "similarity registration, clockwise on screen", "Rotation of B relative to A.", "metadata"),
+    "registration.ncc": ("-1 to 1", "correlation of local contrast after alignment", "Match quality; not a probability.", "metadata"),
+}
+
+_REGION_METRICS = {
+    "area_pct": ("%", "tone"), "luma_mean": ("0-1", "tone"), "contrast_p95_p05": ("0-1", "tone"),
+    "saturation_mean": ("0-1", "color"), "detail_gradient_mean": ("luma/px", "detail"),
+    "surround.luma_delta": ("0-1", "tone"), "surround.color_delta_e76": ("CIE76", "color"),
+    "weak_boundary_pct": ("%", "tone"), "change_vs_ref.mae_0_255": ("0-255", "fidelity"),
 }
 
 _CATEGORY_BY_SECTION = {
     "spatial": "detail", "photometric": "tone", "sharpness": "sharpness", "color": "color",
     "roi": "detail", "fidelity": "fidelity", "hdr": "hdr", "neutral_sample": "color",
-    "camera_exif": "metadata", "edge": "detail", "preconditions": "metadata", "geometry": "metadata", "input": "metadata",
+    "camera_exif": "metadata", "edge": "detail", "frequency": "detail", "registration": "metadata", "preconditions": "metadata", "geometry": "metadata", "input": "metadata",
 }
 
 _SECTION_SOURCE = {
     "sharpness": "oversharpening", "photometric": "tonal_and_light", "fidelity": "pixel_diff_vs_ref",
     "roi": "roi", "color": "color", "hdr": "hdr", "neutral_sample": "neutral_sample",
     "camera_exif": "camera_exif", "edge": "edges",
+    "frequency": "frequency", "registration": "registration",
 }
 
 _ARTIFACTS = {
     "spatial": ("heatmap", "keypoints"), "photometric": ("clipping", "luminance", "light_flow", "binary_entropy"),
     "sharpness": ("sharpness", "zoom_check"), "roi": ("roi",), "fidelity": ("diff", "before_after"),
     "edge": ("edges", "edge_diff"),
+    "frequency": ("spectrum", "radial_spectrum", "frequency_grid"), "registration": ("registration",),
 }
 
 # Ids the diagnostics use to mean "this whole analyzer".
@@ -183,6 +199,23 @@ def build_report(payload: dict[str, Any], environment: dict[str, Any] | None = N
             found, value = _lookup(metrics, *evidence_id.split(".", 1))
             if found:
                 add(evidence_id, value)
+
+        for region in (metrics.get("regions") or {}).get("items", []):
+            slug = "".join(c if c.isalnum() or c in "-_" else "_" for c in region["name"])
+            for path, (unit, category) in _REGION_METRICS.items():
+                value: Any = region
+                for key in path.split("."):
+                    value = value.get(key) if isinstance(value, dict) else None
+                if value is None:
+                    continue
+                full = f"{image_id}:region.{slug}.{path}"
+                measured[full] = _measurement(image_id, f"region.{slug}.{path}", value, metrics, quality)
+                measured[full].update(
+                    unit=unit, region=f"annotation '{region['name']}'",
+                    method="pixels of a user-supplied region (references/frequency_registration_regions.md)",
+                    reliability=reliability_for(category, quality, (metrics.get("regions") or {}).get("comparability")),
+                    artifact=(metrics.get("artifacts") or {}).get("regions"),
+                )
 
         def resolve(ids: list[str]) -> list[str]:
             out: list[str] = []

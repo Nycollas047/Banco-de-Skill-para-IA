@@ -7,6 +7,7 @@ cli.py                  lê os argumentos, monta o plano, despacha
   |
   +-- pipeline/images.py         uma imagem por vez
   |      +-- steps.py            um executor por capacidade (importa o analisador só quando roda)
+  |      +-- pairs.py            B visto a partir de A (alinhamento, verdict)
   |      +-- artifacts.py        mapas PNG (só carregado se pedidos)
   |              +-- visualization/  colormaps e mapas com legenda
   |
@@ -21,7 +22,7 @@ cli.py                  lê os argumentos, monta o plano, despacha
 | `always` | `input_quality` |
 | `features` (usam gradientes compartilhados) | `spatial`, `sharpness`, `photometric`, `neutral_sample`, `roi` |
 | liberação de memória | gradientes, Laplaciano, máscara de detalhe |
-| `post` | `color`, `hdr`, `fidelity`, `edge` (opcional; usa o verdict do `fidelity`) |
+| `post` | `color`, `hdr`, `registration`, `fidelity`, `edge`, `frequency`, `regions` (os quatro opcionais usam o par alinhado e o verdict) |
 
 `multiscene` roda depois de todas as imagens (`batch`). `fps`, `radiograph` e `temporal` têm entrada própria.
 

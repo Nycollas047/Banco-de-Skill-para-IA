@@ -170,6 +170,24 @@ CAPABILITIES: tuple[Capability, ...] = (
         ),
     ),
     Capability(
+        name="registration",
+        category="registration",
+        purpose="Estimate and undo scale, rotation and translation between a candidate and the reference",
+        inputs=("image_pair",),
+        outputs=("registration",),
+        cost_tier="medium",
+        runner="via.pipeline.pairs:run_registration",
+        version="4.0.0",
+        stage="post",
+        assumptions=("Both frames show the same scene and differ by a similarity transform.",),
+        failure_modes=("Parallax, moving objects and repeating patterns can give no match or a wrong one.",),
+        limitations=(
+            "No perspective or lens correction.",
+            "Search range: scale 0.70 to 1.40, rotation up to 30 degrees.",
+            "Validated on synthetic transforms only.",
+        ),
+    ),
+    Capability(
         name="fidelity",
         category="comparison",
         purpose="Compare candidates with a reference: MAE, PSNR, SSIM-lite, comparability and regions",
@@ -182,7 +200,7 @@ CAPABILITIES: tuple[Capability, ...] = (
         stage="post",
         assumptions=("Both frames show the same scene from the same camera.",),
         failure_modes=("Large lighting or renderer changes can read as not_matched.",),
-        limitations=("Alignment corrects translation only, not scale, rotation or perspective.",),
+        limitations=("--auto-align corrects translation only; --register adds scale and rotation, not perspective.",),
     ),
     Capability(
         name="edge",
@@ -206,6 +224,39 @@ CAPABILITIES: tuple[Capability, ...] = (
             "Edge width is a heuristic that depends on analysis resolution.",
             "Validated on synthetic images only.",
         ),
+    ),
+    Capability(
+        name="frequency",
+        category="frequency",
+        purpose="Measure how spatial detail is distributed over frequencies and compare it between A and B",
+        inputs=("image",),
+        optional_inputs=("image_pair",),
+        outputs=("frequency",),
+        cost_tier="medium",
+        runner="via.pipeline.steps:run_frequency",
+        version="4.0.0",
+        selectable=True,
+        stage="post",
+        assumptions=("Images are compared at the same analysis width.",),
+        failure_modes=("Sharp borders of excluded areas and overlays add energy.",),
+        limitations=(
+            "High-frequency energy does not separate detail from noise, aliasing or compression.",
+            "Validated on synthetic images only.",
+        ),
+    ),
+    Capability(
+        name="regions",
+        category="semantic_roi",
+        purpose="Measure user-annotated regions and their contrast with the surroundings",
+        inputs=("image",),
+        optional_inputs=("image_pair",),
+        outputs=("regions",),
+        cost_tier="low",
+        runner="via.pipeline.steps:run_regions",
+        version="4.0.0",
+        stage="post",
+        assumptions=("The annotation matches the object it is named after.",),
+        limitations=("No object recognition or automatic segmentation.",),
     ),
     Capability(
         name="multiscene",
@@ -268,7 +319,7 @@ def get(name: str) -> Capability:
 
 
 # Order in which --analyzers names are listed in help and error text (not the execution order).
-_LISTING_ORDER = ("spatial", "photometric", "sharpness", "fidelity", "roi", "color", "hdr", "edge")
+_LISTING_ORDER = ("spatial", "photometric", "sharpness", "fidelity", "roi", "color", "hdr", "edge", "frequency")
 
 
 def selectable_names() -> tuple[str, ...]:
@@ -346,6 +397,8 @@ def plan(
     has_neutral_sample: bool = False,
     check_hdr: bool = False,
     roi_off: bool = False,
+    has_register: bool = False,
+    has_regions: bool = False,
 ) -> Plan:
     """Decide what runs from the inputs and options. Reads no file."""
     have = {
@@ -369,6 +422,10 @@ def plan(
             skipped[name] = "needs " + "; ".join(INPUT_KINDS[kind] for kind in absent)
         elif name == "neutral_sample" and not has_neutral_sample:
             skipped[name] = "needs --neutral-sample"
+        elif name == "registration" and not has_register:
+            skipped[name] = "needs --register"
+        elif name == "regions" and not has_regions:
+            skipped[name] = "needs --regions"
         elif name == "roi" and roi_off:
             skipped[name] = "--roi off"
         elif name == "hdr" and (check_hdr or name in requested):

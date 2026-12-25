@@ -32,7 +32,7 @@ from via.diagnostics import SUPPORTED_STYLES, build_fps_diagnostics
 from via.pipeline.context import RunOptions
 from via.pipeline.images import analyze_images
 from via.pipeline.output import emit
-from via.pipeline.steps import EDGE_MAPS
+from via.pipeline.steps import EDGE_MAPS, FREQUENCY_MAPS
 from via.visualization.colormaps import SEQUENTIAL as SEQUENTIAL_COLORMAPS
 
 DEFAULT_ANALYZERS = registry.default_names()
@@ -54,6 +54,11 @@ ALL_MAPS = (
     "edge_orientation",
     "edge_density",
     "edge_diff",
+    "spectrum",
+    "radial_spectrum",
+    "frequency_grid",
+    "regions",
+    "registration",
 )
 DEFAULT_MAPS = ("heatmap", "zoom_check")
 EXTRA_MAPS = ("keypoints", "light_flow", "binary_entropy", "diff")
@@ -337,6 +342,19 @@ def _build_parser() -> _StructuredArgumentParser:
         default="0.03,0.08",
         help="Hysteresis 'low,high' in luma change per pixel (default: 0.03,0.08).",
     )
+    pairs = parser.add_argument_group("v4 registration and regions")
+    pairs.add_argument(
+        "--register",
+        choices=("similarity",),
+        default=None,
+        help="Mode B: undo scale, rotation and translation before comparing (not with --auto-align).",
+    )
+    pairs.add_argument(
+        "--regions",
+        type=Path,
+        default=None,
+        help="JSON with named polygons, rectangles or mask images to measure (see references).",
+    )
     return parser
 
 
@@ -360,6 +378,8 @@ def _make_plan(args: argparse.Namespace, analyzers: set[str], is_default_all: bo
         has_neutral_sample=args.neutral_sample is not None,
         check_hdr=bool(args.check_hdr),
         roi_off=roi_mode == "off",
+        has_register=args.register is not None,
+        has_regions=args.regions is not None,
     )
 
 
@@ -398,6 +418,9 @@ def _run(args: argparse.Namespace) -> int:
     if args.list_capabilities:
         print(dumps_strict_json({"version": __version__, "capabilities": registry.describe()}))
         return 0
+
+    if args.register is not None and args.auto_align:
+        raise ValidationError("conflicting_alignment", "Use --register or --auto-align, not both.")
 
     if args.plan:
         _check_frames_alone(args)
@@ -483,25 +506,35 @@ def _run(args: argparse.Namespace) -> int:
 
     edge_thresholds = parse_edge_thresholds(args.edge_thresholds)
 
+    regions = None
+    if args.regions is not None:
+        from via.analyzers.semantic_roi import load_regions
+
+        regions = load_regions(args.regions)
+
     global_warnings: list[str] = []
     if (args.extra_maps or args.maps) and args.out_dir is None:
         global_warnings.append(
             "--extra-maps/--maps specified without --out-dir; no PNG overlays will be written."
         )
 
-    if "edge" not in analyzers and args.maps and "all" not in args.maps.lower():
-        unused = sorted(requested_maps & EDGE_MAPS)
-        if unused:
-            global_warnings.append(
-                f"Map(s) {', '.join(unused)} need the edge analyzer (--analyzers all,edge); not written."
-            )
+    if args.maps and "all" not in args.maps.lower():
+        for present, maps_needed, wanted_option in (
+            ("edge" in analyzers, EDGE_MAPS, "the edge analyzer (--analyzers all,edge)"),
+            ("frequency" in analyzers, FREQUENCY_MAPS, "the frequency analyzer (--analyzers all,frequency)"),
+            (regions is not None, {"regions"}, "--regions"),
+            (args.register is not None, {"registration"}, "--register"),
+        ):
+            unused = sorted(requested_maps & maps_needed)
+            if unused and not present:
+                global_warnings.append(f"Map(s) {', '.join(unused)} need {wanted_option}; not written.")
 
     options = RunOptions(
         args=args, analyzers=analyzers, plan=plan, grid=grid, analysis_width=analysis_width,
         max_megapixels=max_megapixels, crop_pct=crop_pct, exclude_rects_pct=exclude_rects_pct,
         neutral_sample=neutral_sample, roi_mode=roi_mode, roi_box_pct=roi_box_pct,
         requested_maps=requested_maps, colormap=args.colormap, edge_operator=args.edge_operator,
-        edge_thresholds=edge_thresholds,
+        edge_thresholds=edge_thresholds, register=args.register is not None, regions=regions,
     )
     results, size = analyze_images(options, global_warnings)
 

@@ -213,6 +213,15 @@ por "visual-inference-analyzer" caso tenha usado "pip install -e .".)
   Mapas novos em --maps:  luminance, edges, edge_magnitude, edge_orientation,
                           edge_density, edge_diff (os "edge_*" e "edges" exigem
                           a analise edge). Detalhes: references/edges_and_colormaps.md
+  frequency em --analyzers  Espectro 2D, bandas de frequencia e padroes periodicos
+                          (ex.: all,frequency). Mapas: spectrum, radial_spectrum,
+                          frequency_grid.
+  --register similarity   Modo B: corrige escala, rotacao e deslocamento antes de
+                          comparar (nao usar junto com --auto-align). Mapa:
+                          registration.
+  --regions ARQUIVO       JSON com regioes nomeadas (poligono, retangulo ou mascara
+                          PNG). Mapa: regions. Detalhes:
+                          references/frequency_registration_regions.md
   --check-hdr             Forca verificacao HDR (PQ/HLG, nits, wide-gamut) mesmo em 8-bit.
   --fps-csv ARQUIVO       Log CSV de frametime/FPS (PresentMon/CapFrameX/MangoHud).
   --fps-source DICA       Dica opcional para --fps-csv (auto, presentmon, capframex,

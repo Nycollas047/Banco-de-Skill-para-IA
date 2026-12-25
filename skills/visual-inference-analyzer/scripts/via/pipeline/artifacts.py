@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Callable
 
+import numpy as np
 from PIL import Image
 
 from via import render
@@ -101,6 +102,8 @@ def render_artifacts(ctx: ImageContext) -> None:
     if ctx.edge_data is not None:
         _render_edge_maps(ctx, target, artifacts)
 
+    _render_v4_maps(ctx, target, artifacts)
+
     if artifacts:
         metrics["artifacts"] = artifacts
 
@@ -141,3 +144,48 @@ def _render_edge_maps(ctx: ImageContext, target: Callable[[str], Path], artifact
         difference = data["difference"]
         draw.render_edge_diff(difference["base_luma"], difference, path)
         artifacts["edge_diff"] = str(path)
+
+
+def _render_v4_maps(ctx: ImageContext, target: Callable[[str], Path], artifacts: dict[str, str]) -> None:
+    """Frequency, region and registration maps, for the results that exist."""
+    options, metrics, reference = ctx.options, ctx.metrics, ctx.reference
+    wanted = options.requested_maps
+    spectrum = metrics.get("frequency") or {}
+    has_registration = (metrics.get("registration") or {}).get("applied") and ctx.pair is not None
+    if not (spectrum.get("measurable") or ctx.region_masks or has_registration):
+        return
+    from via.visualization import maps as draw
+
+    if spectrum.get("measurable"):
+        if "spectrum" in wanted:
+            path = target("spectrum")
+            draw.render_spectrum(ctx.cache.luma_f32, path, colormap=options.colormap, invalid=ctx.exclude_mask)
+            artifacts["spectrum"] = str(path)
+        if "radial_spectrum" in wanted:
+            path = target("radial_spectrum")
+            first = reference.frequency if ctx.index > 0 else None
+            draw.render_radial_profile(spectrum, first, path)
+            artifacts["radial_spectrum"] = str(path)
+        if "frequency_grid" in wanted:
+            path = target("frequency_grid")
+            size = (ctx.work_img.width, ctx.work_img.height)
+            draw.render_frequency_grid(spectrum["high_share_grid_pct"], size, path, colormap=options.colormap)
+            artifacts["frequency_grid"] = str(path)
+
+    if "regions" in wanted and ctx.region_masks:
+        path = target("regions")
+        # Regions of a registered or shifted candidate are drawn where they were measured.
+        base = ctx.arr
+        if ctx.mode == "comparison" and ctx.index > 0 and ctx.diff_allowed:
+            from via.pipeline.pairs import in_reference_frame
+
+            base, _, covered = in_reference_frame(ctx)
+            # Outside the candidate there is nothing to show.
+            base = np.where(covered[..., None], base, 0).astype(np.uint8)
+        draw.render_regions(base, ctx.region_masks, path)
+        artifacts["regions"] = str(path)
+
+    if "registration" in wanted and has_registration:
+        path = target("registration")
+        draw.render_registration(ctx.pair.ref_rgb, ctx.pair.cand_rgb, metrics["registration"], path)
+        artifacts["registration"] = str(path)

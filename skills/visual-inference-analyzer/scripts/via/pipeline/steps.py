@@ -11,8 +11,10 @@ from typing import Any
 import numpy as np
 
 from via.pipeline.context import ImageContext
+from via.pipeline.pairs import in_reference_frame, masked_pair, pair_verdict
 
 EDGE_MAPS = frozenset({"edges", "edge_magnitude", "edge_orientation", "edge_density", "edge_diff"})
+FREQUENCY_MAPS = frozenset({"spectrum", "radial_spectrum", "frequency_grid"})
 _HDR_AUTO_SUFFIXES = frozenset({".avif", ".heif", ".heic", ".jxr", ".exr", ".hdr"})
 
 
@@ -196,18 +198,6 @@ def run_fidelity(ctx: ImageContext) -> None:
     metrics["upscaled_oversharpening_warning"] = upscaled
 
 
-def _masked_pair(ctx: ImageContext) -> tuple[np.ndarray, np.ndarray]:
-    """Reference and candidate luma with excluded areas flattened to the same gray."""
-    pair_ref, pair_cand = ctx.reference.luma, ctx.cache.luma_f32
-    assert pair_ref is not None
-    mask = ctx.exclude_mask
-    if mask is not None and mask.shape == pair_ref.shape == pair_cand.shape:
-        pair_ref, pair_cand = pair_ref.copy(), pair_cand.copy()
-        pair_ref[mask] = 0.5
-        pair_cand[mask] = 0.5
-    return pair_ref, pair_cand
-
-
 def _pixel_diff(ctx: ImageContext) -> dict[str, Any]:
     from via.analyzers.comparability import assess_comparability, region_differences
     from via.analyzers.fidelity import compute_pixel_diff
@@ -218,21 +208,30 @@ def _pixel_diff(ctx: ImageContext) -> dict[str, Any]:
         not parity["geometric_mismatch"]
         and reference.viewport_size == ctx.viewport_img.size == reference.target_size
     )
+    aligned = ctx.pair
     diff, ctx.pixel_diff_map = compute_pixel_diff(
-        reference.arr,
-        ctx.arr,
-        ref_luma=reference.luma,
-        cand_luma=ctx.cache.luma_f32,
+        reference.arr if aligned is None else aligned.ref_rgb,
+        ctx.arr if aligned is None else aligned.cand_rgb,
+        ref_luma=reference.luma if aligned is None else aligned.ref_luma,
+        cand_luma=ctx.cache.luma_f32 if aligned is None else aligned.cand_luma,
         need_diff_map="diff" in ctx.options.requested_maps,
         compute_ssim=True,
-        native_pixel_exact=native_exact,
+        native_pixel_exact=native_exact and aligned is None,
         auto_align=bool(args.auto_align),
     )
     if isinstance(diff.get("alignment"), dict):
         ctx.warnings.extend(diff["alignment"].get("warnings", []))
 
     # Is a per-pixel comparison meaningful, and where do the frames differ?
-    pair_ref, pair_cand = _masked_pair(ctx)
+    if aligned is None:
+        pair_ref, pair_cand = masked_pair(ctx)
+    else:
+        pair_ref, pair_cand = aligned.ref_luma, aligned.cand_luma
+        if aligned.excluded is not None:
+            pair_ref, pair_cand = pair_ref.copy(), pair_cand.copy()
+            pair_ref[aligned.excluded] = 0.5
+            pair_cand[aligned.excluded] = 0.5
+        diff["registration_applied"] = True
     pair = assess_comparability(pair_ref, pair_cand, diff.get("alignment"))
     diff["comparability"] = pair
     dx, dy = pair["applied_shift_xy"]
@@ -309,7 +308,6 @@ def run_edge(ctx: ImageContext) -> None:
 
 def _edge_difference(ctx: ImageContext, candidate_edges: np.ndarray) -> tuple[dict[str, Any], dict[str, Any] | None]:
     """Compare thin edges over the overlapping area. Returns the metrics and what the overlay needs."""
-    from via.analyzers.comparability import assess_comparability
     from via.analyzers.edge import MATCH_TOLERANCE_PX, compare_edges
 
     reference = ctx.reference
@@ -319,15 +317,7 @@ def _edge_difference(ctx: ImageContext, candidate_edges: np.ndarray) -> tuple[di
         change["comparison_note"] = "Not compared: the images have different aspect ratios."
         return change, None
 
-    # Same verdict as the pixel metrics when they ran; otherwise judge the pair here.
-    pair = (ctx.metrics.get("pixel_diff_vs_ref") or {}).get("comparability")
-    if pair is None:
-        alignment = None
-        if ctx.options.args.auto_align:
-            from via.analyzers.fidelity import align_images_auto
-
-            alignment = align_images_auto(reference.luma, ctx.cache.luma_f32)["alignment"]
-        pair = assess_comparability(*_masked_pair(ctx), alignment)
+    pair = pair_verdict(ctx)
     change["comparability"] = pair
     if not pair["per_pixel_metrics_reliable"]:
         change["comparison_note"] = f"Not compared: the pair is {pair['verdict']}."
@@ -338,7 +328,20 @@ def _edge_difference(ctx: ImageContext, candidate_edges: np.ndarray) -> tuple[di
     ref_area = (slice(max(0, -dy), min(height, height - dy)), slice(max(0, -dx), min(width, width - dx)))
     cand_area = (slice(max(0, dy), min(height, height + dy)), slice(max(0, dx), min(width, width + dx)))
     ref_edges, cand_edges = reference.edges[ref_area], candidate_edges[cand_area]
-    if ctx.exclude_mask is not None:
+    cand_base = ctx.cache.luma_f32[cand_area]
+    if ctx.pair is not None:
+        # Edges are detected again on the registered pixels, over the area both frames cover.
+        from via.analyzers.edge import detect_edges
+
+        ref_edges = reference.edges[ctx.pair.area]
+        cand_edges = detect_edges(
+            ctx.pair.cand_luma, operator=ctx.options.edge_operator, thresholds=ctx.options.edge_thresholds,
+            exclude_mask=ctx.pair.excluded,
+        )["edges"]
+        if ctx.pair.excluded is not None:
+            ref_edges = ref_edges & ~ctx.pair.excluded
+        cand_base = ctx.pair.cand_luma
+    elif ctx.exclude_mask is not None:
         # Excluded screen areas do not move with the scene, so apply both sides' exclusion.
         usable = ~(ctx.exclude_mask[ref_area] | ctx.exclude_mask[cand_area])
         ref_edges, cand_edges = ref_edges & usable, cand_edges & usable
@@ -348,6 +351,105 @@ def _edge_difference(ctx: ImageContext, candidate_edges: np.ndarray) -> tuple[di
     overlay = {
         **result,
         "tolerance_px": MATCH_TOLERANCE_PX,
-        "base_luma": ctx.cache.luma_f32[cand_area].copy(),
+        "base_luma": cand_base.copy(),
     }
     return change, overlay
+
+
+def run_frequency(ctx: ImageContext) -> None:
+    """Spectrum of this image and, from the second image on, band power relative to the reference."""
+    from via.analyzers import frequency
+
+    reference, grid = ctx.reference, ctx.options.grid
+    result = frequency.measure_frequency(ctx.cache.luma_f32, grid=grid, exclude_mask=ctx.exclude_mask)
+    if result["measurable"]:
+        result["low_share_pct"] = result["band_share_pct"]["low"]
+        result["high_share_pct"] = result["band_share_pct"]["high"]
+
+    if ctx.mode == "comparison":
+        if ctx.index == 0:
+            reference.frequency = result
+            if reference.luma is None:
+                reference.luma = ctx.cache.luma_f32.copy()
+        else:
+            result.update(_spectrum_change(ctx, result))
+    ctx.metrics["frequency"] = result
+
+
+def _spectrum_change(ctx: ImageContext, result: dict[str, Any]) -> dict[str, Any]:
+    from via.analyzers import frequency
+
+    reference = ctx.reference.frequency
+    assert reference is not None
+    refused = {"band_power_ratio": None, "high_power_ratio": None}
+    if not ctx.diff_allowed:
+        return {**refused, "comparison_note": "Not compared: the images have different aspect ratios."}
+    verdict = pair_verdict(ctx)["verdict"]
+    if verdict in ("not_matched", "insufficient_data"):
+        return {**refused, "comparison_note": f"Not compared: the pair is {verdict}."}
+
+    compared_on = "full frames"
+    if ctx.pair is not None:
+        # Zoom changes where energy falls, so compare both spectra on the registered area.
+        grid = ctx.options.grid
+        reference = frequency.measure_frequency(ctx.pair.ref_luma, grid=grid, exclude_mask=ctx.pair.excluded)
+        result = frequency.measure_frequency(ctx.pair.cand_luma, grid=grid, exclude_mask=ctx.pair.excluded)
+        compared_on = "registered area"
+    change = frequency.compare_frequency(reference, result)
+    change["compared_on"] = compared_on
+    change["high_power_ratio"] = (change["band_power_ratio"] or {}).get("high")
+    if ctx.pair is not None:
+        change["comparison_note"] = (
+            "B was resampled by the registration, which removes some fine detail: a high-band ratio below 1 "
+            "is not evidence of lost detail."
+        )
+    elif verdict == "not_pixel_comparable":
+        change["comparison_note"] = "Same content with different geometry: framing differences also move energy."
+    return change
+
+
+def run_regions(ctx: ImageContext) -> None:
+    """Measure each annotated region and, from the second image on, how it changed."""
+    from via.analyzers import semantic_roi
+
+    specs = [spec for spec in ctx.options.regions or [] if spec["role"] == "measure"]
+    size = (ctx.work_img.width, ctx.work_img.height)
+    reference = ctx.reference
+    compare = ctx.mode == "comparison" and ctx.index > 0 and ctx.diff_allowed
+    if compare:
+        rgb, luma, valid = in_reference_frame(ctx)
+        verdict = pair_verdict(ctx)
+    else:
+        rgb, luma = ctx.arr, ctx.cache.luma_f32
+        valid = np.ones((size[1], size[0]), dtype=bool)
+    if ctx.exclude_mask is not None:
+        valid = valid & ~ctx.exclude_mask
+    if ctx.mode == "comparison" and ctx.index == 0:
+        if reference.arr is None:
+            reference.arr = ctx.arr.copy()
+        if reference.luma is None:
+            reference.luma = ctx.cache.luma_f32.copy()
+
+    items = []
+    ctx.region_masks = {}
+    for spec in specs:
+        mask = semantic_roi.rasterize(spec, size)
+        ctx.region_masks[spec["name"]] = mask
+        item = {"name": spec["name"], **({"entity": spec["entity"]} if "entity" in spec else {})}
+        item.update(semantic_roi.measure_region(rgb, luma, mask, valid))
+        if compare:
+            if verdict["verdict"] in ("not_matched", "insufficient_data"):
+                item["change_vs_ref"] = None
+            else:
+                assert reference.arr is not None and reference.luma is not None
+                item["change_vs_ref"] = semantic_roi.compare_region(
+                    (reference.arr, reference.luma), (rgb, luma), mask, valid,
+                    per_pixel=verdict["per_pixel_metrics_reliable"],
+                )
+        items.append(item)
+
+    ctx.metrics["regions"] = {"source": "annotation supplied by the user; VIA does not verify it", "items": items}
+    if compare:
+        ctx.metrics["regions"]["comparability"] = verdict
+    elif ctx.mode == "comparison" and ctx.index > 0:
+        ctx.metrics["regions"]["comparison_note"] = "Not compared: the images have different aspect ratios."
