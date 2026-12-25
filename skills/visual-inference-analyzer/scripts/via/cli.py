@@ -33,6 +33,7 @@ from via.pipeline.context import RunOptions
 from via.pipeline.images import analyze_images
 from via.pipeline.output import emit
 from via.pipeline.steps import EDGE_MAPS, FREQUENCY_MAPS
+from via.pipeline.video import MAX_FRAMES_LIMIT, TEMPORAL_MAPS
 from via.visualization.colormaps import SEQUENTIAL as SEQUENTIAL_COLORMAPS
 
 DEFAULT_ANALYZERS = registry.default_names()
@@ -59,6 +60,7 @@ ALL_MAPS = (
     "frequency_grid",
     "regions",
     "registration",
+    *TEMPORAL_MAPS,
 )
 DEFAULT_MAPS = ("heatmap", "zoom_check")
 EXTRA_MAPS = ("keypoints", "light_flow", "binary_entropy", "diff")
@@ -335,6 +337,17 @@ def _build_parser() -> _StructuredArgumentParser:
     v4 = parser.add_argument_group("v4 capabilities")
     v4.add_argument("--list-capabilities", action="store_true", help="Print every capability and its contract as JSON.")
     v4.add_argument("--plan", action="store_true", help="Print what would run and why, without opening any file.")
+    video = parser.add_argument_group("v4 video and sequences")
+    video.add_argument("--video", type=Path, default=None, help="Video file to analyze (needs ffmpeg and ffprobe).")
+    video.add_argument(
+        "--motion", action="store_true", help="With --frames: flow, repeated frames, temporal outliers and maps."
+    )
+    video.add_argument("--probe-only", action="store_true", help="With --video: metadata and frame intervals only.")
+    video.add_argument("--video-start", type=float, default=0.0, help="Seconds to skip before the window.")
+    video.add_argument(
+        "--video-max-frames", type=int, default=240, help=f"Frames in the window (3..{MAX_FRAMES_LIMIT}, default 240)."
+    )
+    video.add_argument("--video-width", type=int, default=640, help="Analysis width, never upscales (64..1920).")
     edges = parser.add_argument_group("v4 edge analysis (--analyzers edge, or all,edge)")
     edges.add_argument("--edge-operator", choices=("scharr", "sobel"), default="scharr", help="Gradient operator.")
     edges.add_argument(
@@ -380,12 +393,93 @@ def _make_plan(args: argparse.Namespace, analyzers: set[str], is_default_all: bo
         roi_off=roi_mode == "off",
         has_register=args.register is not None,
         has_regions=args.regions is not None,
+        has_video=args.video is not None,
+        has_motion=args.motion,
     )
 
 
 def _check_frames_alone(args: argparse.Namespace) -> None:
     if args.frames is not None and (args.images or args.fps_csv is not None or args.radiograph is not None):
         raise ValidationError("frames_exclusive", "--frames runs alone: do not mix it with images, FPS or radiograph.")
+
+
+def _check_sequence_options(args: argparse.Namespace) -> None:
+    """Reject option mixes that would otherwise be ignored in silence."""
+    if args.video is None:
+        if args.probe_only or args.video_start:
+            raise ValidationError("video_required", "--probe-only and --video-start need --video.")
+        if args.motion and args.frames is None:
+            raise ValidationError("motion_needs_sequence", "--motion needs --frames (--video already includes it).")
+        if not args.motion:
+            return
+    if args.video is not None and (
+        args.images or args.frames is not None or args.timestamps is not None
+        or args.fps_csv is not None or args.radiograph is not None
+    ):
+        raise ValidationError(
+            "video_exclusive", "--video runs alone: do not mix it with images, frames, timestamps, FPS or radiograph."
+        )
+    _check_frames_alone(args)
+    unsupported = [
+        flag for flag, used in (
+            ("--report", args.report is not None), ("--summary", args.summary), ("--query", args.query is not None),
+            ("--capture-meta", args.capture_meta is not None), ("--register", args.register is not None),
+            ("--regions", args.regions is not None), ("--auto-align", args.auto_align),
+            ("--crop", args.crop is not None), ("--exclude-rect", args.exclude_rect is not None),
+            ("--roi", args.roi != "auto"), ("--neutral-sample", args.neutral_sample is not None),
+            ("--check-hdr", args.check_hdr), ("--multiscene-targets", args.multiscene_targets is not None),
+            ("--multiscene-baseline", args.multiscene_baseline is not None),
+        ) if used
+    ]
+    if unsupported:
+        raise ValidationError("unsupported_option", f"Not available for sequences yet: {', '.join(unsupported)}.")
+    if args.video_start < 0 or not args.video_start < float("inf"):
+        raise ValidationError("bad_video_option", "--video-start must be zero or more seconds.")
+    if not 3 <= args.video_max_frames <= MAX_FRAMES_LIMIT:
+        raise ValidationError("bad_video_option", f"--video-max-frames must be 3..{MAX_FRAMES_LIMIT}.")
+    if not 64 <= args.video_width <= 1920:
+        raise ValidationError("bad_video_option", "--video-width must be 64..1920.")
+
+
+_PRINTED_ROWS = 60
+
+
+def _shorten_rows(payload: dict[str, Any]) -> dict[str, Any]:
+    """Keep stdout small: long per-frame tables are replaced by the rows with most outliers."""
+    sequence = payload.get("sequence")
+    if not sequence or len(sequence.get("transitions", ())) <= _PRINTED_ROWS:
+        return payload
+    frames = sorted(sequence["frames"], key=lambda row: row["outlier_pct"], reverse=True)[:10]
+    short = {key: value for key, value in sequence.items() if key not in ("transitions", "frames")}
+    short["top_outlier_frames"] = frames
+    short["rows_omitted"] = "Per-frame rows are written with --json-out."
+    return {**payload, "sequence": short}
+
+
+def _run_sequence(args: argparse.Namespace) -> int:
+    payload: dict[str, Any] = {"version": __version__, "schema_version": SCHEMA_VERSION, "mode": "sequence"}
+    if args.probe_only:
+        payload["media"] = registry.load("media_probe")(args.video)
+    else:
+        warnings: list[str] = []
+        if args.analyzers != "all":
+            warnings.append("--analyzers does not apply to sequences; the motion analysis ran.")
+        explicit = args.maps is not None or args.extra_maps
+        maps = parse_maps(args.maps, args.extra_maps, args.no_overlay, args.out_dir is not None)
+        if not explicit and args.out_dir is not None and not args.no_overlay:
+            maps = set(TEMPORAL_MAPS)
+        elif explicit and args.out_dir is None:
+            warnings.append("--maps specified without --out-dir; no PNG overlays will be written.")
+        elif maps and not maps & set(TEMPORAL_MAPS):
+            warnings.append(f"For sequences the maps are: {', '.join(TEMPORAL_MAPS)}. None was requested.")
+        if args.out_dir is not None and args.out_dir.exists() and not args.out_dir.is_dir():
+            raise ValidationError("invalid_out_dir", f"--out-dir path exists and is not a directory: {args.out_dir}")
+        payload.update(registry.load("motion")(args, grid=parse_grid(args.grid), maps=maps & set(TEMPORAL_MAPS)))
+        payload["warnings"] = warnings + payload["warnings"]
+    if args.json_out is not None:
+        atomic_write_json(payload, args.json_out)
+    print(dumps_strict_json(_shorten_rows(payload)))
+    return 0
 
 
 def _run_temporal(args: argparse.Namespace) -> int:
@@ -423,6 +517,7 @@ def _run(args: argparse.Namespace) -> int:
         raise ValidationError("conflicting_alignment", "Use --register or --auto-align, not both.")
 
     if args.plan:
+        _check_sequence_options(args)
         _check_frames_alone(args)
         analyzers, is_default_all = parse_analyzers(args.analyzers)
         if args.check_hdr:
@@ -431,6 +526,10 @@ def _run(args: argparse.Namespace) -> int:
         plan = _make_plan(args, analyzers, is_default_all, roi_mode)
         print(dumps_strict_json({"version": __version__, "plan": plan.to_dict()}))
         return 0
+
+    _check_sequence_options(args)
+    if args.video is not None or args.motion:
+        return _run_sequence(args)
 
     if args.frames is not None:
         return _run_temporal(args)
@@ -524,6 +623,7 @@ def _run(args: argparse.Namespace) -> int:
             ("frequency" in analyzers, FREQUENCY_MAPS, "the frequency analyzer (--analyzers all,frequency)"),
             (regions is not None, {"regions"}, "--regions"),
             (args.register is not None, {"registration"}, "--register"),
+            (False, set(TEMPORAL_MAPS), "--video, or --frames with --motion"),
         ):
             unused = sorted(requested_maps & maps_needed)
             if unused and not present:
@@ -563,7 +663,7 @@ def run_cli(argv: Sequence[str] | None = None) -> int:
     """Execute the Visual Inference Analyzer CLI and map every failure to a structured error."""
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     wants_json = any(a in raw_argv for a in ("--json", "--summary", "--list-capabilities", "--plan")) or any(
-        a.startswith(("--query", "--frames")) for a in raw_argv
+        a.startswith(("--query", "--frames", "--video", "--motion", "--probe-only")) for a in raw_argv
     )
 
     try:

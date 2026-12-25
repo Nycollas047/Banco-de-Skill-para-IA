@@ -25,6 +25,8 @@ INPUT_KINDS = {
     "fps_csv": "--fps-csv",
     "radiograph": "--radiograph",
     "frame_dir": "--frames",
+    "video": "--video",
+    "sequence": "--video, or --frames with --motion",
 }
 COST_TIERS = ("low", "medium", "high", "optional_heavy")
 
@@ -304,6 +306,40 @@ CAPABILITIES: tuple[Capability, ...] = (
         failure_modes=("Particles, water and blinking lights also alternate.",),
         limitations=("Ghosting and edge shimmer are not identified.",),
     ),
+    Capability(
+        name="media_probe",
+        category="input",
+        purpose="Report what a video file declares: codec, size, rate, color tags, frame intervals",
+        inputs=("video",),
+        outputs=("media",),
+        cost_tier="low",
+        runner="via.analyzers.media_probe:probe_video",
+        maturity="tested",
+        stage="standalone",
+        requirements=("binary:ffprobe",),
+        assumptions=("Container metadata is what the file declares; it is not verified against pixels.",),
+        failure_modes=("Missing or wrong tags are common; unknown stays unknown.",),
+        limitations=("The history of the file before this encode is not recoverable.",),
+    ),
+    Capability(
+        name="motion",
+        category="temporal",
+        purpose="Optical flow, camera motion, repeated frames, temporal outliers and luminance rhythm",
+        inputs=("sequence",),
+        optional_inputs=("timestamps_csv",),
+        outputs=("sequence",),
+        cost_tier="high",
+        runner="via.pipeline.video:run_video",
+        maturity="experimental",
+        stage="standalone",
+        memory_strategy="streaming",
+        assumptions=("Frames are consecutive, with no cuts.",),
+        failure_modes=(
+            "Scene cuts, particles, grain and compression all raise the outlier figure.",
+            "Reading --video also needs the ffmpeg binary.",
+        ),
+        limitations=("Ghosting is not detected.", "Validated on synthetic sequences only."),
+    ),
 )
 
 _BY_NAME = {cap.name: cap for cap in CAPABILITIES}
@@ -399,6 +435,8 @@ def plan(
     roi_off: bool = False,
     has_register: bool = False,
     has_regions: bool = False,
+    has_video: bool = False,
+    has_motion: bool = False,
 ) -> Plan:
     """Decide what runs from the inputs and options. Reads no file."""
     have = {
@@ -408,6 +446,8 @@ def plan(
         "fps_csv": has_fps_csv,
         "radiograph": has_radiograph,
         "frame_dir": has_frames,
+        "video": has_video,
+        "sequence": has_video or (has_frames and has_motion),
     }
     selected: dict[str, str] = {}
     conditional: dict[str, str] = {}
@@ -416,7 +456,13 @@ def plan(
     for cap in CAPABILITIES:
         name = cap.name
         absent = [kind for kind in cap.inputs if not have[kind]]
-        if has_frames and name != "temporal":
+        if has_video and name not in ("media_probe", "motion"):
+            skipped[name] = "--video runs alone"
+        elif has_frames and has_motion and name == "temporal":
+            skipped[name] = "replaced by --motion"
+        elif has_frames and name == "motion" and not has_motion:
+            skipped[name] = "needs --motion"
+        elif has_frames and name not in ("temporal", "motion"):
             skipped[name] = "--frames runs alone"
         elif absent:
             skipped[name] = "needs " + "; ".join(INPUT_KINDS[kind] for kind in absent)
@@ -426,6 +472,8 @@ def plan(
             skipped[name] = "needs --register"
         elif name == "regions" and not has_regions:
             skipped[name] = "needs --regions"
+        elif name == "motion" and has_video and shutil.which("ffmpeg") is None:
+            skipped[name] = "unavailable, needs binary:ffmpeg"
         elif name == "roi" and roi_off:
             skipped[name] = "--roi off"
         elif name == "hdr" and (check_hdr or name in requested):

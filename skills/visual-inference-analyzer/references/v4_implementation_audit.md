@@ -105,3 +105,20 @@ Limitações encontradas:
 - área comum menor que 192×144 px não recebe verdict de comparabilidade.
 
 Detalhes: [frequency_registration_regions.md](frequency_registration_regions.md).
+
+## Etapa 4 (vídeo e análise temporal): feita, experimental
+
+| Item | Estado |
+|---|---|
+| Metadados do vídeo e intervalos por timestamp | implementado e testado (arquivos gerados pelo FFmpeg) |
+| Leitura por janela, um quadro por vez | implementado e testado |
+| Fluxo óptico em grade, movimento de câmera | implementado e testado (deslocamentos conhecidos) |
+| Quadros repetidos, outliers temporais, flicker com câmera parada, oscilação de brilho | implementado e testado (sintético) |
+| Ghosting, shimmer identificado como tal, detecção de corte, RAFT | não implementado |
+| Evidências (`--report`) para sequências | não implementado (etapa 6) |
+| Validação com gameplay real | não feita |
+
+Testes: 214 aprovados. Comparação com a 3.0.0 (`--added-maps luminance`): as mesmas 3 diferenças
+intencionais em 72 cenários. `--frames` sem `--motion` mantém a saída anterior.
+
+Detalhes e custos: [video_and_temporal.md](video_and_temporal.md).

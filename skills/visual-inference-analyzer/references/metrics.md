@@ -42,3 +42,17 @@ combinations chosen by hand, not probabilities. Luma is Rec. 709 on encoded sRGB
 - Blur 15-22 inconclusive: unblurred screenshots reached 19.
 
 None of these is an independent validation.
+
+## Sequences (experimental)
+Meaning and limits of each field: [video_and_temporal.md](video_and_temporal.md). Thresholds, chosen on synthetic material only:
+
+| Threshold | Value |
+|---|---|
+| Changed pixel / temporal outlier margin | 8/255 |
+| Repeated frame | mean change < 1/255 and fewer than 16 pixels in solid changed areas |
+| Tracked point | round-trip error < 0.5 px |
+| Independent motion | > 1 px from the global fit |
+| Static camera | shift < 0.2 px, scale and rotation < 0.001 |
+| Luminance step | mean change > 3/255 |
+| Periodicity reported | ≥ 16 frames, amplitude ≥ 1/255, ≥ 50% of variation |
+| Long gap | interval > 1.5 × median |

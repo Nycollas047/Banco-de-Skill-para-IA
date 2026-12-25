@@ -23,7 +23,7 @@ Read [visual-inference-theory.md](./references/visual-inference-theory.md) for m
 
 - **Mode A — Single image audit:** Spatial density grid (`detail_gini`, `center_periphery_ratio`, Harris `IP/MP`), lightweight ROI & border HUD check, photometric/Otsu bimodality/clipping, directional oversharpening + noise-vs-detail separation, and 5-layer diagnostics (`P0/P1/P2`).
 - **Mode B — A/B comparison (2+ images):** First image is the `100%` reference. Enforces a **Geometric Parity Guard** (`> 2%` aspect-ratio delta refuses silent stretched pixel diff under default `--align-mode error`), supports optional translational auto-alignment (`--auto-align`, refusing SSIM if alignment fails), computes relative interest-point retention (`%`), strictly monotonic `float64` `PSNR` (`null` + `psnr_infinite=true` when bit-identical), luma/chroma `MAE`, `SSIM-lite`, `% changed`, and both `oversharpening_inflation_warning` (`<= ref` pixels) and `upscaled_oversharpening_warning` (`> ref` pixels).
-- **Mode C — Temporal / FPS CSV Telemetry (`--fps-csv`):** Parses real frametime CSV logs (**PresentMon**, **CapFrameX**, **MangoHud**, or generic CSVs) standalone or alongside images (`avg/median/1%/0.1% low FPS`, `p99/p99.9 ms`, stutter spikes, pacing CV, video-container caveat). Full multi-frame video temporal analysis is still out of scope: never infer runtime FPS, temporal shimmer, TAA smearing, or stutter from a single static image (`temporal confidence = 0.0 / Low`).
+- **Mode C — Temporal / FPS CSV Telemetry (`--fps-csv`):** Parses real frametime CSV logs (**PresentMon**, **CapFrameX**, **MangoHud**, or generic CSVs) standalone or alongside images (`avg/median/1%/0.1% low FPS`, `p99/p99.9 ms`, stutter spikes, pacing CV, video-container caveat). Video and frame sequences have their own experimental path (see *Video and sequences* below). Never infer runtime FPS, temporal shimmer, TAA smearing, or stutter from a single static image (`temporal confidence = 0.0 / Low`).
 
 ## Read this first (v3)
 
@@ -32,7 +32,7 @@ Read [visual-inference-theory.md](./references/visual-inference-theory.md) for m
 3. Obey `reliability.level`: `insufficient` means answer "not enough data", `reduced` means say why.
 4. In A/B, if `comparability.verdict` is not `comparable`, do **not** quote PSNR, MAE, SSIM or region differences as evidence of better or worse.
 5. Flags `suspected_prior_compression` and `low_high_frequency_content` mean a blur, noise or banding finding may be a capture artifact.
-6. `--frames DIR` is experimental. A frametime CSV is not visual temporal evidence.
+6. `--video` / `--frames` analysis is experimental. A frametime CSV is not visual temporal evidence.
 
 Formulas, ranges and failure cases for each metric: [metrics.md](./references/metrics.md).
 
@@ -50,6 +50,10 @@ python3 ./scripts/analyze_visual_inference.py a.png b.png --plan         # what 
 **Edges (opt-in):** `--analyzers all,edge` adds thin edges, density, direction, width and, for A/B, which edges were kept, lost or added. Maps: `edges`, `edge_diff`, `edge_orientation`, `edge_density`, `edge_magnitude`, plus `luminance` (false color, not temperature). Read [edges_and_colormaps.md](./references/edges_and_colormaps.md) before interpreting them.
 
 **Frequency, registration, regions (opt-in):** `--analyzers all,frequency` (spectrum, bands, periodic patterns, A/B band power); `--register similarity` (undo scale, rotation and shift of B before comparing); `--regions file.json` (user-annotated polygons or masks, figure/ground contrast). Read [frequency_registration_regions.md](./references/frequency_registration_regions.md) first: resampling lowers fine detail, and VIA never knows what a region contains.
+
+## Video and sequences
+
+`--video clip.mp4` (needs ffmpeg/ffprobe) or `--frames DIR --motion`: repeated frames, optical flow and camera motion, temporal outliers, luminance rhythm, frame intervals, and four maps. `--probe-only` reads metadata only. Read [video_and_temporal.md](./references/video_and_temporal.md) before interpreting: an outlier is not a flicker diagnosis, ghosting is **not** detected, and video cadence is not the game's frametime.
 
 ## Fast 4-step workflow
 

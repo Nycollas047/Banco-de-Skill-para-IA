@@ -12,6 +12,14 @@ nenhum deles: o usuário os instala pelo próprio gerenciador de pacotes. A úni
 `pyproject.toml` não fixa versões. Dependências transitivas do pytest não foram listadas (não vão para a
 execução). Toda dependência nova deve entrar aqui antes de ser usada.
 
+## Programas externos opcionais
+
+| Programa | Versão testada | Licença | Uso |
+|---|---|---|---|
+| FFmpeg (`ffmpeg`, `ffprobe`) | 6.1.1 | LGPL 2.1+ ou GPL, conforme a compilação (a testada usa `--enable-gpl`) | só `--video` |
+
+É chamado como processo separado; a skill não o inclui nem o redistribui.
+
 ## Dados redistribuídos
 
 | Arquivo | Origem | Licença |

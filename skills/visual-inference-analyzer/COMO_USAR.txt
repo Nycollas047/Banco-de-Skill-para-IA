@@ -343,6 +343,12 @@ NOVIDADES DA 3.0
   --maps clipping,sharpness mapas novos com legenda
   --capture-meta a.json     ficha do ambiente do jogo, uma por imagem
   --frames pasta/           EXPERIMENTAL: cintilacao entre frames consecutivos
+  --frames pasta/ --motion  fluxo, quadros repetidos, instabilidade e mapas
+  --video jogo.mp4          o mesmo lendo o video (precisa de ffmpeg e ffprobe)
+      --probe-only          so codec, resolucao, fps e intervalos
+      --video-start 12      comeca no segundo 12
+      --video-max-frames 180  tamanho da janela (padrao 240)
+      Detalhes: references/video_and_temporal.md
 
 Se o A/B disser "not_pixel_comparable" ou "not_matched", nao use PSNR/SSIM como prova
 de melhora ou piora: capture de novo da mesma posicao.
@@ -365,9 +371,9 @@ FERRAMENTAS DISPONIVEIS E PLANO DE EXECUCAO (base da V4)
 --------------------------------------------------------------------------------
 - Portao de aprovacao obrigatorio: antes de alterar qualquer coisa no projeto do
   usuario, apresente problema, mudanca, risco e verificacao, e aguarde aprovacao.
-- Video nao e lido diretamente. --frames (experimental) analisa uma pasta de
-  quadros consecutivos, sem detectar ghosting ou shimmer. Para medir
-  FPS/frametime real e stutter, use --fps-csv com logs do PresentMon, CapFrameX
+- A analise de video (--video, --frames) e experimental, testada so com
+  material sintetico, e NAO detecta ghosting. A cadencia do video e a da
+  gravacao, nao a do jogo. Para medir FPS/frametime real e stutter, use --fps-csv com logs do PresentMon, CapFrameX
   ou MangoHud (nunca infira FPS de um unico frame estatico).
 - Pontos de interesse (Harris) e densidade de bordas NAO equivalem diretamente
   a "qualidade visual" nem a inferencia humana Gestalt: ruido, aliasing, texto de

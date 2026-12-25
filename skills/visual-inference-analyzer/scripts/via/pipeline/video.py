@@ -1,0 +1,167 @@
+"""Read a window of frames from a video or a folder, one at a time, and run the sequence analysis."""
+
+from __future__ import annotations
+
+import subprocess
+import tempfile
+import threading
+from pathlib import Path
+from typing import Any, Iterator
+
+import numpy as np
+from PIL import Image
+
+from via.core import DEFAULT_MAX_MEGAPIXELS, ValidationError, resolve_output_path
+
+TEMPORAL_MAPS = ("timeline", "temporal_outliers", "flow", "evidence_frames")
+MAX_FRAMES_LIMIT = 3600
+_DECODE_TIMEOUT_S = 900
+_FRAME_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}
+
+
+def _target_size(width: int, height: int, limit: int) -> tuple[int, int]:
+    target = min(limit, width)
+    return target, max(1, round(height * target / width))
+
+
+def video_frames(path: Path, info: dict[str, Any], size: tuple[int, int], start_s: float, count: int) -> Iterator[np.ndarray]:
+    """RGB frames decoded by ffmpeg through a pipe, without duplicating or dropping any."""
+    from via.analyzers.media_probe import INPUT_GUARD, binary, input_url
+
+    width, height = size
+    command = [binary("ffmpeg"), "-v", "error", "-nostdin", *INPUT_GUARD]
+    if start_s > 0:
+        command += ["-ss", f"{start_s:.6f}"]
+    command += [
+        "-i", input_url(path), "-map", "0:v:0", "-an", "-sn", "-dn", "-frames:v", str(count),
+        "-fps_mode", "passthrough", "-vf", f"scale={width}:{height}:flags=area", "-pix_fmt", "rgb24",
+        "-f", "rawvideo", "pipe:1",
+    ]
+    length = width * height * 3
+    with tempfile.TemporaryFile() as errors:
+        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=errors)
+        watchdog = threading.Timer(_DECODE_TIMEOUT_S, process.kill)
+        watchdog.start()
+        produced = 0
+        try:
+            assert process.stdout is not None
+            while True:
+                data = process.stdout.read(length)
+                if len(data) < length:
+                    break
+                produced += 1
+                yield np.frombuffer(data, dtype=np.uint8).reshape(height, width, 3).copy()
+            process.wait()
+            if process.returncode != 0:
+                errors.seek(0)
+                lines = errors.read().decode("utf-8", "replace").strip().splitlines()
+                raise ValidationError(
+                    "video_decode_error",
+                    f"ffmpeg stopped after {produced} frame(s): {lines[-1] if lines else 'unknown error'}",
+                )
+        finally:
+            watchdog.cancel()
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+
+
+def folder_frames(paths: list[Path], limit: int) -> Iterator[tuple[str, np.ndarray]]:
+    size: tuple[int, int] | None = None
+    for path in paths:
+        try:
+            with Image.open(path) as image:
+                if image.width * image.height > DEFAULT_MAX_MEGAPIXELS * 1e6:
+                    raise ValidationError("image_too_large", f"Frame above {DEFAULT_MAX_MEGAPIXELS:g} MP: {path.name}")
+                rgb = image.convert("RGB")
+                if size is None:
+                    size = _target_size(rgb.width, rgb.height, limit)
+                elif abs((rgb.width / rgb.height) / (size[0] / size[1]) - 1.0) > 0.02:
+                    raise ValidationError(
+                        "frame_size_mismatch", f"Frame aspect ratio differs from the first frame: {path.name}"
+                    )
+                yield path.name, np.asarray(rgb.resize(size, Image.Resampling.BOX), dtype=np.uint8)
+        except (OSError, ValueError, SyntaxError) as exc:
+            raise ValidationError("frame_decode_error", f"Cannot read frame {path.name}: {exc}") from exc
+
+
+def run_video(args: Any, *, grid: tuple[int, int], maps: set[str]) -> dict[str, Any]:
+    """Payload for ``--video`` or ``--frames --motion``; writes the requested maps."""
+    from via.analyzers.motion import SequenceAnalyzer
+
+    analyzer = SequenceAnalyzer(grid=grid)
+    count, width = args.video_max_frames, args.video_width
+    payload: dict[str, Any] = {}
+    warnings: list[str] = []
+    stamps: list[float] | None = None
+
+    if args.video is not None:
+        from via.analyzers.media_probe import frame_timestamps_ms, probe_video
+
+        info = probe_video(args.video)
+        payload["media"] = info
+        size = _target_size(info["width"], info["height"], width)
+        all_stamps = frame_timestamps_ms(args.video)
+        for index, rgb in enumerate(video_frames(args.video, info, size, args.video_start, count)):
+            analyzer.add(f"frame_{index:05d}", rgb)
+        if all_stamps and analyzer.count:
+            first = info["start_time_s"] * 1000.0 + args.video_start * 1000.0
+            window = [t for t in all_stamps if t >= first - 0.5][: analyzer.count]
+            if len(window) == analyzer.count:
+                stamps = window
+                origin = info["start_time_s"] * 1000.0
+                payload["window"] = {"start_ms": round(window[0] - origin, 3), "end_ms": round(window[-1] - origin, 3)}
+            else:
+                warnings.append("Timestamps do not match the decoded frames one to one; timing is not reported.")
+        if info["color_transfer"] in ("smpte2084", "arib-std-b67"):
+            warnings.append("HDR transfer: luma values are encoded code values, not nits, and no tone mapping is applied.")
+        payload["source"] = {"video": args.video.name, "start_s": args.video_start, "max_frames": count}
+        if analyzer.count == count:
+            warnings.append(f"Stopped at --video-max-frames ({count}); the rest of the video was not analyzed.")
+    else:
+        from via.analyzers.temporal import _timestamps
+
+        if not args.frames.is_dir():
+            raise ValidationError("frames_not_found", f"--frames must be a directory: {args.frames}")
+        paths = sorted(p for p in args.frames.iterdir() if p.suffix.lower() in _FRAME_SUFFIXES)
+        all_stamps = _timestamps(args.timestamps, len(paths)) if len(paths) >= 3 else None
+        for name, rgb in folder_frames(paths[:count], width):
+            analyzer.add(name, rgb)
+        stamps = None if all_stamps is None else all_stamps[: analyzer.count]
+        payload["source"] = {"frames": args.frames.name, "max_frames": count}
+        if len(paths) > count:
+            warnings.append(f"Only the first {count} of {len(paths)} frames were analyzed (--video-max-frames).")
+
+    if analyzer.count == 0:
+        warnings.append("No frame was read in this window; check --video-start and the file.")
+    result = analyzer.result(stamps)
+    payload["sequence"] = result
+    payload["warnings"] = warnings
+    if maps and args.out_dir is not None and result["status"] == "ok":
+        payload["artifacts"] = _write_maps(args, analyzer, result, maps)
+    return payload
+
+
+def _write_maps(args: Any, analyzer: Any, result: dict[str, Any], maps: set[str]) -> dict[str, str]:
+    from via.visualization import video_maps as draw
+
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+    stem = (args.video or args.frames).stem or "sequence"
+    artifacts: dict[str, str] = {}
+
+    def target(suffix: str) -> Path:
+        artifacts[suffix] = str(resolve_output_path(args.out_dir, f"{stem}_{suffix}.png", args.overwrite))
+        return Path(artifacts[suffix])
+
+    if "timeline" in maps:
+        draw.render_timeline(result, analyzer.luma_means, target("timeline"))
+    if "temporal_outliers" in maps and analyzer.peak is not None:
+        draw.render_outlier_frequency(
+            analyzer.outlier_frequency(), analyzer.peak["frames"][1], target("temporal_outliers"),
+            colormap=args.colormap,
+        )
+    if "flow" in maps and analyzer.fastest is not None:
+        draw.render_flow(analyzer.fastest, target("flow"))
+    if "evidence_frames" in maps and analyzer.peak is not None:
+        draw.render_evidence_frames(analyzer.peak, target("evidence_frames"))
+    return artifacts

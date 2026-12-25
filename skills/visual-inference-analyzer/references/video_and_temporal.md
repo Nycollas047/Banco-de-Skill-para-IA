@@ -1,0 +1,91 @@
+# Vídeo e análise temporal (VIA 4, etapa 4)
+
+Experimental. Testado só com sequências sintéticas; não validado com gameplay real nem contra julgamento humano.
+
+## Como as peças se ligam
+
+```
+--video arquivo ── ffprobe ──> metadados + timestamps ─┐
+                └─ ffmpeg (pipe, um quadro por vez) ───┤
+--frames pasta --motion (+ --timestamps csv) ──────────┤
+                                                        v
+                                   analyzers/motion.py (no máximo 3 quadros em memória)
+                                        +-- optical_flow.py  (grade Lucas-Kanade)
+                                                        |
+                                        JSON "sequence" + 4 mapas PNG
+```
+
+## Uso
+
+```bash
+via=./scripts/analyze_visual_inference.py
+python3 $via --video jogo.mp4 --probe-only                       # só metadados
+python3 $via --video jogo.mp4 --video-start 12 --video-max-frames 180 --out-dir saida
+python3 $via --frames pasta --motion --timestamps tempos.csv --out-dir saida
+python3 $via --video jogo.mp4 --json-out tudo.json               # linhas quadro a quadro
+```
+
+| Opção | Padrão | Faixa |
+|---|---|---|
+| `--video-start` | 0 s | ≥ 0 |
+| `--video-max-frames` | 240 | 3 a 3600 (vale também para `--frames --motion`) |
+| `--video-width` | 640 | 64 a 1920; nunca amplia |
+
+`--video` precisa de `ffmpeg` e `ffprobe` no sistema. Sem eles, exporte os quadros e use `--frames --motion`.
+`--frames` sem `--motion` mantém a saída antiga (modo `temporal`).
+
+Com mais de 60 transições, o terminal mostra os 10 quadros com mais outliers; a tabela completa vai no `--json-out`.
+
+## O que cada medida significa
+
+| Campo | O que é | Não é |
+|---|---|---|
+| `duplicates` | quadro quase idêntico ao anterior | prova de quadro descartado: cena parada dá o mesmo |
+| `unique_content_fps` | quadros com conteúdo novo por segundo da janela | FPS do jogo: depende da captura |
+| `motion.flow_median_px` | deslocamento típico entre quadros, na largura de análise | velocidade em unidades da cena |
+| `transitions[].camera_*` | ajuste global de translação, escala e rotação | pose de câmera 3D |
+| `independent_motion_pct` | pontos rastreados que fogem do ajuste global (> 1 px) | contagem de objetos (paralaxe também conta) |
+| `outlier_pct` | pixel fora da vizinhança 3×3 dos DOIS quadros vizinhos, após compensar o movimento | diagnóstico de flicker |
+| `static_flicker_pct` | mudança que se desfaz no quadro seguinte, só com câmera parada | medida válida durante movimento |
+| `luminance.periodic` | oscilação dominante do brilho médio | frequência em Hz sem timestamps uniformes |
+| `luminance.periodic_cell` | idem por célula da `--grid`; só com câmera parada em ≥ 90% | — |
+| `timing` | intervalos entre timestamps; `long_gaps` > 1,5 × mediana | tempo de renderização do jogo |
+
+## Mapas (`--out-dir`)
+
+| `--maps` | Mostra |
+|---|---|
+| `timeline` | % de pixels alterados, % de outliers, brilho médio, marcas de repetição |
+| `temporal_outliers` | onde, na tela, os outliers se concentram |
+| `flow` | setas da transição com maior movimento |
+| `evidence_frames` | quadro de pico, vizinhos e máscara |
+
+## Antes de concluir
+
+| Hipótese | Evidência ainda necessária |
+|---|---|
+| Flicker de iluminação/shader | ver `evidence_frames`; repetir com câmera parada e captura sem perdas |
+| Shimmering de borda | recorte nativo ampliado; `outliers_on_edges_pct` alto só sugere |
+| Ghosting | **não é detectado**; exige rastrear um objeto e achar cópia da posição antiga |
+| Stutter | log de frametime (`--fps-csv`); o vídeo mostra a cadência da gravação |
+| Compressão como causa | repetir com bitrate maior ou sem perdas |
+
+## Limites
+
+- Só luminância: mudança de cor com o mesmo brilho não aparece.
+- Rastejamento de borda de ~1 px cabe na tolerância 3×3 e não é contado.
+- Objetos menores que ~32 px não são compensados e podem contar como outliers.
+- Cortes de cena aparecem como pico; o corte não é detectado.
+- Área alterada menor que ~6×6 px ainda conta como quadro repetido.
+- HDR (PQ/HLG): valores codificados, sem tone mapping; não são nits.
+- Não há relatório de evidências (`--report`, `--summary`, `--query`) para sequências ainda.
+- Sem RAFT, sem fluxo denso por pixel (o campo denso é interpolado da grade).
+
+## Custo medido (uma VM Linux na nuvem, `testsrc2` sintético)
+
+| Fonte | Análise | Quadros | Tempo | Pico de memória |
+|---|---|---|---|---|
+| 720p / 1080p / 4K | 640 px | 240 | ~23–24 s | 89 / 104 / 222 MB |
+| 1080p | 1920 px, com mapas | 60 | ~66 s | 437 MB |
+
+Cerca de 0,1 s por quadro em 640 px. Segurança: só arquivos locais; playlists (HLS, concat) são recusadas.

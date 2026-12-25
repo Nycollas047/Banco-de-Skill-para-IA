@@ -17,7 +17,7 @@
     "purpose": { "type": "string", "minLength": 10 },
     "inputs": {
       "type": "array", "minItems": 1,
-      "items": { "enum": ["image", "image_pair", "image_set", "fps_csv", "radiograph", "frame_dir"] }
+      "items": { "enum": ["image", "image_pair", "image_set", "fps_csv", "radiograph", "frame_dir", "video", "sequence"] }
     },
     "optional_inputs": { "type": "array", "items": { "type": "string" } },
     "requirements": { "type": "array", "items": { "type": "string", "pattern": "^(module|binary):.+" } },

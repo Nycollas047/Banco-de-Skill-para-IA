@@ -5,6 +5,10 @@ cli.py                  lê os argumentos, monta o plano, despacha
   |
   +-- capabilities/registry.py   o que existe, o que cada item exige, o que foi selecionado
   |
+  +-- pipeline/video.py          sequências (--video, --frames --motion): um quadro por vez
+  |      +-- analyzers/media_probe.py, motion.py, optical_flow.py
+  |      +-- visualization/video_maps.py
+  |
   +-- pipeline/images.py         uma imagem por vez
   |      +-- steps.py            um executor por capacidade (importa o analisador só quando roda)
   |      +-- pairs.py            B visto a partir de A (alinhamento, verdict)
@@ -24,7 +28,8 @@ cli.py                  lê os argumentos, monta o plano, despacha
 | liberação de memória | gradientes, Laplaciano, máscara de detalhe |
 | `post` | `color`, `hdr`, `registration`, `fidelity`, `edge`, `frequency`, `regions` (os quatro opcionais usam o par alinhado e o verdict) |
 
-`multiscene` roda depois de todas as imagens (`batch`). `fps`, `radiograph` e `temporal` têm entrada própria.
+`multiscene` roda depois de todas as imagens (`batch`). `fps`, `radiograph`, `temporal`, `media_probe` e
+`motion` têm entrada própria (`standalone`). `--video` roda sozinho.
 
 ## Como adicionar uma capacidade
 1. Escrever o algoritmo em `analyzers/`.
@@ -36,4 +41,5 @@ cli.py                  lê os argumentos, monta o plano, despacha
 ## O que o registry ainda não faz
 - Não escolhe ferramentas a partir de uma pergunta em linguagem natural: quem escolhe é o modelo ou o usuário.
 - Não estima tempo nem memória; `cost_tier` é relativo.
-- `optional_heavy` e requisitos `binary:` existem no contrato, mas nenhuma capacidade atual os usa.
+- `optional_heavy` existe no contrato, mas nenhuma capacidade atual o usa. `media_probe` usa `binary:ffprobe`.
+- Sequências ainda não entram no motor de evidências.

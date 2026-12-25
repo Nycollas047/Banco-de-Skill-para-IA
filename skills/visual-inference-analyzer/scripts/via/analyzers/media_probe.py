@@ -1,0 +1,147 @@
+"""Video container and stream facts, read with ffprobe (optional dependency). Nothing is decoded here."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+from fractions import Fraction
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from via.core import ValidationError
+
+_TIMEOUT_S = 120
+_HDR_TRANSFERS = {"smpte2084": "PQ (ST 2084)", "arib-std-b67": "HLG"}
+# Only local files: a path or a playlist must not make ffmpeg reach the network.
+# Local files only, and only real containers: playlists (HLS, concat) could pull in other files.
+INPUT_GUARD = [
+    "-protocol_whitelist", "file,pipe",
+    "-format_whitelist", "mov,matroska,avi,mpeg,mpegts,mpegvideo,flv,ogg,gif,asf,ivf,yuv4mpegpipe,h264,hevc",
+]
+
+
+def binary(name: str) -> str:
+    found = shutil.which(name)
+    if found is None:
+        raise ValidationError(
+            "ffmpeg_missing", f"{name} was not found. Install FFmpeg, or export the frames and use --frames.",
+        )
+    return found
+
+
+def input_url(path: Path) -> str:
+    """``file:`` form, so a name such as ``http:x`` or ``-y`` is read as a file."""
+    if not path.is_file():
+        raise ValidationError("video_not_found", f"--video must be an existing file: {path}")
+    return f"file:{path.resolve()}"
+
+
+def _ffprobe(args: list[str], url: str) -> str:
+    command = [binary("ffprobe"), "-v", "error", *INPUT_GUARD, *args, url]
+    try:
+        done = subprocess.run(command, capture_output=True, timeout=_TIMEOUT_S, check=False)
+    except subprocess.TimeoutExpired:
+        raise ValidationError("video_probe_error", f"ffprobe took more than {_TIMEOUT_S} s.") from None
+    if done.returncode != 0:
+        message = done.stderr.decode("utf-8", "replace").strip().splitlines()
+        raise ValidationError("video_probe_error", f"ffprobe could not read the video: {message[-1] if message else ''}")
+    return done.stdout.decode("utf-8", "replace")
+
+
+def _number(value: Any, kind: type = float) -> Any:
+    try:
+        return kind(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _rate(value: Any) -> float | None:
+    try:
+        rate = Fraction(value)
+    except (TypeError, ValueError, ZeroDivisionError):
+        return None
+    return round(float(rate), 4) if rate > 0 else None
+
+
+def frame_timestamps_ms(path: Path) -> list[float]:
+    """Presentation times of the video packets, sorted (packets are stored in decode order)."""
+    out = _ffprobe(["-select_streams", "v:0", "-show_entries", "packet=pts_time", "-of", "csv=p=0"], input_url(path))
+    stamps = [_number(line.split(",")[0]) for line in out.splitlines()]
+    return sorted(value * 1000.0 for value in stamps if value is not None)
+
+
+def interval_stats(stamps_ms: list[float]) -> dict[str, Any] | None:
+    """How regular the timestamps are. This describes the file, not what a display showed."""
+    if len(stamps_ms) < 2:
+        return None
+    intervals = np.diff(np.asarray(stamps_ms, dtype=np.float64))
+    median = float(np.median(intervals))
+    if median <= 0:
+        return None
+    return {
+        "count": int(intervals.size),
+        "median_ms": round(median, 3),
+        "p95_ms": round(float(np.percentile(intervals, 95)), 3),
+        "max_ms": round(float(intervals.max()), 3),
+        "long_gaps": int((intervals > 1.5 * median).sum()),
+        "variable": bool(np.abs(intervals - median).max() > max(1.0, 0.1 * median)),
+    }
+
+
+def probe_video(path: Path) -> dict[str, Any]:
+    """Format, size, codec, color tags, rate and duration of the first video stream."""
+    data = json.loads(_ffprobe(["-show_format", "-show_streams", "-of", "json"], input_url(path)))
+    streams = data.get("streams") or []
+    video = next((s for s in streams if s.get("codec_type") == "video"), None)
+    if video is None:
+        raise ValidationError("video_probe_error", "The file has no video stream.")
+    container = data.get("format") or {}
+
+    rotation = 0
+    for side in video.get("side_data_list") or []:
+        if "rotation" in side:
+            rotation = int(_number(side["rotation"]) or 0)
+    width, height = int(video.get("width") or 0), int(video.get("height") or 0)
+    if width <= 0 or height <= 0:
+        raise ValidationError("video_probe_error", "The video stream has no size.")
+    if abs(rotation) % 180 == 90:
+        width, height = height, width
+
+    pix_fmt = video.get("pix_fmt")
+    depth = _number(video.get("bits_per_raw_sample"), int)
+    if depth is None and pix_fmt:
+        depth = 12 if "12" in pix_fmt.replace("yuv420", "") else 10 if "p10" in pix_fmt else 8
+    transfer = video.get("color_transfer")
+    if transfer in _HDR_TRANSFERS:
+        hdr = f"HDR indicated by the transfer tag: {_HDR_TRANSFERS[transfer]}"
+    elif transfer in ("bt709", "smpte170m", "iec61966-2-1"):
+        hdr = "SDR indicated by the transfer tag"
+    else:
+        hdr = "unknown: no transfer tag"
+
+    return {
+        "container": container.get("format_name"),
+        "codec": video.get("codec_name"),
+        "profile": video.get("profile"),
+        "width": width,
+        "height": height,
+        "rotation_applied_deg": rotation,
+        "pixel_format": pix_fmt,
+        "bit_depth": depth,
+        "color_space": video.get("color_space"),
+        "color_transfer": transfer,
+        "color_primaries": video.get("color_primaries"),
+        "color_range": video.get("color_range"),
+        "hdr": hdr,
+        "bit_rate": _number(video.get("bit_rate") or container.get("bit_rate"), int),
+        "average_fps": _rate(video.get("avg_frame_rate")),
+        "nominal_fps": _rate(video.get("r_frame_rate")),
+        "duration_s": _number(video.get("duration") or container.get("duration")),
+        "declared_frames": _number(video.get("nb_frames"), int),
+        "audio_streams": sum(1 for s in streams if s.get("codec_type") == "audio"),
+        "start_time_s": _number(video.get("start_time")) or 0.0,
+        "origin": "unknown: the file does not say how it was captured or re-encoded",
+    }
