@@ -25,6 +25,8 @@ from pathlib import Path
 CANDIDATE = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(CANDIDATE / "evaluations"))
 
+from PIL import Image  # noqa: E402
+
 from fixtures import synthetic_generators as gen  # noqa: E402
 
 CASES: dict[str, list[str]] = {
@@ -82,6 +84,19 @@ CASES: dict[str, list[str]] = {
     "radiograph_and_fps": ["--radiograph", "deep.png", "--fps-csv", "fps.csv", "--json"],
     "frames": ["--frames", "frames", "--json-out", "out/temporal.json"],
     "frames_exclusive": ["a.png", "--frames", "frames"],
+    "jpeg_maps": ["photo.jpg", "--out-dir", "out", "--maps", "all", "--json"],
+    "jpeg_ab": ["a.png", "photo.jpg", "--summary"],
+    "exif_rotated": ["rotated.jpg", "--json"],
+    "ab_multiscene_baseline": ["a.png", "b.png", "--multiscene-baseline", "baseline.json", "--report", "out/r.json", "--json"],
+    "ab_style_en_text": ["a.png", "b.png", "--style", "painterly", "--lang", "en"],
+    "fps_source": ["--fps-csv", "fps.csv", "--fps-source", "video", "--json"],
+    "frames_timestamps": ["--frames", "frames", "--timestamps", "times.csv"],
+    "err_frames_missing": ["--frames", "nofolder"],
+    "err_too_large": ["a.png", "--max-megapixels", "0.1", "--json"],
+    "err_capture_meta_count": ["a.png", "b.png", "--capture-meta", "meta1.json", "--json"],
+    "err_bad_crop": ["a.png", "--crop", "90,90,90,90", "--json"],
+    "err_bad_roi": ["a.png", "--roi", "nope", "--json"],
+    "err_second_image": ["a.png", "corrupt.png", "--json"],
     "err_no_input": ["--json"],
     "err_missing_file": ["nope.png", "--json"],
     "err_missing_file_text": ["nope.png"],
@@ -103,6 +118,15 @@ def make_inputs(folder: Path) -> None:
     gen.save_16bit_gradient_png(folder / "deep.png")
     gen.save_rgba_hidden_rgb_png(folder / "alpha.png")
     gen.save_corrupt_png(folder / "corrupt.png")
+    scene.save(folder / "photo.jpg", quality=60)
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    scene.save(folder / "rotated.jpg", quality=90, exif=exif)
+    (folder / "baseline.json").write_text(
+        json.dumps([{"name": "a.png", "interest_points": 99999, "tonal_and_light": {"crushed_blacks_pct": 0.0}}]),
+        encoding="utf-8",
+    )
+    (folder / "times.csv").write_text("frame,time_ms\n" + "\n".join(f"{i},{i * 16.7}" for i in range(4)), encoding="utf-8")
     (folder / "frames").mkdir()
     for i in range(4):
         gen.apply_lighting_change(scene, gain=1.0 + 0.1 * (i % 2), bias=0.0).save(folder / "frames" / f"f{i}.png")
