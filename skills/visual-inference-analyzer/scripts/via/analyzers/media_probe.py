@@ -134,9 +134,16 @@ def interval_stats(stamps_ms: list[float]) -> dict[str, Any] | None:
     median = float(np.median(intervals))
     if median <= 0:
         return None
+    gaps = intervals[intervals > 1.5 * median]
+    edges = np.array([0.0, 0.5, 0.9, 1.1, 1.5, 2.5, 4.5]) * median
+    counts = np.histogram(intervals, bins=np.append(edges, max(float(intervals.max()), edges[-1]) + 1.0))[0]
     return {
         "count": int(intervals.size),
         "median_ms": round(median, 3),
+        "histogram_vs_median": dict(zip(
+            ("under 0.5x", "0.5-0.9x", "0.9-1.1x", "1.1-1.5x", "1.5-2.5x", "2.5-4.5x", "4.5x or more"),
+            (int(n) for n in counts))),
+        "missing_frames_estimated": int((np.rint(gaps / median) - 1).sum()),
         "p95_ms": round(float(np.percentile(intervals, 95)), 3),
         "max_ms": round(float(intervals.max()), 3),
         "long_gaps": int((intervals > 1.5 * median).sum()),

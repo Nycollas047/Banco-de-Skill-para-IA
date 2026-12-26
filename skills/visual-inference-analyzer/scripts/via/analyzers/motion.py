@@ -17,6 +17,7 @@ from via.analyzers import optical_flow as flow_
 from via.analyzers.registration import _sample
 from via.analyzers.fidelity import _overlap_ncc
 from via.analyzers.temporal import _global_shift
+from via.analyzers.temporal_effects import EffectsTracker
 from via.core import to_luma
 
 STEP = 8.0 / 255.0
@@ -73,6 +74,7 @@ class SequenceAnalyzer:
     def __init__(self, *, grid: tuple[int, int] = (3, 3)) -> None:
         self.grid = grid
         self.transitions: list[dict[str, Any]] = []
+        self.effects = EffectsTracker()
         self.frames: list[dict[str, Any]] = []
         self.count = 0
         self._window: list[dict[str, Any]] = []
@@ -107,8 +109,11 @@ class SequenceAnalyzer:
         cells = [luma[ys[r] : ys[r + 1], xs[c] : xs[c + 1]].mean() for r in range(rows) for c in range(cols)]
         self._cells.append(np.array(cells, dtype=np.float64) * 255.0)
 
+        row = None
         if self._window:
             self._transition(self._window[-1], current)
+            row = self.transitions[-1]
+        self.effects.add(name, rgb, row)
         self._window.append(current)
         if len(self._window) == 3:
             self._center(*self._window)
@@ -190,13 +195,15 @@ class SequenceAnalyzer:
             # One neighbour belongs to another scene: there is nothing to compare this frame with.
             self.frames.append(
                 {"frame": center["name"], "outlier_pct": None, "static_flicker_pct": None,
-                 "edge_alternation_pct": None, "flat_alternation_pct": None}
+                 "edge_alternation_pct": None, "flat_alternation_pct": None,
+                 "compensated_edge_alternation_pct": None, "compensated_flat_alternation_pct": None}
             )
             return
         luma = center["luma"]
         height, width = luma.shape
         ys, xs = np.mgrid[0:height, 0:width].astype(np.float32)
         low = high = None
+        warped = []
         valid = np.ones(luma.shape, dtype=bool)
         for other, (flow, ok, model) in ((before, center["back"]), (after, center["forward"])):
             assert self._points is not None and self.size is not None
@@ -206,6 +213,7 @@ class SequenceAnalyzer:
             # local_min_max_3x3 pads with zeros: keep a margin away from the borders.
             lo, inside = _sample(local_min, sx, sy)
             hi = _sample(local_max, sx, sy)[0]
+            warped.append(_sample(other["luma"], sx, sy)[0])
             valid &= inside & (sx >= 1) & (sx <= width - 2) & (sy >= 1) & (sy <= height - 2)
             low = lo if low is None else np.minimum(low, lo)
             high = hi if high is None else np.maximum(high, hi)
@@ -236,9 +244,17 @@ class SequenceAnalyzer:
             if 64 <= int(edges.sum()) <= edges.size - 64:
                 edge_alternation = round(float(reversed_change[edges].mean()) * 100.0, 3)
                 flat_alternation = round(float(reversed_change[~edges].mean()) * 100.0, 3)
+        # The same reversal test after motion compensation, so that a slowly panning scene is covered too.
+        r1, r2 = luma - warped[0], warped[1] - luma
+        reversal = (np.abs(r1) > STEP) & (np.abs(r2) > STEP) & (r1 * r2 < 0) & valid
+        sharp = on_edge & valid
+        flat = ~on_edge & valid
+        moved_edge = round(float(reversal[sharp].mean()) * 100.0, 3) if sharp.sum() >= 64 else None
+        moved_flat = round(float(reversal[flat].mean()) * 100.0, 3) if flat.sum() >= 64 else None
         self.frames.append(
             {"frame": center["name"], "outlier_pct": round(value, 3), "static_flicker_pct": flicker,
-             "edge_alternation_pct": edge_alternation, "flat_alternation_pct": flat_alternation}
+             "edge_alternation_pct": edge_alternation, "flat_alternation_pct": flat_alternation,
+             "compensated_edge_alternation_pct": moved_edge, "compensated_flat_alternation_pct": moved_flat}
         )
         score = max(value, flicker or 0.0)
         if self.peak is None or score > self.peak["score"]:
@@ -262,7 +278,8 @@ class SequenceAnalyzer:
                 "the 3x3 range of both motion-compensated neighbours by more than 8/255"
             ),
             "not_assessed": [
-                "ghosting and trails: a difference between frames does not show that an old image persists",
+                "ghosting from slow, rotating or zooming motion: the trail test needs uncovered background",
+                "shimmering: edge alternation is measured, but it does not separate shimmer from other motion",
                 "cause of an outlier: flicker, shimmer, particles, grain, compression or tracking error",
             ],
             "limitations": [
@@ -270,6 +287,8 @@ class SequenceAnalyzer:
                 "Luma only: a change of color at the same brightness is not seen.",
                 "A changed area smaller than about 6x6 px still counts as a repeated frame.",
                 "Edges that crawl by about one pixel fall inside the 3x3 tolerance and are not counted.",
+                "The compensated edge alternation also rises with moving objects, zoom and resampled pans, so it does not "
+                "identify shimmering.",
                 "Objects smaller than about two grid steps (32 px) are not motion compensated.",
                 "A lossy encoder changes pixels between frames by itself.",
             ],
@@ -299,8 +318,8 @@ class SequenceAnalyzer:
         result["cuts"] = {
             "count": len(cuts),
             "first_frames_after": cuts[:20],
-            "note": "Heuristic for hard cuts; fades and dissolves are not detected. Frames beside a cut are left out "
-                    "of the instability figures.",
+            "note": "Heuristic for hard cuts; fades and dissolves are listed in transitions_effects. Frames beside a "
+                    "cut are left out of the instability figures.",
         }
         result["duplicates"] = {
             "count": sum(duplicates),
@@ -343,6 +362,9 @@ class SequenceAnalyzer:
             "edge_alternation_pct": mean_of("edge_alternation_pct"),
             "flat_alternation_pct": mean_of("flat_alternation_pct"),
         }
+        result.update(self.effects.result())
+        for key in ("compensated_edge_alternation_pct", "compensated_flat_alternation_pct"):
+            result["instability"][key] = mean_of(key)
         means = np.asarray(self.luma_means)
         steps = [
             {"frame": self.transitions[i]["to"], "delta_0_255": round(float(d), 2)}

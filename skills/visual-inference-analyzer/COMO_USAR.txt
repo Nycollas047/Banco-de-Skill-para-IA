@@ -403,8 +403,9 @@ FERRAMENTAS DISPONIVEIS E PLANO DE EXECUCAO (base da V4)
 - Portao de aprovacao obrigatorio: antes de alterar qualquer coisa no projeto do
   usuario, apresente problema, mudanca, risco e verificacao, e aguarde aprovacao.
 - A analise de video (--video, --frames) e experimental, testada so com
-  material sintetico, e NAO detecta ghosting. A cadencia do video e a da
-  gravacao, nao a do jogo. Para medir FPS/frametime real e stutter, use --fps-csv com logs do PresentMon, CapFrameX
+  material sintetico. Rastro (ghosting) e apenas candidato: borrao de
+  movimento da o mesmo sinal. Nao ha detector de shimmering. A cadencia do
+  video e a da gravacao, nao a do jogo. Para medir FPS/frametime real e stutter, use --fps-csv com logs do PresentMon, CapFrameX
   ou MangoHud (nunca infira FPS de um unico frame estatico).
 - Pontos de interesse (Harris) e densidade de bordas NAO equivalem diretamente
   a "qualidade visual" nem a inferencia humana Gestalt: ruido, aliasing, texto de

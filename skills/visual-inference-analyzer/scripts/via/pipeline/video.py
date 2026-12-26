@@ -13,7 +13,7 @@ from PIL import Image
 
 from via.core import DEFAULT_MAX_MEGAPIXELS, ValidationError, resolve_output_path
 
-TEMPORAL_MAPS = ("timeline", "temporal_outliers", "flow", "evidence_frames")
+TEMPORAL_MAPS = ("timeline", "temporal_outliers", "flow", "evidence_frames", "ghost_map")
 MAX_FRAMES_LIMIT = 3600
 _DECODE_TIMEOUT_S = 900
 _FRAME_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}
@@ -169,4 +169,6 @@ def _write_maps(args: Any, analyzer: Any, result: dict[str, Any], maps: set[str]
         draw.render_flow(analyzer.fastest, target("flow"))
     if "evidence_frames" in maps and analyzer.peak is not None:
         draw.render_evidence_frames(analyzer.peak, target("evidence_frames"))
+    if "ghost_map" in maps and analyzer.effects.peak is not None:
+        draw.render_ghost(analyzer.effects.peak, target("ghost_map"))
     return artifacts

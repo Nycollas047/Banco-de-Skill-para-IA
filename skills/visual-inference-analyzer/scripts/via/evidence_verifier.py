@@ -163,14 +163,26 @@ def _needs(missing: str, reason: str, allowed: str) -> dict[str, Any]:
 
 
 def _ghosting(f: Facts) -> dict[str, Any]:
-    allowed = "Ghosting cannot be verified."
     if "frame_sequence" not in f.available():
-        return _needs("frame_sequence", "Temporal evidence is required.", allowed)
+        return _needs("frame_sequence", "Temporal evidence is required.", "Ghosting cannot be verified.")
+    assessed = f.value("seq:ghosting.assessed_frames")
+    if not assessed:
+        return _out(
+            "blocked",
+            "No frame had enough background uncovered by motion (still view, slow motion, zoom or rotation).",
+            "Ghosting cannot be verified from this window.",
+        )
+    hits = f.value("seq:ghosting.frames_with_candidate") or 0
+    allowed = (
+        "Say there is a trail candidate and show the flagged frames; do not call it confirmed."
+        if hits >= 2 else
+        "Say no trail candidate was measured in this window; short, faint or slow trails can still exist."
+    )
     return _out(
-        "not_verifiable",
-        "No instrument here shows that an old image persists; a difference between frames is not enough.",
-        allowed + " Frames can be inspected by eye for a copy of an object's earlier position.",
-        missing=("object_tracking_of_a_persisting_copy",),
+        "evidence_available", "The trail test ran on frames with uncovered background.", allowed,
+        evidence=f.ids("seq:ghosting."),
+        caveats=["Motion blur, transparency and particles give the same mixture as ghosting.",
+                 "In synthetic tests on photos, 4 of 18 sequences without a trail still raised a candidate."],
     )
 
 

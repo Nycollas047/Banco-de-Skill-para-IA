@@ -66,7 +66,7 @@ Com mais de 60 transições, o terminal mostra os 10 quadros com mais outliers; 
 |---|---|
 | Flicker de iluminação/shader | ver `evidence_frames`; repetir com câmera parada e captura sem perdas |
 | Shimmering de borda | recorte nativo ampliado; `outliers_on_edges_pct` alto só sugere |
-| Ghosting | **não é detectado**; exige rastrear um objeto e achar cópia da posição antiga |
+| Ghosting | candidato em `ghosting` e `ghost_map`; repetir sem anti-aliasing temporal ou upscaling |
 | Stutter | log de frametime (`--fps-csv`); o vídeo mostra a cadência da gravação |
 | Compressão como causa | repetir com bitrate maior ou sem perdas |
 
@@ -79,10 +79,9 @@ Com mais de 60 transições, o terminal mostra os 10 quadros com mais outliers; 
 - Só luminância: mudança de cor com o mesmo brilho não aparece.
 - Rastejamento de borda de ~1 px cabe na tolerância 3×3 e não é contado.
 - Objetos menores que ~32 px não são compensados e podem contar como outliers.
-- Cortes de cena aparecem como pico; o corte não é detectado.
+- Cortes, fades e dissoluções são achados por heurística.
 - Área alterada menor que ~6×6 px ainda conta como quadro repetido.
 - HDR (PQ/HLG): valores codificados, sem tone mapping; não são nits.
-- Não há relatório de evidências (`--report`, `--summary`, `--query`) para sequências ainda.
 - Sem RAFT, sem fluxo denso por pixel (o campo denso é interpolado da grade).
 
 ## Custo medido (uma VM Linux na nuvem, `testsrc2` sintético)
@@ -98,9 +97,29 @@ Cerca de 0,1 s por quadro em 640 px. Segurança: só arquivos locais; playlists 
 
 | Medida | Como é obtida | Limite |
 |---|---|---|
-| `cuts` | mais de 20% dos pixels mudam, a correlação cai abaixo de 0,5 e menos de 40% dos pontos são rastreados | heurística; fade e dissolve não são detectados |
-| `edge_alternation_pct` / `flat_alternation_pct` | parcela dos pixels de borda (ou lisos) que muda e volta, com câmera parada | candidato a shimmering, não diagnóstico; partículas e compressão também alternam |
+| `cuts` | mais de 20% dos pixels mudam, a correlação cai abaixo de 0,5 e menos de 40% dos pontos são rastreados | heurística |
+| `edge_alternation_pct` / `flat_alternation_pct` | parcela dos pixels de borda (ou lisos) que muda e volta, com câmera parada | número para investigar; partículas e compressão também alternam |
 | `--fps-csv log.csv --maps frame_pacing` | gráfico com mediana, P95, P99 e limiar de stutter | mostra os tempos do log, não o que a tela exibiu |
 
 Quadros ao lado de um corte saem das métricas de instabilidade, e a busca por oscilação periódica
-é desligada quando há corte. Ghosting continua sem detector.
+é desligada quando há corte.
+
+## Rastro, fade, dissolução e alternância compensada
+
+| Medida | Como é obtida | Limite |
+|---|---|---|
+| `ghosting` | onde algo estava 1 quadro antes e saiu 3 quadros depois, o quadro atual é mistura do antigo com o fundo | só compensa translação; o objeto precisa descobrir fundo; borrão de movimento, transparência e partículas dão o mesmo sinal |
+| `transitions_effects` | fade: ganho/offset do quadro anterior; dissolução: média dos vizinhos em área grande | heurísticas, 3 transições ou mais |
+| `compensated_edge_alternation_pct` / `..._flat_...` | muda e volta, depois de compensar o movimento | **não identifica shimmering**: objeto em movimento, zoom e reamostragem também elevam |
+| `timing.histogram_vs_median`, `missing_frames_estimated` | intervalos da gravação relativos à mediana | descreve a gravação, não o jogo |
+
+Teste com 9 fotos e objetos sintéticos colados (não é jogo real):
+
+| Situação | Sequências com candidato de rastro |
+|---|---|
+| rastro inserido (peso 0,2 / 0,35 / 0,6) | 9/9, 9/9, 8/9 |
+| sem rastro | **4/18** (alarme falso) |
+| borrão de movimento, sem rastro | 9/9 |
+
+No mesmo material, um candidato de shimmering baseado na alternância disparou em muitas sequências sem
+shimmer (7/9 com objeto em movimento), por isso ele não existe na saída.

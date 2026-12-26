@@ -72,7 +72,9 @@ def test_ghosting_on_a_single_image_needs_a_sequence(pair):
 def test_ghosting_is_never_confirmed_even_with_a_sequence(tmp_path):
     folder = _frames(tmp_path / "seq", [0, 4, 8, 12, 16])
     claim = _claims(run_cli(["--frames", folder, "--motion", "--verify", "ghosting"]))["ghosting"]
-    assert claim["status"] == "not_verifiable"
+    # A plain pan uncovers no background behind a moving object, so the trail test cannot run.
+    assert claim["status"] == "blocked" and claim["verdict_allowed"] is False
+    assert claim["allowed_conclusion"] == "Ghosting cannot be verified from this window."
 
 
 @pytest.mark.parametrize("name", ["physical_temperature", "shader_cost", "upscaler", "medical_diagnosis", "quality_better"])

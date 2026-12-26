@@ -56,7 +56,7 @@ python3 ./scripts/analyze_visual_inference.py a.png b.png --plan         # what 
 
 ## Video and sequences
 
-`--video clip.mp4` (needs ffmpeg/ffprobe) or `--frames DIR --motion`: repeated frames, optical flow and camera motion, temporal outliers, luminance rhythm, probable hard cuts, edge versus flat alternation, frame intervals, and four maps. For a frametime log, `--maps frame_pacing --out-dir DIR` writes the graph with median, P95, P99 and stutter threshold. `--probe-only` reads metadata only. Read [video_and_temporal.md](./references/video_and_temporal.md) before interpreting: an outlier is not a flicker diagnosis, ghosting is **not** detected, and video cadence is not the game's frametime.
+`--video clip.mp4` (needs ffmpeg/ffprobe) or `--frames DIR --motion`: repeated frames, optical flow and camera motion, temporal outliers, luminance rhythm, probable hard cuts, edge versus flat alternation, trail (ghost) candidates, fades and dissolves, frame intervals with a histogram, and five maps. For a frametime log, `--maps frame_pacing --out-dir DIR` writes the graph with median, P95, P99 and stutter threshold. `--probe-only` reads metadata only. Read [video_and_temporal.md](./references/video_and_temporal.md) before interpreting: an outlier is not a flicker diagnosis, a ghost candidate is not confirmed ghosting (motion blur gives the same signal), edge alternation does not identify shimmering, and video cadence is not the game's frametime.
 
 ## Audio and audio-video
 

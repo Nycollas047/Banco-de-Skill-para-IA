@@ -1,7 +1,7 @@
 """Evidence report for video, frame sequences and audio, in the same shape as the image report.
 
-Only measurements and their meaning (L1, L2) are produced: these analyzers make no diagnosis, so there
-are no hypotheses or recommendations here.
+Measurements and their meaning (L1, L2) always; hypotheses and next steps (L3 to L5) only for the few
+rules below, each tied to the measurements that raised it.
 """
 
 from __future__ import annotations
@@ -27,6 +27,13 @@ _SEQUENCE = {
     "instability.edge_alternation_pct": ("% of edge pixels", "Edge pixels that change and change back while the camera is still."),
     "instability.flat_alternation_pct": ("% of flat pixels", None),
     "cuts.count": ("cuts", "Hard cuts found by a heuristic."),
+    "ghosting.assessed_frames": ("frames", "Frames where uncovered background allowed the trail test."),
+    "ghosting.frames_with_candidate": ("frames", "Frames holding a mixture of an old position and the background."),
+    "ghosting.mean_share_pct": ("% of uncovered area", None),
+    "ghosting.alpha_median": ("0-1", "Estimated weight of the old position in the mixture."),
+    "instability.compensated_edge_alternation_pct": ("% of edge pixels", "Edge changes that reverse after motion compensation; moving objects raise it too."),
+    "instability.compensated_flat_alternation_pct": ("% of flat pixels", None),
+    "timing.missing_frames_estimated": ("frames", "Frames that would fit inside the long recording gaps."),
     "luminance.mean_series_range_0_255": ("0-255", "Spread of the mean frame brightness over the window."),
     "luminance.step_count": ("steps", "Sudden jumps of mean brightness."),
     "luminance.periodic.period_frames": ("frames", "Dominant rhythm of the mean brightness."),
@@ -121,6 +128,39 @@ class _Builder:
                 )
 
 
+# rule id, severity, category, metrics that trigger it, hypothesis, alternatives, action, how to verify
+_RULES = (
+    ("TMP-GHOST", "P2", "temporal", ("seq:ghosting.frames_with_candidate",), lambda v: v >= 2,
+     "Possible trail: the old position of moving content remains partly visible.",
+     ("Motion blur", "Transparency or particles", "A fading object"),
+     "If temporal anti-aliasing or upscaling is in use, capture the same motion with it off.",
+     "Step through the flagged frames and compare with the second capture."),
+    ("AUD-CLIP", "P1", "audio", ("audio:clipping.runs",), lambda v: v > 0,
+     "Samples sit at full scale, as clipping distortion does.",
+     ("Intentional hard limiting", "Lossy decoding overshoot"),
+     "Lower the gain before the capture or export and record again.",
+     "Compare the runs in the waveform map with what is heard."),
+)
+
+
+def _conclusions(measurements: list[dict[str, Any]]) -> tuple[list, list, list]:
+    """L3 to L5 entries for the rules whose measurements are usable."""
+    values = {m["id"]: m for m in measurements if m["reliability"]["level"] != "insufficient" and m["value"] is not None}
+    inferences, diagnostics, recommendations = [], [], []
+    for rule, severity, category, needed, test, hypothesis, alternatives, action, verify in _RULES:
+        if not all(i in values for i in needed) or not test(*(values[i]["value"] for i in needed)):
+            continue
+        prefix = needed[0].split(":", 1)[0]
+        inferences.append({"id": f"{prefix}:INF-{rule}", "level": "L3", "statement": hypothesis,
+                           "evidence": list(needed), "status": "possible", "heuristic_score": None})
+        diagnostics.append({"id": f"{prefix}:{rule}", "level": "L4", "severity": severity, "category": category,
+                            "hypothesis": hypothesis, "evidence": list(needed), "alternatives": list(alternatives),
+                            "status": "possible", "heuristic_score": None, "applied_limits": ["synthetic_validation_only"]})
+        recommendations.append({"diagnosis_id": f"{prefix}:{rule}", "level": "L5", "action": action,
+                                "verification": verify, "evidence": list(needed)})
+    return inferences, diagnostics, recommendations
+
+
 def build_media_report(payload: dict[str, Any]) -> dict[str, Any]:
     """Pure function of a ``sequence`` or ``audio`` mode payload."""
     build = _Builder()
@@ -207,9 +247,7 @@ def build_media_report(payload: dict[str, Any]) -> dict[str, Any]:
         "input": inputs,
         "measurements": build.measurements,
         "interpretations": interpretations,
-        "inferences": [],
-        "diagnostics": [],
-        "recommendations": [],
+        **dict(zip(("inferences", "diagnostics", "recommendations"), _conclusions(build.measurements))),
         "comparisons": comparisons,
         "limitations": list(dict.fromkeys(limitations)),
         "artifacts": artifacts,

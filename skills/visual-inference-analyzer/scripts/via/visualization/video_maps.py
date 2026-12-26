@@ -116,3 +116,18 @@ def render_evidence_frames(peak: dict[str, Any], out_path: Path) -> Path:
         "frames before naming a cause.",
     ]
     return _save(_footer(canvas, notes), "Peak outlier frame and neighbours", out_path)
+
+
+def render_ghost(peak: dict[str, Any], out_path: Path) -> Path:
+    """The frame with most trail-like pixels, and a copy with them painted."""
+    marked = peak["rgb"].copy()
+    marked[peak["mask"]] = (255, 0, 255)
+    h, w = marked.shape[:2]
+    canvas = Image.new("RGB", (w * 2 + 6, h), (255, 255, 255))
+    canvas.paste(Image.fromarray(peak["rgb"]), (0, 0))
+    canvas.paste(Image.fromarray(marked), (w + 6, 0))
+    notes = [
+        f"{peak['frame']}: in magenta, pixels that mix the old position of moving content with the uncovered "
+        "background. A candidate only: motion blur, transparency and particles look the same.",
+    ]
+    return _save(_footer(canvas, notes), "Trail candidate", out_path)
