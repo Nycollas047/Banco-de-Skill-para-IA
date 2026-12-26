@@ -26,6 +26,25 @@ Agents should read `--summary` first and `--query` what they need.
 `reliability.level`: `normal`, `reduced` (read with the listed reasons) or `insufficient` (do not conclude).
 "normal" means no rule lowered it, not that the metric is calibrated.
 
+## Video, sequence and audio reports
+
+Same shape and flags (`--report`, `--summary`, `--query`), built by `evidence_media.py`.
+
+| Part | Content |
+|---|---|
+| `input[].id` | `video`, `frames`, `audio` (`audio1`, `audio2` in a comparison) |
+| measurement ids | `media:*` (container), `seq:*` (sequence), `audio:*`, `av:*` (sound against picture) |
+| `interpretations[]` | meaning of a measurement |
+| `diagnostics[]`, `recommendations[]` | empty: these analyzers make no diagnosis |
+| `reliability` | `reduced` on lossy input for metrics that compression can change |
+
+Per-frame rows are not measurements; they are in `--json-out`.
+
+## Verification
+
+`--verify claim1,claim2` answers whether usable evidence exists for each claim; `--from-report r.json`
+does it on a saved report. See [evidence_model.md](evidence_model.md).
+
 ## Capture environment sidecar (one per image, same order)
 
 ```json

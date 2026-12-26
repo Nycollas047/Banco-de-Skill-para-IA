@@ -358,6 +358,22 @@ Se o A/B disser "not_pixel_comparable" ou "not_matched", nao use PSNR/SSIM como 
 de melhora ou piora: capture de novo da mesma posicao.
 
 
+VERIFICAR ANTES DE CONCLUIR (V4)
+--------------------------------------------------------------------------------
+  --list-claims                      alegacoes que podem ser verificadas
+  --verify ghosting,detail_loss      ha evidencia para afirmar isso?
+  --from-report r.json --verify ...  confere um relatorio salvo, sem reanalisar
+  --report / --summary / --query     valem tambem para --video, --motion e --audio
+
+  Respostas possiveis:
+    evidence_available     ha medicoes; ler os valores (nao quer dizer "e verdade")
+    blocked                ha medicoes, mas nao servem para essa conclusao
+    insufficient_evidence  falta um tipo de entrada (veja missing_evidence)
+    not_verifiable         a VIA nao tem como medir isso
+
+  Detalhes: references/evidence_model.md. Desempenho: references/performance.md.
+
+
 FERRAMENTAS DISPONIVEIS E PLANO DE EXECUCAO (base da V4)
 --------------------------------------------------------------------------------
   python3 scripts/analyze_visual_inference.py --list-capabilities

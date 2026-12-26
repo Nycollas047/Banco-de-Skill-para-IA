@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "visual-inference-analyzer"
 version = "3.0.0"
-description = "Lean, pure NumPy + Pillow visual diagnostics, spatial density, sharpness, photometric, ROI, and A/B fidelity analyzer."
+description = "Lean, pure NumPy + Pillow visual, temporal and audio measurements with evidence-gated conclusions. FFmpeg is optional."
 requires-python = ">=3.10"
 dependencies = [
     "numpy",

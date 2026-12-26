@@ -176,7 +176,7 @@ def test_cli_truncated_wav_is_reported(tmp_path):
         (["--audio", "a.wav", "--audio", "b.wav", "--audio", "c.wav"], "too_many_audio"),
         (["--video", "v.mp4", "--audio", "a.wav", "--audio", "b.wav"], "too_many_audio"),
         (["--audio", "a.wav", "--fps-csv", "f.csv"], "audio_exclusive"),
-        (["--audio", "a.wav", "--report", "r.json"], "unsupported_option"),
+        (["--audio", "a.wav", "--capture-meta", "c.json"], "unsupported_option"),
         (["--audio", "a.wav", "--audio-max-seconds", "0"], "bad_audio_option"),
         (["--video", "v.mp4", "--audio-start", "2"], "bad_video_option"),
         (["--video", "v.mp4", "--probe-only", "--av-sync"], "video_exclusive"),

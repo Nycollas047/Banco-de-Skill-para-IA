@@ -1,0 +1,81 @@
+# Modelo de evidências e verificador
+
+## Como as peças se ligam
+
+```
+imagens / FPS / HDR ──> diagnostics.py ──> evidence.py ───────┐
+                                                              ├──> relatório (L1–L5)
+vídeo / quadros / áudio ────────────────> evidence_media.py ──┘          │
+                                                                         v
+                                             evidence_verifier.py <── --verify CLAIM
+                                                         │
+                                     status + evidência citada + conclusão permitida
+```
+
+O verificador lê só o relatório. Ele não reanalisa pixels nem som e não interpreta texto livre: quem
+pergunta escolhe uma alegação (*claim*) de um catálogo fixo.
+
+## Camadas
+
+| Camada | Conteúdo | Imagem | Vídeo / áudio |
+|---|---|---|---|
+| L1 | medição, com id, unidade, método, região, confiabilidade | sim | sim |
+| L2 | o que a medição significa | sim | sim |
+| L3 | inferência perceptiva | sim | não |
+| L4 | hipótese de diagnóstico | sim | não |
+| L5 | recomendação | sim | não |
+
+Vídeo e áudio param em L2 porque nenhum analisador deles emite diagnóstico.
+
+## Status
+
+| Status | Significa | O que fazer |
+|---|---|---|
+| `evidence_available` | há medições usáveis sobre o assunto | ler os valores e não passar de `allowed_conclusion` |
+| `blocked` | há medições, mas algo as invalida para esta alegação | corrigir a causa (par, cena, banda inconclusiva) |
+| `insufficient_evidence` | falta um tipo de entrada ou de medição | obter o que está em `missing_evidence` |
+| `not_verifiable` | a VIA não tem instrumento para isso | usar outra fonte; não concluir |
+
+`evidence_available` **não** quer dizer que a alegação é verdadeira.
+
+## Alegações
+
+| Claim | Precisa de | Bloqueios principais |
+|---|---|---|
+| `ghosting` | sequência | nunca confirmada: não há rastreamento de cópia persistente |
+| `flicker` | sequência | câmera ou cena nunca parada |
+| `shimmering` | sequência | não há detector; só instabilidade em bordas |
+| `stutter`, `frame_rate` | log de frametime (`--fps-csv`) | vídeo mede a gravação, não o programa |
+| `dropped_frames` | vídeo ou quadros com timestamps | quadro repetido não é quadro perdido |
+| `pixel_difference` | par A/B | par não comparável |
+| `detail_loss` | par A/B + `edge` e/ou `frequency` | par não comparável; sinais em conflito são declarados |
+| `quality_better` | intenção e avaliação humana | sempre `not_verifiable` |
+| `blur` | imagem | banda inconclusiva 15–22 |
+| `hdr_brightness` | arquivo HDR verificado | SDR ou codificação não verificável |
+| `physical_temperature`, `shader_cost`, `upscaler` | dados que pixels não têm | sempre `not_verifiable` |
+| `audio_clipping`, `loudness` | áudio | janela curta, muda ou layout não suportado |
+| `av_offset` | vídeo com `--av-sync` e eventos claros | eventos insuficientes ou ambíguos |
+| `sound_source`, `av_causality`, `medical_diagnosis` | fora do alcance | sempre `not_verifiable` |
+
+## Uso
+
+```bash
+via a.png b.png --analyzers all,edge,frequency --verify detail_loss,quality_better
+via --video jogo.mp4 --report r.json --verify flicker,stutter
+via --from-report r.json --verify av_offset        # sem reanalisar
+via --verify ghosting                              # sem entrada: diz o que falta
+via --list-claims
+```
+
+(`via` = `python3 scripts/analyze_visual_inference.py`.)
+
+A saída também traz `diagnostics_audit`: cada diagnóstico do relatório marcado como
+`stands_on_measurements`, `limited`, `blocked` ou `unsupported`.
+
+## Limites
+
+- Um relatório salvo é tratado como dado: o formato é conferido, mas os valores não são recalculados.
+  Um relatório editado à mão engana o verificador.
+- As regras são limiares fixos, testados com material sintético e sem calibração humana.
+- O catálogo não cobre toda pergunta possível. Fora dele, vale o que o relatório e o bom senso permitem.
+- `--frames` sem `--motion` (modo experimental antigo) não gera relatório nem verificação.

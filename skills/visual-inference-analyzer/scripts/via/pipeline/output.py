@@ -8,6 +8,8 @@ from typing import Any
 from via import __version__
 from via.core import atomic_write_json, dumps_strict_json
 from via.evidence import build_report, query, summarize
+from via.evidence_media import build_media_report
+from via.evidence_verifier import verify
 
 
 def _print_fps_section(fps: dict[str, Any], fps_diag: dict[str, Any] | None = None) -> None:
@@ -347,26 +349,47 @@ def _print_text_report(
         print()
 
 
+def wants_report(args: argparse.Namespace) -> bool:
+    return bool(args.report is not None or args.summary or args.query or args.verify)
+
+
+def print_report_view(args: argparse.Namespace, build) -> bool:
+    """Write --report and print the requested view of it. True when something was printed."""
+    report = build()
+    if args.report is not None:
+        atomic_write_json(report, args.report)
+    if args.verify:
+        print(dumps_strict_json({"analysis_id": report["analysis_id"], **verify(report, args.claims)}))
+    elif args.query:
+        patterns = [p.strip() for p in args.query.split(",") if p.strip()]
+        print(dumps_strict_json({"analysis_id": report["analysis_id"], "measurements": query(report, patterns)}))
+    elif args.summary:
+        print(dumps_strict_json(summarize(report)))
+    else:
+        return False
+    return True
+
+
+def emit_media(args: argparse.Namespace, payload: dict, shown: dict) -> int:
+    """Same outputs for video, sequence and audio payloads; ``shown`` is the shortened stdout version."""
+    if args.json_out is not None:
+        atomic_write_json(payload, args.json_out)
+    if not (wants_report(args) and print_report_view(args, lambda: build_media_report(payload))):
+        print(dumps_strict_json(shown))
+    return 0
+
+
 def emit(
     payload: dict[str, Any],
     args: argparse.Namespace,
     environment: dict[str, Any] | None,
     grid_spec: tuple[int, int],
 ) -> int:
-    """Write the requested files and print exactly one of: query, summary, JSON or text."""
+    """Write the requested files and print exactly one of: verification, query, summary, JSON or text."""
     if args.json_out is not None:
         atomic_write_json(payload, args.json_out)
-    if args.report is not None or args.summary or args.query:
-        report = build_report(payload, environment)
-        if args.report is not None:
-            atomic_write_json(report, args.report)
-        if args.query:
-            patterns = [p.strip() for p in args.query.split(",") if p.strip()]
-            print(dumps_strict_json({"analysis_id": report["analysis_id"], "measurements": query(report, patterns)}))
-            return 0
-        if args.summary:
-            print(dumps_strict_json(summarize(report)))
-            return 0
+    if wants_report(args) and print_report_view(args, lambda: build_report(payload, environment)):
+        return 0
     if args.json:
         print(dumps_strict_json(payload))
         return 0

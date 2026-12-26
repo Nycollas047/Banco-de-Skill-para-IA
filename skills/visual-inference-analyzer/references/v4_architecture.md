@@ -21,7 +21,10 @@ cli.py                  lê os argumentos, monta o plano, despacha
   |
   +-- analyzers/*                algoritmos
   |
-  +-- pipeline/output.py         JSON, relatório de evidências, resumo ou texto
+  +-- pipeline/output.py         JSON, relatório, resumo, consulta, verificação ou texto
+         +-- evidence.py             relatório de imagens (L1–L5)
+         +-- evidence_media.py       relatório de vídeo, sequência e áudio (L1–L2)
+         +-- evidence_verifier.py    --verify: há evidência usável para a alegação?
 ```
 
 ## Ordem de execução por imagem
@@ -46,4 +49,5 @@ cli.py                  lê os argumentos, monta o plano, despacha
 - Não escolhe ferramentas a partir de uma pergunta em linguagem natural: quem escolhe é o modelo ou o usuário.
 - Não estima tempo nem memória; `cost_tier` é relativo.
 - `optional_heavy` existe no contrato, mas nenhuma capacidade atual o usa. `media_probe` usa `binary:ffprobe`.
-- Sequências e áudio ainda não entram no motor de evidências.
+
+Relatório e verificador: [evidence_model.md](evidence_model.md). Custos medidos: [performance.md](performance.md).

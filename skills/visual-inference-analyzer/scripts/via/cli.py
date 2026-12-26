@@ -12,6 +12,7 @@ from via import __version__
 from via.capabilities import registry
 from via.environment import load_environment
 from via.evidence import SCHEMA_VERSION
+from via.evidence_verifier import list_claims, load_report, parse_claims, verify
 from via.core import (
     ALPHA_MATTE_COLORS,
     DEFAULT_ANALYSIS_WIDTH,
@@ -31,7 +32,7 @@ from via.core import (
 from via.diagnostics import SUPPORTED_STYLES, build_fps_diagnostics
 from via.pipeline.context import RunOptions
 from via.pipeline.images import analyze_images
-from via.pipeline.output import emit
+from via.pipeline.output import emit, emit_media
 from via.pipeline.audio import AUDIO_MAPS, AV_MAPS, MAX_SECONDS_LIMIT
 from via.pipeline.steps import EDGE_MAPS, FREQUENCY_MAPS
 from via.pipeline.video import MAX_FRAMES_LIMIT, TEMPORAL_MAPS
@@ -336,6 +337,14 @@ def _build_parser() -> _StructuredArgumentParser:
     v3.add_argument("--query", default=None, help="Comma-separated measurement id globs, e.g. 'sharpness.*,img2:fidelity.ssim_lite'.")
     v3.add_argument("--frames", type=Path, default=None, help="EXPERIMENTAL: folder of consecutive frames for temporal analysis.")
     v3.add_argument("--timestamps", type=Path, default=None, help="CSV with timestamp_ms, one row per frame in --frames.")
+    v3.add_argument(
+        "--verify", default=None,
+        help="Comma-separated claims (see --list-claims): is there usable evidence for each?",
+    )
+    v3.add_argument("--list-claims", action="store_true", help="Print the claims --verify accepts.")
+    v3.add_argument(
+        "--from-report", type=Path, default=None, help="With --verify: check a saved report instead of analyzing."
+    )
     v3.add_argument("--capture-meta", type=Path, action="append", default=None, help="Capture environment JSON, one per image, in order.")
     v4 = parser.add_argument_group("v4 capabilities")
     v4.add_argument("--list-capabilities", action="store_true", help="Print every capability and its contract as JSON.")
@@ -457,9 +466,10 @@ def _check_media_options(args: argparse.Namespace) -> None:
                 "audio_exclusive", "--audio runs alone or with --video: not with images, frames, FPS or radiograph."
             )
     _check_frames_alone(args)
+    if args.probe_only and (args.report is not None or args.summary or args.query or args.verify):
+        raise ValidationError("video_exclusive", "--probe-only reads metadata only: no report or verification.")
     unsupported = [
         flag for flag, used in (
-            ("--report", args.report is not None), ("--summary", args.summary), ("--query", args.query is not None),
             ("--capture-meta", args.capture_meta is not None), ("--register", args.register is not None),
             ("--regions", args.regions is not None), ("--auto-align", args.auto_align),
             ("--crop", args.crop is not None), ("--exclude-rect", args.exclude_rect is not None),
@@ -469,7 +479,7 @@ def _check_media_options(args: argparse.Namespace) -> None:
         ) if used
     ]
     if unsupported:
-        raise ValidationError("unsupported_option", f"Not available for video, sequences or audio yet: {', '.join(unsupported)}.")
+        raise ValidationError("unsupported_option", f"Not available for video, sequences or audio: {', '.join(unsupported)}.")
     if not 0 <= args.audio_start < float("inf"):
         raise ValidationError("bad_audio_option", "--audio-start must be zero or more seconds.")
     if not 0 < args.audio_max_seconds <= MAX_SECONDS_LIMIT:
@@ -515,9 +525,24 @@ def _media_maps(args: argparse.Namespace, available: tuple[str, ...], warnings: 
 
 
 def _emit_media(args: argparse.Namespace, payload: dict[str, Any]) -> int:
-    if args.json_out is not None:
-        atomic_write_json(payload, args.json_out)
-    print(dumps_strict_json(_shorten_rows(payload)))
+    return emit_media(args, payload, _shorten_rows(payload))
+
+
+def _run_from_report(args: argparse.Namespace) -> int:
+    if not args.verify:
+        raise ValidationError("verify_required", "--from-report needs --verify.")
+    if (
+        args.images or args.frames is not None or args.video is not None or args.audio is not None
+        or args.fps_csv is not None or args.radiograph is not None or args.report is not None
+        or args.summary or args.query or args.json_out is not None
+    ):
+        raise ValidationError("from_report_exclusive", "--from-report only takes --verify.")
+    report = load_report(args.from_report)
+    try:
+        result = verify(report, args.claims)
+    except (AttributeError, KeyError, TypeError) as exc:  # right shape, wrong value types
+        raise ValidationError("bad_report", f"{args.from_report.name} holds unexpected values: {exc!r}") from exc
+    print(dumps_strict_json({"analysis_id": report.get("analysis_id"), **result}))
     return 0
 
 
@@ -546,6 +571,8 @@ def _run_audio(args: argparse.Namespace) -> int:
 
 def _run_temporal(args: argparse.Namespace) -> int:
     _check_frames_alone(args)
+    if args.verify is not None:
+        raise ValidationError("unsupported_option", "Add --motion to verify claims about --frames.")
     payload = {
         "version": __version__,
         "schema_version": SCHEMA_VERSION,
@@ -574,6 +601,12 @@ def _run(args: argparse.Namespace) -> int:
     if args.list_capabilities:
         print(dumps_strict_json({"version": __version__, "capabilities": registry.describe()}))
         return 0
+    if args.list_claims:
+        print(dumps_strict_json({"version": __version__, "claims": list_claims()}))
+        return 0
+    args.claims = parse_claims(args.verify) if args.verify is not None else None
+    if args.from_report is not None:
+        return _run_from_report(args)
 
     if args.register is not None and args.auto_align:
         raise ValidationError("conflicting_alignment", "Use --register or --auto-align, not both.")
@@ -599,6 +632,10 @@ def _run(args: argparse.Namespace) -> int:
         return _run_temporal(args)
 
     if not args.images and args.fps_csv is None and args.radiograph is None:
+        if args.claims:
+            # Nothing to analyze: every claim that needs input is refused with what it lacks.
+            print(dumps_strict_json({"analysis_id": None, **verify(None, args.claims)}))
+            return 0
         raise ValidationError(
             "missing_input",
             "Provide at least one image path, --fps-csv <path>, or --radiograph <path>.",
@@ -727,8 +764,8 @@ def _run(args: argparse.Namespace) -> int:
 def run_cli(argv: Sequence[str] | None = None) -> int:
     """Execute the Visual Inference Analyzer CLI and map every failure to a structured error."""
     raw_argv = list(sys.argv[1:] if argv is None else argv)
-    wants_json = any(a in raw_argv for a in ("--json", "--summary", "--list-capabilities", "--plan")) or any(
-        a.startswith(("--query", "--frames", "--video", "--motion", "--probe-only", "--audio", "--av-sync")) for a in raw_argv
+    wants_json = any(a in raw_argv for a in ("--json", "--summary", "--list-capabilities", "--list-claims", "--plan")) or any(
+        a.startswith(("--verify", "--from-report", "--query", "--frames", "--video", "--motion", "--probe-only", "--audio", "--av-sync")) for a in raw_argv
     )
 
     try:

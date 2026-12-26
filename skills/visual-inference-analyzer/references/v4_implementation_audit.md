@@ -140,3 +140,59 @@ Detalhes e custos: [video_and_temporal.md](video_and_temporal.md).
 Testes: 251 aprovados (também em ambiente limpo). Comparação com a 3.0.0 (`--added-maps luminance`): as
 mesmas 3 diferenças intencionais em 72 cenários. Detalhes: [audio_analysis.md](audio_analysis.md).
 
+## Etapa 6 (verificador, evidências e desempenho): feita
+
+| Item | Estado |
+|---|---|
+| Relatório de evidências para vídeo, sequências e áudio (L1–L2) | implementado e testado |
+| Verificador com 20 alegações e auditoria dos diagnósticos | implementado e testado (regras; sem calibração humana) |
+| `--verify`, `--list-claims`, `--from-report` | implementado e testado |
+| Benchmarks de 720p a 4K, sequências, vídeo, áudio e A/B | executados ([performance.md](performance.md)) |
+| Regressão de tempo e memória contra a 3.0.0 em 1080p | não houve nos casos medidos |
+
+Testes: 281 aprovados. Comparação com a 3.0.0 (`--added-maps luminance`): as mesmas 3 diferenças
+intencionais em 72 cenários. Detalhes: [evidence_model.md](evidence_model.md).
+
+## Cobertura da especificação
+
+"Base" = já existia na 3.0.0 e não foi ampliado.
+
+| Seção | Tema | Situação | O que falta |
+|---|---|---|---|
+| 5 | Registro de capacidades | feito | estimativa de tempo e memória por módulo |
+| 6.1 | Inspeção da entrada | parcial | vídeo e áudio cobertos; imagem segue na base: sem detecção de redimensionamento |
+| 6.2 | Espacial | base | mapa de complexidade novo, silhueta por máscara só via regiões |
+| 6.3 | Bordas | feito | separar contorno artístico, textura e artefato; descontinuidades |
+| 6.4 | Frequência | feito | classificar aliasing, redimensionamento e compressão |
+| 6.5 | Fotometria | parcial | contraste local, mapa de clipping separado, histograma RGB, comparação de iluminação A/B |
+| 6.6 | Cor | base | HSV, Lab, matiz, saturação, comparação de paletas |
+| 6.7 | Colormaps | feito | mapas de saturação, contraste e ruído |
+| 6.8 | Alinhamento | parcial | homografia e correspondência por pontos |
+| 6.9 | Fidelidade | base, com bordas e espectro A/B novos | SSIM completo e por região |
+| 6.10 | Regiões semânticas | parcial | reaproveitar entre versões com registro de entidade; segmentação automática |
+| 6.11 | Temporal | parcial, experimental | ghosting, shimmer identificado, fluxo denso, corte de cena |
+| 6.12 | Frame pacing | base | P95, histograma de intervalos |
+| 6.13 | Áudio | feito | true peak, loudness multicanal |
+| 6.14 | Sincronia | feito, experimental | material real |
+| 6.15 | HDR | base | arquivos HDR reais; estados além dos atuais |
+| 6.16 | Multicena | base | métricas por entidade, histórico |
+| 6.17 | Qualidade e compressão | base | subamostragem de croma, re-encoding, overlays |
+| 6.18 | Motor de evidências | feito | L3–L5 para vídeo e áudio |
+| 6.19 | Verificador | feito | catálogo fixo; validade de ROI não é verificada por ele |
+| 7 | Visualização | parcial | mapa de ruído, saturação, gráfico de frame pacing |
+| 8 | Como explicar | feito no `SKILL.md` | |
+| 9 | Ponte com SceneLang | não feito | tudo |
+| 10 | CLI | feito com opções próprias (`--video`, `--audio`, `--av-sync`) | |
+| 11 | Segurança | feito para as entradas novas | revisão independente |
+| 12 | Eficiência | feito e medido | complexidade declarada por módulo |
+| 13 | Testes | parcial | imagens reais, HDR real, calibração humana |
+| 14 | Documentação | feito (`video_and_temporal.md` e `audio_analysis.md` cumprem os dois nomes pedidos) | |
+
+Fundação, bordas, frequência, vídeo, áudio e evidências estão no lugar. **A especificação inteira não
+está coberta**: as maiores lacunas são cor, fotometria, ghosting, SceneLang e validação com material real.
+
+## Não validado
+
+Tudo acima foi testado com material sintético. Não houve capturas de jogo, gravações reais, avaliação por
+pessoas nem revisão independente. O número de versão continua 3.0.0 até a decisão de juntar à `main`.
+

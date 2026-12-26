@@ -48,6 +48,7 @@ _REGISTRY: dict[str, tuple[str, str, str | None, str]] = {
     "frequency.high_power_ratio": ("B/A", "high-band power of candidate / reference", "Below 1 = B has less fine variation; not a quality score.", "detail"),
     "registration.scale": ("x", "similarity registration", "Content size in B relative to A.", "metadata"),
     "registration.rotation_deg": ("deg", "similarity registration, clockwise on screen", "Rotation of B relative to A.", "metadata"),
+    "registration.applied": ("bool", "similarity registration", "True = B was resampled before comparison, which lowers fine detail.", "metadata"),
     "registration.ncc": ("-1 to 1", "correlation of local contrast after alignment", "Match quality; not a probability.", "metadata"),
 }
 

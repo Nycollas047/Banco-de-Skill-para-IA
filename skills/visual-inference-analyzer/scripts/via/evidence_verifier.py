@@ -1,0 +1,518 @@
+"""Gate between a question and a conclusion: is there usable evidence in this report for that claim?
+
+The verifier never decides that a claim is true. It says whether measurements that bear on it exist and
+are usable, what is missing, and the strongest wording they allow. Claims are a fixed catalogue; the
+caller picks them, no free text is interpreted.
+
+Statuses
+    evidence_available      measurements exist; read them and stay inside ``allowed_conclusion``
+    blocked                 measurements exist but a condition makes them unusable for this claim
+    insufficient_evidence   a kind of input or measurement is missing
+    not_verifiable          VIA has no instrument that can establish this
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable
+
+from via.core import ValidationError
+
+VERIFIER_VERSION = 1
+_BLUR_INCONCLUSIVE = (15.0, 22.0)
+_MAX_REPORT_BYTES = 20_000_000
+
+
+def _well_formed(report: Any) -> bool:
+    if not isinstance(report, dict):
+        return False
+    lists = ("input", "measurements", "comparisons", "diagnostics")
+    if not all(isinstance(report.get(k), list) and all(isinstance(e, dict) for e in report[k]) for k in lists):
+        return False
+    environment = report.get("environment")
+    if environment is not None and not (
+        isinstance(environment, dict)
+        and all(
+            isinstance(environment.get(k, []), list) and all(isinstance(e, dict) for e in environment.get(k, []))
+            for k in ("captures", "comparisons")
+        )
+    ):
+        return False
+    return (
+        all(isinstance(i.get("id"), str) for i in report["input"])
+        and all(
+            isinstance(m.get("id"), str) and ":" in m["id"] and "value" in m
+            and isinstance(m.get("reliability"), dict)
+            and m["reliability"].get("level") in ("normal", "reduced", "insufficient")
+            and isinstance(m["reliability"].get("reasons"), list)
+            for m in report["measurements"]
+        )
+        and all(
+            isinstance(c.get("candidate"), str) and isinstance(c.get("comparability"), dict)
+            and isinstance(c["comparability"].get("verdict"), str)
+            for c in report["comparisons"]
+        )
+        and all(isinstance(d.get("id"), str) and isinstance(d.get("evidence", []), list) for d in report["diagnostics"])
+    )
+
+
+def load_report(path: Path) -> dict[str, Any]:
+    """Read a report written by ``--report``. Nothing in it is executed or re-measured."""
+    try:
+        if path.stat().st_size > _MAX_REPORT_BYTES:
+            raise ValidationError("bad_report", f"{path.name} is larger than {_MAX_REPORT_BYTES} bytes.")
+        report = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError) as exc:
+        raise ValidationError("bad_report", f"Cannot read {path.name}: {exc}") from exc
+    if not _well_formed(report):
+        raise ValidationError("bad_report", f"{path.name} is not a VIA evidence report (write one with --report).")
+    return report
+
+
+def parse_claims(text: str) -> list[str]:
+    names = [n.strip().lower() for n in text.split(",") if n.strip()]
+    unknown = [n for n in names if n not in CLAIMS]
+    if unknown or not names:
+        raise ValidationError(
+            "unknown_claim", f"Unknown claim(s): {', '.join(unknown) or '(none given)'}. See --list-claims.",
+            {"claims": list(CLAIMS)},
+        )
+    return list(dict.fromkeys(names))
+
+
+def list_claims() -> list[dict[str, str]]:
+    return [{"claim": name, "question": claim.question} for name, claim in CLAIMS.items()]
+
+
+class Facts:
+    """Read-only view of an evidence report (``None``: nothing was analyzed)."""
+
+    def __init__(self, report: dict[str, Any] | None) -> None:
+        report = report or {}
+        self.report = report
+        self.measurements: dict[str, dict[str, Any]] = {m["id"]: m for m in report.get("measurements", [])}
+        self.inputs: list[dict[str, Any]] = report.get("input", [])
+        self.images = [i["id"] for i in self.inputs if i["id"].startswith("img")]
+        self.verdicts = {c["candidate"]: c["comparability"] for c in report.get("comparisons", [])}
+
+    def value(self, evidence_id: str) -> Any:
+        entry = self.measurements.get(evidence_id)
+        return None if entry is None or entry["reliability"]["level"] == "insufficient" else entry["value"]
+
+    def ids(self, *prefixes: str) -> list[str]:
+        return [i for i in self.measurements if i.startswith(prefixes) and self.value(i) is not None]
+
+    def named(self, name: str) -> list[str]:
+        """Usable ids of one metric on any input, e.g. ``levels.ch1.peak_dbfs``."""
+        return [i for i in self.measurements if i.split(":", 1)[1] == name and self.value(i) is not None]
+
+    def available(self) -> list[str]:
+        found = []
+        if self.images:
+            found.append("static_image")
+        if len(self.images) > 1:
+            found.append("image_pair")
+        if (self.value("seq:frame_count") or 0) >= 3:
+            found.append("frame_sequence")
+        if self.value("seq:timing.median_ms") is not None:
+            found.append("video_timestamps")
+        if self.ids("fps:"):
+            found.append("frametime_log")
+        if any(i.startswith("audio") for i in self.measurements):
+            found.append("audio_signal")
+        if self.value("av:events.offset_ms") is not None:
+            found.append("av_event_match")
+        if self.report.get("environment"):
+            found.append("capture_metadata")
+        if "radiograph" in self.report:
+            found.append("radiograph")
+        return found
+
+    def compressed(self, input_id: str) -> bool:
+        flags = next((i for i in self.inputs if i["id"] == input_id), {})
+        return bool(flags.get("lossy_compression") or flags.get("suspected_prior_compression"))
+
+
+def _out(
+    status: str, reason: str, allowed: str, *, missing: tuple[str, ...] = (), evidence: tuple[str, ...] | list[str] = (),
+    caveats: tuple[str, ...] | list[str] = (),
+) -> dict[str, Any]:
+    return {
+        "status": status, "reason": reason, "missing_evidence": list(missing), "evidence": list(evidence),
+        "caveats": list(caveats), "allowed_conclusion": allowed,
+    }
+
+
+def _needs(missing: str, reason: str, allowed: str) -> dict[str, Any]:
+    return _out("insufficient_evidence", reason, allowed, missing=(missing,))
+
+
+# -- time -------------------------------------------------------------------------------------------
+
+
+def _ghosting(f: Facts) -> dict[str, Any]:
+    allowed = "Ghosting cannot be verified."
+    if "frame_sequence" not in f.available():
+        return _needs("frame_sequence", "Temporal evidence is required.", allowed)
+    return _out(
+        "not_verifiable",
+        "No instrument here shows that an old image persists; a difference between frames is not enough.",
+        allowed + " Frames can be inspected by eye for a copy of an object's earlier position.",
+        missing=("object_tracking_of_a_persisting_copy",),
+    )
+
+
+def _flicker(f: Facts) -> dict[str, Any]:
+    if "frame_sequence" not in f.available():
+        return _needs("frame_sequence", "Flicker is a change over time.", "Flicker cannot be assessed.")
+    static = f.value("seq:instability.static_flicker_mean_pct")
+    if static is None:
+        return _out(
+            "blocked", "The camera or scene never held still, so reversing changes cannot be separated from motion.",
+            "Temporal outliers can be reported with their location; calling them flicker is not supported.",
+            evidence=f.ids("seq:instability."),
+        )
+    caveats = ["Particles, water, blinking lights and compression also reverse between frames."]
+    if f.compressed("video"):
+        caveats.append("Lossy video: confirm with a higher bitrate or a lossless capture.")
+    return _out(
+        "evidence_available", "Reversing changes were measured while the camera was still.",
+        "State how much of the picture reverses between frames and where; the cause stays a hypothesis.",
+        evidence=f.ids("seq:instability.", "seq:luminance."), caveats=caveats,
+    )
+
+
+def _shimmering(f: Facts) -> dict[str, Any]:
+    if "frame_sequence" not in f.available():
+        return _needs("frame_sequence", "Shimmering is a change over time.", "Shimmering cannot be assessed.")
+    return _out(
+        "evidence_available", "Temporal outliers and their share on edges were measured; there is no shimmer detector.",
+        "Report instability and whether it sits on edges; naming it shimmering needs visual inspection of the frames.",
+        evidence=f.ids("seq:instability."),
+        caveats=["Edge crawl of about one pixel is not counted, so a low figure does not rule shimmering out."],
+    )
+
+
+def _stutter(f: Facts) -> dict[str, Any]:
+    found = f.available()
+    if "frametime_log" in found:
+        return _out(
+            "evidence_available", "A frametime log was analyzed.",
+            "Report the spikes and pacing figures of the log; the log does not give their cause.",
+            evidence=f.ids("fps:"),
+        )
+    if "video_timestamps" in found:
+        return _out(
+            "insufficient_evidence", "Video timestamps describe the recording, not the frames the program rendered.",
+            "Only the recording's frame intervals and repeated frames can be reported.",
+            missing=("frametime_log",), evidence=f.ids("seq:timing.", "seq:duplicates."),
+        )
+    return _needs("frametime_log", "Stutter needs frame times.", "Stutter cannot be assessed.")
+
+
+def _frame_rate(f: Facts) -> dict[str, Any]:
+    out = _stutter(f)
+    if out["status"] != "evidence_available":
+        out["allowed_conclusion"] = "The program's frame rate cannot be stated."
+        if "video_timestamps" in f.available():
+            out["allowed_conclusion"] += " The recording's frame rate and unique-content rate can."
+    else:
+        out["allowed_conclusion"] = "State the frame rate of the log and which low-percentile definition is quoted."
+    return out
+
+
+def _dropped_frames(f: Facts) -> dict[str, Any]:
+    if "video_timestamps" not in f.available():
+        return _needs("video_timestamps", "Missing frames need a time reference.", "Dropped frames cannot be assessed.")
+    return _out(
+        "evidence_available", "Recorded intervals and repeated frames were measured.",
+        "Long gaps show missing time in the recording; repeated frames are not by themselves dropped frames.",
+        evidence=f.ids("seq:timing.", "seq:duplicates."),
+    )
+
+
+# -- image pairs ------------------------------------------------------------------------------------
+
+
+def _pair_gate(f: Facts, what: str) -> dict[str, Any] | None:
+    cannot = f"{what} cannot be concluded."
+    if len(f.images) < 2:
+        return _needs("image_pair", "A comparison needs two images.", cannot)
+    if not f.verdicts:
+        return _needs("comparability_verdict", "Run the fidelity analyzer so the pair is checked.", cannot)
+    bad = {k: v["verdict"] for k, v in f.verdicts.items() if v["verdict"] != "comparable"}
+    if bad and len(bad) == len(f.verdicts):
+        return _out(
+            "blocked", "The pair is not comparable: " + ", ".join(f"{k} {v}" for k, v in bad.items()) + ".",
+            cannot + " Capture again from the same position, or register the images if only geometry differs.",
+        )
+    return None
+
+
+def _pair_caveats(f: Facts) -> list[str]:
+    environment = f.report.get("environment") or {}
+    return [
+        f"{c['candidate']}: several capture variables changed, so do not attribute the difference to one."
+        for c in environment.get("comparisons", [])
+        if c.get("verdict") == "several_variables_changed"
+    ]
+
+
+def _comparable(f: Facts) -> list[str]:
+    return [k for k, v in f.verdicts.items() if v["verdict"] == "comparable"]
+
+
+def _pixel_difference(f: Facts) -> dict[str, Any]:
+    if gate := _pair_gate(f, "A per-pixel difference"):
+        return gate
+    evidence = [i for c in _comparable(f) for i in f.ids(f"{c}:fidelity.")]
+    if not evidence:
+        return _needs("fidelity_metrics", "No difference metric is usable.", "The difference cannot be quantified.")
+    return _out(
+        "evidence_available", "The pair was judged comparable.",
+        "Quote the difference metrics for " + ", ".join(_comparable(f)) + " as pixel error, not perceived quality.",
+        evidence=evidence, caveats=_pair_caveats(f),
+    )
+
+
+def _detail_loss(f: Facts) -> dict[str, Any]:
+    if gate := _pair_gate(f, "Loss of detail"):
+        return gate
+    evidence: list[str] = []
+    caveats: list[str] = _pair_caveats(f)
+    directions: dict[str, str] = {}
+    for candidate in _comparable(f):
+        resampled = bool(f.value(f"{candidate}:registration.applied"))
+        ratio = f.value(f"{candidate}:frequency.high_power_ratio")
+        if ratio is not None and not resampled:
+            evidence.append(f"{candidate}:frequency.high_power_ratio")
+            if abs(ratio - 1) > 0.05:
+                directions[f"{candidate} fine-scale power"] = "less" if ratio < 1 else "more"
+        kept = f.value(f"{candidate}:edge.retained_pct")
+        if kept is not None:
+            evidence.append(f"{candidate}:edge.retained_pct")
+            if kept < 95:
+                directions[f"{candidate} edges kept"] = "less"
+        before, after = f.value("img1:sharpness.blur_score"), f.value(f"{candidate}:sharpness.blur_score")
+        if before is not None and after is not None:
+            evidence += ["img1:sharpness.blur_score", f"{candidate}:sharpness.blur_score"]
+            if abs(after - before) > 5:
+                directions[f"{candidate} blur score"] = "less" if after > before else "more"
+        if resampled:
+            caveats.append(f"{candidate} was resampled by registration, which lowers fine detail by itself.")
+        if f.compressed(candidate) or f.compressed("img1"):
+            caveats.append("Compression changes fine detail by itself.")
+    if not evidence:
+        return _needs("edge_or_frequency_metrics", "Run --analyzers all,edge,frequency.", "Loss of detail cannot be concluded.")
+    if len(set(directions.values())) > 1:
+        caveats.append("Signals disagree: " + "; ".join(f"{k}: {v}" for k, v in directions.items()) + ".")
+        allowed = "Say that the measurements disagree; noise or halos can raise one while real detail falls."
+    elif directions:
+        allowed = "Say which measurements show less or more detail, and check the maps before naming a cause."
+    else:
+        allowed = "No measured change above the thresholds; small local losses can still exist."
+    return _out(
+        "evidence_available", "The pair was judged comparable.", allowed, evidence=list(dict.fromkeys(evidence)),
+        caveats=list(dict.fromkeys(caveats)),
+    )
+
+
+def _quality_better(f: Facts) -> dict[str, Any]:
+    return _out(
+        "not_verifiable", "'Better' depends on the intended look and on human judgement, which VIA does not have.",
+        "List the measured differences and ask what the intended result is.",
+        missing=("stated_intent", "human_evaluation"),
+    )
+
+
+# -- one image --------------------------------------------------------------------------------------
+
+
+def _softness(f: Facts) -> dict[str, Any]:
+    if not f.images:
+        return _needs("static_image", "No image was analyzed.", "Blur cannot be assessed.")
+    evidence, caveats, verdicts = [], [], []
+    for image in f.images:
+        score = f.value(f"{image}:sharpness.blur_score")
+        if score is None:
+            continue
+        entry = f.measurements[f"{image}:sharpness.blur_score"]
+        evidence.append(entry["id"])
+        caveats += entry["reliability"]["reasons"]
+        verdicts.append(_BLUR_INCONCLUSIVE[0] <= score <= _BLUR_INCONCLUSIVE[1])
+    if not evidence:
+        return _needs("sharpness_metrics", "No usable blur measurement (small image or analyzer not run).", "Blur cannot be assessed.")
+    if all(verdicts):
+        return _out(
+            "blocked", "The blur score is inside the inconclusive band (15 to 22).",
+            "Say the result is inconclusive, neither blurred nor sharp.", evidence=evidence,
+        )
+    return _out(
+        "evidence_available", "A blur heuristic was measured.",
+        "Report softness as a heuristic reading and check a native crop; intent (depth of field, style) is unknown.",
+        evidence=evidence, caveats=list(dict.fromkeys(caveats)),
+    )
+
+
+def _hdr_brightness(f: Facts) -> dict[str, Any]:
+    nits = f.named("hdr.peak_nits")
+    if nits:
+        return _out(
+            "evidence_available", "HDR transfer metadata was found and the pixels were decoded.",
+            "Report nits as encoded in the file; this is not a measurement of any display.", evidence=nits,
+        )
+    status = [i for i in f.named("hdr.hdr_status")]
+    if not status:
+        return _needs("hdr_analysis_of_an_hdr_file", "Run --check-hdr on the original HDR file.", "Brightness in nits cannot be stated.")
+    return _out(
+        "blocked", "The input is SDR or its HDR encoding could not be verified.",
+        "Brightness in nits cannot be stated; only relative luma can.", evidence=status,
+    )
+
+
+def _no_instrument(reason: str, allowed: str, *missing: str) -> Callable[[Facts], dict[str, Any]]:
+    return lambda f: _out("not_verifiable", reason, allowed, missing=missing)
+
+
+def _upscaler(f: Facts) -> dict[str, Any]:
+    environment = f.report.get("environment") or {}
+    captures = environment.get("captures", [])
+    declared = [c["upscaler"] for c in captures if isinstance(c, dict) and c.get("upscaler")]
+    return _out(
+        "not_verifiable", "Pixels do not identify an upscaler or its mode.",
+        "Only repeat what the capture notes declare, as a declaration." if declared else
+        "The upscaler cannot be identified; ask for the renderer settings.",
+        missing=("renderer_settings",), caveats=[f"Declared, not measured: {d}" for d in declared],
+    )
+
+
+# -- audio ------------------------------------------------------------------------------------------
+
+
+def _audio_metric(name: str, cannot: str, allowed: str) -> Callable[[Facts], dict[str, Any]]:
+    def check(f: Facts) -> dict[str, Any]:
+        if "audio_signal" not in f.available():
+            return _needs("audio_signal", "No audio was analyzed.", cannot)
+        evidence = f.named(name)
+        if not evidence:
+            return _out("blocked", "The window is too short, silent or in an unsupported layout.", cannot)
+        caveats = [f"{e.split(':')[0]}: lossy codec, the source may differ." for e in evidence if f.measurements[e]["reliability"]["level"] == "reduced"]
+        return _out("evidence_available", "Measured on the decoded samples.", allowed, evidence=evidence, caveats=caveats)
+
+    return check
+
+
+def _av_offset(f: Facts) -> dict[str, Any]:
+    if "av_event_match" in f.available():
+        return _out(
+            "evidence_available", "Visual events and audio onsets pair with one offset.",
+            "State the offset between these events; it includes any delay authored into the content.",
+            evidence=f.ids("av:"),
+        )
+    if f.ids("av:streams."):
+        return _out(
+            "insufficient_evidence", "No single offset could be established from the events.",
+            "Only the start offset and duration declared by the file can be reported.",
+            missing=("av_event_match",), evidence=f.ids("av:streams."),
+        )
+    return _needs("av_event_match", "Run --video with --av-sync on material with clear events.", "Synchronization cannot be assessed.")
+
+
+@dataclass(frozen=True)
+class Claim:
+    question: str
+    check: Callable[[Facts], dict[str, Any]]
+
+
+CLAIMS: dict[str, Claim] = {
+    "ghosting": Claim("Is there ghosting or trailing?", _ghosting),
+    "flicker": Claim("Is something flickering?", _flicker),
+    "shimmering": Claim("Are edges or textures shimmering?", _shimmering),
+    "stutter": Claim("Does the program stutter?", _stutter),
+    "frame_rate": Claim("What frame rate does the program run at?", _frame_rate),
+    "dropped_frames": Claim("Were frames dropped?", _dropped_frames),
+    "pixel_difference": Claim("How different are A and B?", _pixel_difference),
+    "detail_loss": Claim("Did B lose detail compared with A?", _detail_loss),
+    "quality_better": Claim("Is B better than A?", _quality_better),
+    "blur": Claim("Is the image blurred?", _softness),
+    "hdr_brightness": Claim("How bright is it in nits?", _hdr_brightness),
+    "physical_temperature": Claim(
+        "What temperature does the false color show?",
+        _no_instrument("RGB values and false color are not thermal measurements.", "No temperature can be stated.", "calibrated_thermal_sensor_data"),
+    ),
+    "shader_cost": Claim(
+        "Are the shaders expensive?",
+        _no_instrument("Colors, histograms and edges do not measure GPU work.", "Rendering cost cannot be stated.", "gpu_profiler_capture"),
+    ),
+    "upscaler": Claim("Which upscaler or frame generation is in use?", _upscaler),
+    "audio_clipping": Claim(
+        "Is the audio clipped?",
+        _audio_metric("clipping.runs", "Clipping cannot be assessed.", "Report runs at full scale; zero runs does not exclude earlier clipping."),
+    ),
+    "loudness": Claim(
+        "How loud is the audio?",
+        _audio_metric("loudness.integrated_lkfs", "Loudness cannot be stated.", "State integrated loudness of the analyzed window."),
+    ),
+    "sound_source": Claim(
+        "What made this sound?",
+        _no_instrument("A spectrogram does not identify a physical source.", "The source cannot be stated from these measurements.", "listening_and_context"),
+    ),
+    "av_offset": Claim("Are sound and picture in sync?", _av_offset),
+    "av_causality": Claim(
+        "Did this visual event cause that sound?",
+        _no_instrument("Events close in time are not evidence of cause.", "Only the time relation can be stated.", "knowledge_of_how_the_content_was_made"),
+    ),
+    "medical_diagnosis": Claim(
+        "What is the diagnosis?",
+        _no_instrument("VIA is not a medical device.", "No medical conclusion can be given.", "a_qualified_clinician"),
+    ),
+}
+
+
+def audit_diagnostics(report: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Whether each diagnosis in the report still stands on usable evidence."""
+    facts = Facts(report)
+    audit = []
+    for diagnosis in (report or {}).get("diagnostics", []):
+        cited = [facts.measurements[i] for i in diagnosis.get("evidence", []) if i in facts.measurements]
+        levels = {m["reliability"]["level"] for m in cited}
+        image = diagnosis["id"].split(":", 1)[0]
+        pairwise = any(":fidelity." in m["id"] for m in cited)
+        verdict = facts.verdicts.get(image, {}).get("verdict")
+        if not cited:
+            status, reason = "unsupported", "no measurement is attached"
+        elif pairwise and verdict not in (None, "comparable"):
+            status, reason = "blocked", f"rests on per-pixel metrics of a {verdict} pair"
+        elif levels == {"insufficient"}:
+            status, reason = "blocked", "every cited measurement is insufficient"
+        elif diagnosis.get("status") in ("unmeasurable", "insufficient_data"):
+            status, reason = "blocked", "the analyzer itself marked it unmeasurable"
+        elif levels - {"normal"}:
+            status, reason = "limited", "some evidence has reduced reliability"
+        else:
+            status, reason = "stands_on_measurements", "cited measurements are usable; the hypothesis is still a hypothesis"
+        audit.append({"id": diagnosis["id"], "status": status, "reason": reason})
+    return audit
+
+
+def verify(report: dict[str, Any] | None, claims: list[str]) -> dict[str, Any]:
+    facts = Facts(report)
+    available = facts.available()
+    results = []
+    for name in claims:
+        outcome = CLAIMS[name].check(facts)
+        outcome["evidence"] = [
+            {"id": i, "value": facts.measurements[i]["value"], "reliability": facts.measurements[i]["reliability"]["level"]}
+            for i in outcome["evidence"]
+            if i in facts.measurements
+        ]
+        results.append({"claim": name, "question": CLAIMS[name].question, **outcome})
+    return {
+        "verifier_version": VERIFIER_VERSION,
+        "note": "The verifier checks whether usable evidence exists, not whether a claim is true.",
+        "available_evidence": available,
+        "claims": results,
+        "diagnostics_audit": audit_diagnostics(report),
+    }

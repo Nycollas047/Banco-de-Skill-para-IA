@@ -2,8 +2,9 @@
 name: visual-inference-analyzer
 description: >-
   Critically analyze single images or compare multiple images (games—polished or
-  in-development, stylized or photorealistic—real photographs, artwork, and UI)
-  using Visual Inference, spatial detail grids, lightweight ROI, light-flow/entropy,
+  in-development, stylized or photorealistic—real photographs, artwork, and UI),
+  and measure video, frame sequences, audio and frametime logs, using Visual
+  Inference, spatial detail grids, lightweight ROI, light-flow/entropy,
   directional oversharpening and noise-vs-detail separation, and geometrically
   validated A/B diffs (PSNR, luma/chroma MAE, SSIM-lite). Produces explicit
   5-layer evidence-linked diagnostics with rule-based (not statistically calibrated)
@@ -13,7 +14,7 @@ description: >-
 
 # Visual Inference Analyzer
 
-Version 3.0.0 · Lightweight pure NumPy + Pillow perceptual QA, 5-layer diagnostics, and validated A/B fidelity
+Version 3.0.0 (V4 features in development) · Lightweight pure NumPy + Pillow perceptual QA, 5-layer diagnostics, and validated A/B fidelity
 
 Separate **objective pixel measurements** from **human perceptual inference**, execute only the analyzers and maps needed, and translate corroborated signals into concrete project decisions (`P0 / P1 / P2`). Never soften real defects with polite filler, never misread intentional art style as a bug, and never claim `High` confidence when input data or context is insufficient.
 
@@ -58,6 +59,14 @@ python3 ./scripts/analyze_visual_inference.py a.png b.png --plan         # what 
 ## Audio and audio-video
 
 `--audio file` (twice to compare): levels, clipping, silence, BS.1770 loudness, spectrum, onsets, waveform and spectrogram. `--video clip.mp4 --av-sync` (or `--video ... --audio track.wav`): time offset between sudden visual events and audio onsets. Read [audio_analysis.md](./references/audio_analysis.md): a spectrogram does not identify a sound's origin, and an offset is not causality.
+
+## Verify before concluding
+
+`--verify claim1,claim2` (list: `--list-claims`) says whether usable evidence exists for a claim such as `ghosting`, `flicker`, `stutter`, `detail_loss` or `shader_cost`: `evidence_available`, `blocked`, `insufficient_evidence` or `not_verifiable`, with the cited measurement ids and the strongest wording they allow. Run it before answering one of those questions. `evidence_available` does not mean the claim is true. `--report`, `--summary`, `--query` and `--verify` also work for video, sequences (`--motion`) and audio; `--from-report r.json` re-checks a saved report. Read [evidence_model.md](./references/evidence_model.md).
+
+## How to explain results
+
+Do not hand over a list of metrics. For each finding that matters, say: the phenomenon; the tool and how it works, in one or two sentences; what the map or graph shows; the values; what they mean; what cannot be concluded; the hypothesis that fits; what data would confirm or weaken it; and the next action. Weigh the analyzer's diagnosis against what you see yourself instead of repeating it.
 
 ## Fast 4-step workflow
 
@@ -120,7 +129,7 @@ Older v2.0.0 measurements on a different image set:
 - **Default `--analysis-width 1280` (recommended):** `~0.39–0.78s` / `62–135 MB` RSS single (`~0.56–0.98s` with `heatmap+zoom`), and `~0.53–1.42s` / `66–170 MB` RSS in A/B across `360p–4K` inputs (native 3× `zoom_check` still inspects true native pixels at `~15 ms` / `+0.28 MB`).
 - **Native `--analysis-width 0`:** `1080p` `1.12s` / `180 MB` RSS (`2.20s` / `222 MB` A/B); `4K` `3.06s` / `572 MB` RSS (`7.09s` / `765 MB` A/B — `1.58×` faster and `-31.2%` RSS vs v1.2). Full `4K` native PNG maps add `~0.83–1.16s` each (zlib encode); use `--analyzers` (e.g., `photometric` alone is `0.30s` / `60 MB` at `720p`) and selective `--maps` / `--no-overlay` to stay lean. Full Before/After tables are in [visual-inference-theory.md](./references/visual-inference-theory.md#7-resource-consumption--benchmarks-v12-vs-v200).
 
-**Measured v3.0.0** (`python benchmarks/run_benchmarks.py`, seeded synthetic frame, one Linux cloud VM): at width 1280, 1080p all analyzers 1.0 s / 180 MB, A/B 2.0 s / 188 MB. Native 4K: all 8.5 s / 1.1 GB, A/B 18.8 s / 1.2 GB (sharpness dominates). Prefer the default width on a machine that is also running a game.
+**Measured in V4** ([performance.md](./references/performance.md), seeded synthetic inputs, one 2-core Linux VM): at width 1280, 1080p all analyzers 0.9 s / 181 MB, A/B 1.8 s / 187 MB. Native 4K: all 8.1 s / 1.1 GB, A/B 16 s / 1.2 GB (sharpness dominates). Video at the default 640 px: about 0.1 s per frame. Prefer the default width on a machine that is also running a game.
 
 ## Guardrails
 
