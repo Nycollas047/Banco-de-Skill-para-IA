@@ -79,6 +79,10 @@ When the result feeds a reply to a person, run `--answer` (with `--verify claims
 3. `answer_contract.can_state`, then `facts`: quote a value only with its `scope`, as `reads_as`, never as `do_not_read_as`.
 4. `not_measured`: a `null` means unknown. It is not zero and not "no problem".
 
+Frames saved from a video (or any re-saved JPEG) look lossless once they are PNG: pass `--source-lossy`. It marks the inputs as compressed, which lowers the reliability of fine-detail figures and caps `COL-BANDING` at `P2`. The same cap applies when compression is detected on its own. It does not remove the alert.
+
+In a comparison, an alert that `unconfirmed` says the reference also raises is not a change introduced by the candidate. For `detail_loss`, read `direction` (`less`, `more`, `mixed`, `none`) and keep its caveats: new edges are not recovered detail, and lower render resolution cannot be told apart from strong noise reduction.
+
 On screenshots and video frames, text, HUD and overlays are measured as part of the picture and can dominate the sharpness and halo figures. Exclude them with `--exclude-rect x,y,w,h` (percent, repeatable) and compare before reporting a halo or oversharpening hypothesis. Text written on screen (upscaler, resolution, FPS counter) is a claim someone made, not a VIA measurement.
 
 ## How to explain results

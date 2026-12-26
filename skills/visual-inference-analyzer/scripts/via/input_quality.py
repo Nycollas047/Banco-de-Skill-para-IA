@@ -115,7 +115,8 @@ def assess_input(
 
     limitations: list[str] = []
     if lossy:
-        limitations.append("Lossy file format: fine detail, noise and banding may be altered by compression.")
+        source = "Source declared lossy (--source-lossy)" if prep_meta.get("declared_lossy_source") else "Lossy file format"
+        limitations.append(f"{source}: fine detail, noise and banding may be altered by compression.")
     if suspected_compression:
         limitations.append(
             f"8 px block grid found in pixels (ratio {grid}): probable earlier lossy compression "

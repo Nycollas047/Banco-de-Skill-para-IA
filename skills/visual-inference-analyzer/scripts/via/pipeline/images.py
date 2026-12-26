@@ -97,6 +97,10 @@ def _prepare(
     else:
         work_img, parity, diff_allowed = _fit_to_reference(options, reference, viewport_img, warnings)
 
+    if options.source_lossy:
+        # Declared by the caller: a PNG taken from a video no longer shows how it was encoded.
+        prep_meta["lossy_input"] = True
+        prep_meta["declared_lossy_source"] = True
     arr = np.asarray(work_img, dtype=np.uint8)
     cache = FeatureCache(arr)
     input_quality = registry.load("input_quality")(path, prep_meta, viewport_img, work_img.size)

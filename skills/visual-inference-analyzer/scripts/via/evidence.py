@@ -33,6 +33,7 @@ _REGISTRY: dict[str, tuple[str, str, str | None, str]] = {
     "sharpness.estimated_noise_sigma": ("0-1 luma", "Immerkaer 3x3 high-pass kernel, median absolute response, strong edges excluded", "Estimated grain standard deviation.", "noise"),
     "color.unique_colors_count": ("count", "distinct RGB triples", "Depends on resolution and compression.", "color"),
     "color.banding_score": ("0-1", "stair-step transitions inside smooth gradients", "Possible quantization steps; compression can cause them.", "banding"),
+    "color.banding_region_pct": ("%", "share of analyzed pixels in stair-step runs", None, "banding"),
     "roi.detail_density_ratio": ("ratio", "tracker density inside ROI / outside", "Above 1 = more detail inside the region.", "detail"),
     "fidelity.psnr_db": ("dB", "10*log10(255^2 / MSE) over RGB", "Pixel error on a log scale; not perceived quality.", "fidelity"),
     "fidelity.mae_0_255": ("0-255", "mean absolute RGB difference", "Average size of the pixel change.", "fidelity"),
@@ -149,6 +150,19 @@ def _lookup(metrics: dict[str, Any], section: str, key: str) -> tuple[bool, Any]
     return False, None
 
 
+def _measured_region(metrics: dict[str, Any]) -> str:
+    """Which part of the file a whole-image figure describes."""
+    parts = []
+    crop = metrics.get("applied_crop_pct")
+    if crop:
+        parts.append("cropped, % removed from " + ", ".join(f"{side} {value:g}" for side, value in crop.items() if value))
+    if metrics.get("auto_trimmed_bars_px"):
+        parts.append("black bars trimmed")
+    if metrics.get("exclude_rects_pct"):
+        parts.append(f"minus excluded % {metrics['exclude_rects_pct']}")
+    return "; ".join(["frame", *parts]) if parts else "full frame"
+
+
 def _measurement(
     image_id: str, evidence_id: str, value: Any, metrics: dict[str, Any], quality: dict[str, Any]
 ) -> dict[str, Any]:
@@ -160,11 +174,10 @@ def _measurement(
     reliability = reliability_for(category, quality, comparability)
     if value is None:
         reliability = {"level": "insufficient", "reasons": reliability["reasons"] + ["not_measurable"]}
-    region = "full frame"
     if section == "roi":
         region = f"box % {(metrics.get('roi') or {}).get('box_pct')}"
-    elif metrics.get("exclude_rects_pct"):
-        region = f"frame minus excluded % {metrics['exclude_rects_pct']}"
+    else:
+        region = _measured_region(metrics)
     params = {"analysis_resolution": metrics.get("analysis_resolution")}
     if section == "spatial":
         params["grid"] = metrics.get("grid")

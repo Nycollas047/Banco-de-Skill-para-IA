@@ -202,6 +202,9 @@ por "visual-inference-analyzer" caso tenha usado "pip install -e .".)
   --exclude-rect x,y,w,h  Exclui retangulo(s) interno(s) (HUD/webcam) em % 0..100
                           (repetivel ou separado por ';').
   --auto-trim-bars        Remove automaticamente barras pretas letterbox/pillarbox.
+  --source-lossy          Avisa que a origem e comprimida (quadro de video, JPEG
+                          salvo de novo), mesmo que o arquivo seja PNG. Reduz a
+                          confiabilidade do detalhe fino e limita o banding a P2.
   --analyzers LISTA       Modulos executados: all (padrao: spatial,photometric,
                           sharpness,fidelity,roi,color) ou subconjunto incluindo hdr
                           e edge. "all,edge" soma bordas ao conjunto padrao.
@@ -388,6 +391,9 @@ VERIFICAR ANTES DE CONCLUIR (V4)
   --exclude-rect x,y,w,h             tira HUD e legendas da analise (em %); eles
                                      podem disparar o alerta de halo sozinhos
   --report / --summary / --query     valem tambem para --video, --motion e --audio
+
+  Opcoes que leem um arquivo (--fps-csv, --video, --regions etc.) nao podem ser
+  repetidas: a VIA para com erro em vez de ignorar o primeiro em silencio.
 
   Respostas possiveis:
     evidence_available     ha medicoes; ler os valores (nao quer dizer "e verdade")

@@ -28,6 +28,13 @@ _MIN_LOG_SAMPLES = 10
 _EDGES_KEPT_PCT = 95.0
 _FINE_POWER_TOLERANCE = 0.05
 _BLUR_SCORE_STEP = 5.0
+_MIN_HIGH_SHARE_PCT = 0.05  # below this the reference holds no fine detail to compare against
+_ADDED_EDGES_PCT = 10.0
+# At or below these, two images did not measurably differ. Rules of this verifier, not perceptual thresholds.
+_NO_CHANGE = {
+    "tone.median_delta": 0.004, "tone.local_contrast_delta": 0.004, "tone.histogram_distance": 0.02,
+    "chroma.palette_distance_e76": 1.0, "chroma.saturation_delta": 0.005, "chroma.delta_e76_mean": 1.0,
+}
 _REASON_TEXT = {
     "compression_may_alter_this_metric": "lossy or unidentified codec, the source may differ",
     "non_finite_samples_replaced": "samples that were not numbers were replaced before measuring",
@@ -332,51 +339,94 @@ def _pixel_difference(f: Facts) -> dict[str, Any]:
     )
 
 
+def _fine_detail_ratio(f: Facts, candidate: str) -> tuple[float | None, list[str]]:
+    """Candidate over reference share of fine-scale variance. A brightness or contrast gain cancels out."""
+    ids = ["img1:frequency.high_share_pct", f"{candidate}:frequency.high_share_pct"]
+    before, after = f.value(ids[0]), f.value(ids[1])
+    if before is None or after is None or before < _MIN_HIGH_SHARE_PCT:
+        return None, []
+    return after / before, ids
+
+
+def _detail_direction(signals: dict[str, str]) -> str:
+    found = set(signals.values())
+    return "mixed" if len(found) > 1 else next(iter(found), "none")
+
+
 def _detail_loss(f: Facts) -> dict[str, Any]:
     if gate := _pair_gate(f, "Loss of detail"):
         return gate
     evidence: list[str] = []
     caveats: list[str] = _pair_caveats(f)
-    directions: dict[str, str] = {}
+    signals: dict[str, dict[str, str]] = {}
     for candidate in _comparable(f):
+        found = signals.setdefault(candidate, {})
         resampled = bool(f.value(f"{candidate}:registration.applied"))
-        ratio = f.value(f"{candidate}:frequency.high_power_ratio")
+        ratio, ids = _fine_detail_ratio(f, candidate)
         if ratio is not None and not resampled:
-            evidence.append(f"{candidate}:frequency.high_power_ratio")
+            evidence += ids
             if abs(ratio - 1) > _FINE_POWER_TOLERANCE:
-                directions[f"{candidate} fine-scale power"] = "less" if ratio < 1 else "more"
+                found["share of fine detail"] = "less" if ratio < 1 else "more"
         kept = f.value(f"{candidate}:edge.retained_pct")
         if kept is not None:
             evidence.append(f"{candidate}:edge.retained_pct")
             if kept < _EDGES_KEPT_PCT:
-                directions[f"{candidate} edges kept"] = "less"
+                found["edges kept"] = "less"
+        added = f.value(f"{candidate}:edge.added_pct")
+        if added is not None:
+            evidence.append(f"{candidate}:edge.added_pct")
+            if added > _ADDED_EDGES_PCT:
+                caveats.append(
+                    f"{candidate}: {added:g}% of its edges are new. Noise, halos, sharpening or a brightness or "
+                    "contrast gain add edges; new edges are not recovered detail."
+                )
         before, after = f.value("img1:sharpness.blur_score"), f.value(f"{candidate}:sharpness.blur_score")
         if before is not None and after is not None:
             evidence += ["img1:sharpness.blur_score", f"{candidate}:sharpness.blur_score"]
             if abs(after - before) > _BLUR_SCORE_STEP:
-                directions[f"{candidate} blur score"] = "less" if after > before else "more"
+                found["blur score"] = "less" if after > before else "more"
         if resampled:
             caveats.append(f"{candidate} was resampled by registration, which lowers fine detail by itself.")
         if f.compressed(candidate) or f.compressed("img1"):
             caveats.append("Compression changes fine detail by itself.")
     if not evidence:
         return _needs("edge_or_frequency_metrics", "Run --analyzers all,edge,frequency.", "Loss of detail cannot be concluded.")
-    if len(set(directions.values())) > 1:
-        caveats.append("Signals disagree: " + "; ".join(f"{k}: {v}" for k, v in directions.items()) + ".")
-        allowed = "Say that the measurements disagree; noise or halos can raise one while real detail falls."
-    elif directions:
-        allowed = "Say which measurements show less or more detail, and check the maps before naming a cause."
-    else:
-        allowed = (
-            f"No measured change above the rules (edges kept below {_EDGES_KEPT_PCT:g} %, fine-scale power "
-            f"±{_FINE_POWER_TOLERANCE:.0%}, blur score ±{_BLUR_SCORE_STEP:g}); small local losses can still exist."
+    directions = {candidate: _detail_direction(found) for candidate, found in signals.items()}
+    sentences = []
+    for candidate, direction in directions.items():
+        names = ", ".join(f"{name}: {value}" for name, value in signals[candidate].items())
+        if direction == "less":
+            sentences.append(f"{candidate}: the measurements that moved point to less fine detail than the reference ({names}).")
+        elif direction == "more":
+            sentences.append(
+                f"{candidate}: the measurements that moved point to more fine variation ({names}); noise, halos and "
+                "aliasing do that too, so it is not proof of more real detail."
+            )
+        elif direction == "mixed":
+            sentences.append(
+                f"{candidate}: the measurements disagree ({names}); noise or halos can raise one while real detail falls."
+            )
+        else:
+            sentences.append(
+                f"{candidate}: no measured change above the rules (edges kept below {_EDGES_KEPT_PCT:g} %, share of fine "
+                f"detail ±{_FINE_POWER_TOLERANCE:.0%}, blur score ±{_BLUR_SCORE_STEP:g}); small local losses can still exist."
+            )
+    if "mixed" in directions.values():
+        caveats.append("Signals disagree inside one image: read each measurement, not a single verdict.")
+    if "less" in directions.values() or "mixed" in directions.values():
+        caveats.append(
+            "A lower render resolution scaled up and strong noise reduction both remove fine detail; "
+            "these measurements cannot tell them apart."
         )
+    allowed = " ".join(sentences) + " Then check the maps before naming a cause."
     if any(f.value(f"{c}:registration.applied") for c in _comparable(f)):
         allowed += " A loss cannot be separated from the resampling done to align the pair."
-    return _out(
+    out = _out(
         "evidence_available", "The pair was judged comparable.", allowed, evidence=list(dict.fromkeys(evidence)),
         caveats=list(dict.fromkeys(caveats)),
     )
+    out["direction"] = directions
+    return out
 
 
 def _distribution_change(what: str, names: tuple[str, ...], allowed: str) -> Callable[[Facts], dict[str, Any]]:
@@ -392,7 +442,13 @@ def _distribution_change(what: str, names: tuple[str, ...], allowed: str) -> Cal
         caveats = _pair_caveats(f)
         if any(f.compressed(i) for i in f.images):
             caveats.append("Compression changes color and tone by itself.")
-        return _out("evidence_available", "Distributions of the two images were compared.", allowed, evidence=evidence, caveats=caveats)
+        wording = allowed
+        if all(abs(f.value(i)) <= _NO_CHANGE.get(i.split(":", 1)[1], 0.0) for i in evidence):
+            wording = (
+                "No change above this verifier's rules was measured; say so and do not describe one. "
+                "Small local changes can still exist."
+            )
+        return _out("evidence_available", "Distributions of the two images were compared.", wording, evidence=evidence, caveats=caveats)
 
     return check
 
@@ -575,6 +631,7 @@ def audit_diagnostics(report: dict[str, Any] | None) -> list[dict[str, Any]]:
     """Whether each diagnosis in the report still stands on usable evidence."""
     facts = Facts(report)
     audit = []
+    in_reference = reading.reference_alerts(report or {})
     for diagnosis in (report or {}).get("diagnostics", []):
         cited = [facts.measurements[i] for i in diagnosis.get("evidence", []) if i in facts.measurements]
         levels = {m["reliability"]["level"] for m in cited}
@@ -593,7 +650,10 @@ def audit_diagnostics(report: dict[str, Any] | None) -> list[dict[str, Any]]:
             status, reason = "limited", "some evidence has reduced reliability"
         else:
             status, reason = "stands_on_measurements", "cited measurements are usable; the hypothesis is still a hypothesis"
-        audit.append({"id": diagnosis["id"], "status": status, "reason": reason})
+        entry = {"id": diagnosis["id"], "status": status, "reason": reason}
+        if reading.repeats_reference(diagnosis["id"], in_reference):
+            entry["also_in_reference"] = True
+        audit.append(entry)
     return audit
 
 
@@ -639,7 +699,7 @@ def answer(report: dict[str, Any], claims: list[str] | None) -> dict[str, Any]:
         "facts": shown,
         "not_measured": reading.not_measured(report),
         "claims": [
-            {k: c[k] for k in ("claim", "reading", "verdict_allowed", "reason", "missing_evidence")}
+            {k: c[k] for k in ("claim", "reading", "verdict_allowed", "reason", "missing_evidence", "direction") if k in c}
             for c in checked["claims"]
         ],
     }

@@ -549,11 +549,19 @@ def render_before_after(
     # Compact A/B delta bar in footer
     dm = cand_metrics.get("pixel_diff_vs_ref")
     if isinstance(dm, dict):
+        comparability = dm.get("comparability") or {}
+        verdict = comparability.get("verdict")
         if not dm.get("pixel_diff_valid", True):
             footer_txt = (
                 "A/B Diff: INVALID (aspect-ratio mismatch >2%)"
                 if is_en
                 else "Diff A/B: INVÁLIDO (desvio de proporção >2%)"
+            )
+        elif verdict in ("not_matched", "insufficient_data"):
+            footer_txt = (
+                f"NOT COMPARABLE ({verdict}): A/B metrics omitted"
+                if is_en
+                else f"IMAGENS NÃO COMPARÁVEIS ({verdict}): métricas A/B omitidas"
             )
         else:
             psnr_s = "inf" if dm.get("psnr_infinite") else f"{dm.get('psnr_db')} dB"
@@ -575,6 +583,8 @@ def render_before_after(
                     parts.append(f"Align: ({sx},{sy})px")
                 else:
                     parts.append("Align: FAIL" if is_en else "Alinh.: FALHA")
+            if comparability and not comparability.get("per_pixel_metrics_reliable"):
+                parts.insert(0, f"NOT RELIABLE ({verdict})" if is_en else f"NÃO CONFIÁVEL ({verdict})")
             footer_txt = " | ".join(parts)
     else:
         footer_txt = (

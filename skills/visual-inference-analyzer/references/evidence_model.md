@@ -48,8 +48,15 @@ São convenções do verificador, não limiares perceptivos.
 | Mínimo de amostras no log | 10 |
 | Log com cadência de gravação (`fps:recording_cadence`) bloqueia `stutter` e `frame_rate` | fonte declarada como vídeo, ou intervalos quase constantes (avisos de `fps.py`) |
 | Perda de detalhe: bordas mantidas abaixo de | 95 % |
-| Perda de detalhe: variação de potência fina acima de | ±5 % |
+| Perda de detalhe: variação da **participação** de detalhe fino (B/A de `frequency.high_share_pct`) acima de | ±5 % |
 | Perda de detalhe: variação da pontuação de desfoque acima de | ±5 pontos |
+| Bordas novas (`edge.added_pct`) que geram ressalva, sem definir direção | acima de 10 % |
+| Cor e luz: "nada mudou" quando todas as variações ficam até | tom 0,004 (mediana, contraste local) e 0,02 (histograma); cor ΔE 1,0 e saturação 0,005 |
+
+`detail_loss` devolve `direction` por candidata: `less`, `more`, `mixed` ou `none`. A participação é usada
+no lugar de `frequency.high_power_ratio` porque um ganho de brilho ou contraste multiplica a potência
+(cerca do ganho ao quadrado) sem mudar o detalhe. Baixar a resolução de render e reduzir ruído com força
+apagam detalhe de forma parecida; a VIA **não** separa as duas causas.
 
 Quando o par foi alinhado com `--register`, a conclusão permitida avisa que a perda não se separa da
 reamostragem.
@@ -86,7 +93,8 @@ via --list-claims
 (`via` = `python3 scripts/analyze_visual_inference.py`.)
 
 A saída também traz `diagnostics_audit`: cada diagnóstico do relatório marcado como
-`stands_on_measurements`, `limited`, `blocked` ou `unsupported`.
+`stands_on_measurements`, `limited`, `blocked` ou `unsupported`. Numa comparação, `also_in_reference`
+marca o alerta que a referência também recebe: a presença dele sozinha não é uma diferença.
 
 ## Visão de resposta (`--answer`)
 

@@ -113,7 +113,7 @@ def test_blurred_copy_yields_bounded_evidence_with_ids(pair):
     claim = _claims(run)["detail_loss"]
     assert claim["status"] == "evidence_available"
     ids = {e["id"] for e in claim["evidence"]}
-    assert {"img2:edge.retained_pct", "img2:frequency.high_power_ratio"} <= ids
+    assert {"img2:edge.retained_pct", "img1:frequency.high_share_pct", "img2:frequency.high_share_pct"} <= ids
     assert "check the maps" in claim["allowed_conclusion"]
 
 
@@ -124,7 +124,10 @@ def test_disagreeing_signals_are_reported():
     report = {
         "input": [{"id": "img1"}, {"id": "img2"}],
         "comparisons": [{"candidate": "img2", "comparability": {"verdict": "comparable"}}],
-        "measurements": [metric("img2:frequency.high_power_ratio", 1.4), metric("img2:edge.retained_pct", 60.0)],
+        "measurements": [
+            metric("img1:frequency.high_share_pct", 10.0), metric("img2:frequency.high_share_pct", 14.0),
+            metric("img2:edge.retained_pct", 60.0),
+        ],
         "diagnostics": [],
     }
     claim = verify(report, ["detail_loss"])["claims"][0]

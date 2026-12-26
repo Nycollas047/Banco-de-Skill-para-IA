@@ -91,6 +91,15 @@ class _StructuredArgumentParser(argparse.ArgumentParser):
         raise ValidationError("invalid_arguments", message)
 
 
+class _Once(argparse.Action):
+    """A path option that reads one file: repeating it would silently drop the first one."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        if getattr(namespace, self.dest, None) is not None:
+            parser.error(f"{option_string} was given more than once and only one file is read; run each one separately.")
+        setattr(namespace, self.dest, values)
+
+
 def parse_analyzers(spec: str) -> tuple[set[str], bool]:
     """Parse comma-separated --analyzers list. Returns (selected_set, is_default_all)."""
     raw = [tok.strip().lower() for tok in spec.split(",") if tok.strip()]
@@ -173,7 +182,7 @@ def _build_parser() -> _StructuredArgumentParser:
         help="One or more image paths (optional when --fps-csv is provided). First image is the 100%% reference in Mode B.",
     )
     parser.add_argument(
-        "--fps-csv",
+        "--fps-csv", action=_Once,
         type=Path,
         default=None,
         help="Frametime/FPS CSV log (PresentMon, CapFrameX, MangoHud, generic). Works standalone or alongside images.",
@@ -190,19 +199,19 @@ def _build_parser() -> _StructuredArgumentParser:
         help="Force HDR verification (PQ/HLG metadata, peak nits, >203 nits %%, wide gamut) even on 8-bit inputs.",
     )
     parser.add_argument(
-        "--multiscene-targets",
+        "--multiscene-targets", action=_Once,
         type=Path,
         default=None,
         help="Path to multi-scene calibration targets JSON for batch evaluation across supplied images.",
     )
     parser.add_argument(
-        "--multiscene-baseline",
+        "--multiscene-baseline", action=_Once,
         type=Path,
         default=None,
         help="Optional prior VIA JSON report path to detect cross-scene regressions against --multiscene-targets.",
     )
     parser.add_argument(
-        "--multiscene-history",
+        "--multiscene-history", action=_Once,
         type=Path,
         default=None,
         help="JSON file that accumulates the multi-scene figures of each run and reports the change since the last one.",
@@ -215,7 +224,7 @@ def _build_parser() -> _StructuredArgumentParser:
         help="Write color-based region proposals (regions.json and masks) for one image, then stop. Not object detection.",
     )
     parser.add_argument(
-        "--radiograph",
+        "--radiograph", action=_Once,
         type=Path,
         default=None,
         help="Radiograph/X-ray calibration reference file (DICOM/16-bit/8-bit PNG/TIFF; NOT for medical diagnosis).",
@@ -362,8 +371,8 @@ def _build_parser() -> _StructuredArgumentParser:
     v3.add_argument("--report", type=Path, default=None, help="Write the evidence report (L1-L5 JSON) to this path.")
     v3.add_argument("--summary", action="store_true", help="Print a compact JSON summary instead of the full output.")
     v3.add_argument("--query", default=None, help="Comma-separated measurement id globs, e.g. 'sharpness.*,img2:fidelity.ssim_lite'.")
-    v3.add_argument("--frames", type=Path, default=None, help="EXPERIMENTAL: folder of consecutive frames for temporal analysis.")
-    v3.add_argument("--timestamps", type=Path, default=None, help="CSV with timestamp_ms, one row per frame in --frames.")
+    v3.add_argument("--frames", action=_Once, type=Path, default=None, help="EXPERIMENTAL: folder of consecutive frames for temporal analysis.")
+    v3.add_argument("--timestamps", action=_Once, type=Path, default=None, help="CSV with timestamp_ms, one row per frame in --frames.")
     v3.add_argument(
         "--verify", default=None,
         help="Comma-separated claims (see --list-claims): is there usable evidence for each?",
@@ -374,14 +383,18 @@ def _build_parser() -> _StructuredArgumentParser:
     )
     v3.add_argument("--list-claims", action="store_true", help="Print the claims --verify accepts.")
     v3.add_argument(
-        "--from-report", type=Path, default=None, help="With --verify: check a saved report instead of analyzing."
+        "--from-report", action=_Once, type=Path, default=None, help="With --verify: check a saved report instead of analyzing."
+    )
+    v3.add_argument(
+        "--source-lossy", action="store_true",
+        help="The images come from a lossy source (video frame, re-saved JPEG), whatever their file format.",
     )
     v3.add_argument("--capture-meta", type=Path, action="append", default=None, help="Capture environment JSON, one per image, in order.")
     v4 = parser.add_argument_group("v4 capabilities")
     v4.add_argument("--list-capabilities", action="store_true", help="Print every capability and its contract as JSON.")
     v4.add_argument("--plan", action="store_true", help="Print what would run and why, without opening any file.")
     video = parser.add_argument_group("v4 video and sequences")
-    video.add_argument("--video", type=Path, default=None, help="Video file to analyze (needs ffmpeg and ffprobe).")
+    video.add_argument("--video", action=_Once, type=Path, default=None, help="Video file to analyze (needs ffmpeg and ffprobe).")
     video.add_argument(
         "--motion", action="store_true", help="With --frames: flow, repeated frames, temporal outliers and maps."
     )
@@ -417,13 +430,13 @@ def _build_parser() -> _StructuredArgumentParser:
         help="Mode B: undo scale, rotation and translation (homography also small perspective) before comparing.",
     )
     pairs.add_argument(
-        "--goals",
+        "--goals", action=_Once,
         type=Path,
         default=None,
         help="JSON (or YAML, with PyYAML) of per-entity goals to check against --regions.",
     )
     pairs.add_argument(
-        "--regions",
+        "--regions", action=_Once,
         type=Path,
         default=None,
         help="JSON with named polygons, rectangles or mask images to measure (see references).",
@@ -513,7 +526,7 @@ def _check_media_options(args: argparse.Namespace) -> None:
             ("--regions", args.regions is not None), ("--goals", args.goals is not None), ("--auto-align", args.auto_align),
             ("--crop", args.crop is not None), ("--exclude-rect", args.exclude_rect is not None),
             ("--roi", args.roi != "auto"), ("--neutral-sample", args.neutral_sample is not None),
-            ("--check-hdr", args.check_hdr), ("--multiscene-targets", args.multiscene_targets is not None),
+            ("--check-hdr", args.check_hdr), ("--source-lossy", args.source_lossy), ("--multiscene-targets", args.multiscene_targets is not None),
             ("--multiscene-baseline", args.multiscene_baseline is not None),
             ("--multiscene-history", args.multiscene_history is not None),
             ("--propose-regions", args.propose_regions is not None),
@@ -575,7 +588,7 @@ def _run_from_report(args: argparse.Namespace) -> int:
     if (
         args.images or args.frames is not None or args.video is not None or args.audio is not None
         or args.fps_csv is not None or args.radiograph is not None or args.report is not None
-        or args.summary or args.query or args.json_out is not None
+        or args.source_lossy or args.summary or args.query or args.json_out is not None
     ):
         raise ValidationError("from_report_exclusive", "--from-report only takes --verify and --answer.")
     report = load_report(args.from_report)
@@ -632,6 +645,8 @@ def _run_temporal(args: argparse.Namespace) -> int:
     _check_frames_alone(args)
     if args.verify is not None or args.answer:
         raise ValidationError("unsupported_option", "Add --motion to verify claims about --frames.")
+    if args.source_lossy:
+        raise ValidationError("unsupported_option", "--source-lossy applies to still images.")
     payload = {
         "version": __version__,
         "schema_version": SCHEMA_VERSION,
@@ -896,6 +911,7 @@ def _run(args: argparse.Namespace) -> int:
     options = RunOptions(
         args=args, analyzers=analyzers, plan=plan, grid=grid, analysis_width=analysis_width,
         max_megapixels=max_megapixels, crop_pct=crop_pct, exclude_rects_pct=exclude_rects_pct,
+        source_lossy=args.source_lossy,
         neutral_sample=neutral_sample, roi_mode=roi_mode, roi_box_pct=roi_box_pct,
         requested_maps=requested_maps, colormap=args.colormap, edge_operator=args.edge_operator,
         edge_thresholds=edge_thresholds, register=args.register is not None, regions=regions, goals=goals,

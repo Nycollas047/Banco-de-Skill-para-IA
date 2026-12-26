@@ -1243,6 +1243,14 @@ def build_diagnostics(
                 if style in ("pixel_art", "cel_npr", "ui")
                 else ("P1" if (b_score >= 0.45 or b_pct >= 8.0) else "P2")
             )
+            quality = metrics.get("input_quality") or {}
+            compressed = bool(
+                quality.get("lossy_compression") or quality.get("suspected_prior_compression")
+                or color.get("lossy_source_warning")
+            )
+            lowered = compressed and b_sev == "P1"
+            if lowered:
+                b_sev = "P2"  # compression draws steps of its own
             _add_inference(
                 "INF-BANDING",
                 (
@@ -1271,8 +1279,14 @@ def build_diagnostics(
                     "8-bit render/export quantization or lossy video/JPEG compression in smooth skies/gradients.",
                 ],
                 base_conf=0.80 if style in ("photorealistic", "photo") else 0.70,
-                extra_caps=[(0.60, "style_auto_intent")] if style == "auto" else [],
-                extra_limits=["Lossy compression can add or exaggerate gradient banding."] if color.get("lossy_source_warning") else [],
+                extra_caps=(
+                    ([(0.60, "style_auto_intent")] if style == "auto" else [])
+                    + ([(0.45, "compressed_source")] if compressed else [])
+                ),
+                extra_limits=(
+                    (["Lossy compression can add or exaggerate gradient banding."] if compressed else [])
+                    + (["Severity lowered from P1 to P2 because the source is compressed."] if lowered else [])
+                ),
                 rec_domain="color_pipeline",
                 rec_action="Add subtle triangular/blue-noise dithering before 8-bit quantization or render/export gradients in 10/16-bit.",
                 rec_verify="Re-run with --analyzers color on lossless PNG and confirm banding_detected=false.",

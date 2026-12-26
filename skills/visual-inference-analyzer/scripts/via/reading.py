@@ -29,6 +29,11 @@ READING: dict[str, tuple[str, str]] = {
     ),
     "sharpness.estimated_noise_sigma": ("high-frequency residue in flat areas", "identified film grain or sensor noise"),
     "color.banding_score": ("stair steps inside smooth gradients, 0-1", "confirmed bit-depth banding"),
+    "color.banding_region_pct": ("share of pixels showing stair steps", "banding confirmed in that area"),
+    "photometric.crushed_blacks_pct": ("pixels at or below the black clipping limit", "lost shadow detail by itself; night scenes and black bars raise it"),
+    "photometric.blown_highlights_pct": ("pixels at or above the white clipping limit", "bad exposure; lamps, sky and HUD text raise it"),
+    "photometric.effective_contrast_p99_p01": ("tonal range without the 1% extremes", "good or bad contrast"),
+    "photometric.mean_saturation": ("average colorfulness of pixels", "color accuracy"),
     "tone.contrast_p95_p05": ("spread of encoded brightness", "good or bad lighting"),
     "tone.local_contrast_median": ("typical contrast inside small areas", "legibility of a character or object"),
     "tone.median_delta": ("change of typical encoded brightness", "a change of light in the game scene by itself"),
@@ -42,7 +47,8 @@ READING: dict[str, tuple[str, str]] = {
     "fidelity.ssim_lite": ("structural similarity of luma, 1 is identical", "the percentage of quality kept"),
     "edge.retained_pct": ("reference edges still found in the candidate", "the share of objects or detail that survived"),
     "edge.added_pct": ("candidate edges absent from the reference", "new real detail; noise and halos add edges"),
-    "frequency.high_power_ratio": ("fine-scale variance, candidate over reference", "a quality ratio"),
+    "frequency.high_share_pct": ("share of luma variation at the finest scales", "a percentage of real detail"),
+    "frequency.high_power_ratio": ("fine-scale variance, candidate over reference", "lost or gained detail; a brightness or contrast gain moves it too (about gain squared)"),
     "registration.applied": ("the candidate was resampled to align it", "a property of the captured image"),
     "frame_count": ("frames that were analyzed", "frames the file or program has"),
     "duplicates.count": ("frames nearly identical to the one before", "dropped frames; a still scene counts too"),
@@ -112,7 +118,10 @@ REASONS = {
 # diagnosis id: what commonly produces it besides the hypothesis, and how to check
 CHECK_FIRST = {
     "SHP-HALO": "text, HUD and overlays can raise it: look at the zoom_check crop and rerun with --exclude-rect",
-    "SHP-BLUR": "depth of field, fog, motion blur and art style also soften a picture",
+    "SHP-BLUR": (
+        "depth of field, fog, motion blur, art style, a lower render resolution scaled up and strong noise "
+        "reduction all soften a picture; these measurements cannot tell the last two apart"
+    ),
     "COL-BANDING": "compression and flat art produce steps too: look at a native crop",
 }
 
@@ -125,6 +134,16 @@ def in_words(reason: str) -> str:
 
 def reading_of(evidence_id: str) -> tuple[str, str] | None:
     return READING.get(evidence_id.split(":", 1)[-1])
+
+
+def reference_alerts(report: dict[str, Any]) -> set[str]:
+    """Ids, without the input prefix, of the alerts raised on the reference image of a comparison."""
+    return {d["id"].split(":", 1)[1] for d in report.get("diagnostics", []) if d["id"].startswith("img1:")}
+
+
+def repeats_reference(diagnosis_id: str, in_reference: set[str]) -> bool:
+    image, _, name = diagnosis_id.partition(":")
+    return image.startswith("img") and image != "img1" and name in in_reference
 
 
 def default_claims(report: dict[str, Any]) -> list[str]:
@@ -193,9 +212,13 @@ def contract(report: dict[str, Any], results: list[dict[str, Any]]) -> dict[str,
                 reasons = "; ".join(in_words(r) for r in entry["reliability"]["reasons"])
                 mention.append(f"{entry['id']} is less reliable here: {reasons}.")
     unconfirmed = []
+    in_reference = reference_alerts(report)
     for diagnosis in report.get("diagnostics", []):
         check = CHECK_FIRST.get(diagnosis["id"].split(":", 1)[-1])
-        unconfirmed.append(f"{diagnosis['id']} is a hypothesis raised by rules, not a finding" + (f"; {check}." if check else "."))
+        line = f"{diagnosis['id']} is a hypothesis raised by rules, not a finding" + (f"; {check}." if check else ".")
+        if repeats_reference(diagnosis["id"], in_reference):
+            line += " The reference raises the same alert, so its presence alone is not a difference between the images."
+        unconfirmed.append(line)
     return {
         "can_state": list(dict.fromkeys(can)),
         "cannot_state": list(dict.fromkeys(cannot)),

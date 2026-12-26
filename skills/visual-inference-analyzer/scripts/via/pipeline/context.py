@@ -36,6 +36,7 @@ class RunOptions:
     register: bool
     regions: list[dict[str, Any]] | None
     goals: dict[str, Any] | None = None
+    source_lossy: bool = False
 
 
 @dataclass

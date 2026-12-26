@@ -261,3 +261,24 @@ com material real continua pendente. O `schema_version` do relatório segue "3.0
 | Shimmering | um candidato por alternância de bordas foi descartado: disparava em movimento comum |
 | Testes alterados | listas de `test_capabilities`; `ghosting` no verificador (`not_verifiable` → `blocked`); silêncio digital ganhou `true_peak_dbtp` |
 | Não validado | material real com gabarito, revisão independente |
+
+## Correções da issue 1 (leituras erradas e origem comprimida)
+
+| Ponto da issue | Situação |
+|---|---|
+| Brilho contado como mudança de detalhe | corrigido: `detail_loss` usa a participação de detalhe fino |
+| `detail_loss` sem direção e sem bordas novas | corrigido: `direction` e `edge.added_pct` |
+| Imagens idênticas descritas como mudadas | corrigido em `color_change` e `lighting_change` |
+| Opção de arquivo repetida ignorava a primeira | agora é erro |
+| Antes/depois de par não comparável mostrava PSNR e SSIM | omitidos; par não confiável leva rótulo |
+| `--answer` sem pretos esmagados; recorte descrito como quadro inteiro | corrigido |
+| `banding_region_pct` sumia do relatório | sempre emitido com a análise de cor |
+| Alerta que a referência já tem | marcado como tal |
+| Banding alto em origem comprimida | `--source-lossy`; severidade limitada a P2 (o alerta continua) |
+| Baixa resolução x redução de ruído | **não separadas**; as duas causas são citadas |
+| Compressão não detectada em PNG de vídeo | **não melhorou**; use `--source-lossy` |
+| Comparar trechos, miniaturas, guia caseiro, frametime A/B, orçamento | **não feitos** |
+
+Compatibilidade com a 3.0.0: 72 casos, 12 diferenças intencionais. As 6 novas vêm de
+`color.banding_region_pct` no relatório, do banding rebaixado em JPEG e do rodapé do antes/depois.
+Em `test_verifier.py`, duas expectativas passaram de `high_power_ratio` para `high_share_pct`.
