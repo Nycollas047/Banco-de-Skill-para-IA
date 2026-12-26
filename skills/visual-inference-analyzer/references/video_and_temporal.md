@@ -1,6 +1,6 @@
 # Vídeo e análise temporal (VIA 4, etapa 4)
 
-Experimental. Testado só com sequências sintéticas; não validado com gameplay real nem contra julgamento humano.
+Experimental. Testado com sequências sintéticas e fotos com objetos colados; não validado com gameplay real nem contra julgamento humano.
 
 ## Como as peças se ligam
 

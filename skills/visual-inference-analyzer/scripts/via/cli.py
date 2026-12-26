@@ -652,6 +652,15 @@ def _run_propose_regions(args: argparse.Namespace) -> int:
 
     if len(args.images) != 1 or args.regions is not None:
         raise ValidationError("propose_needs_one_image", "--propose-regions takes exactly one image and no --regions.")
+    ignored = [
+        flag for flag, used in (
+            ("--analyzers", args.analyzers is not None and args.analyzers != "all"), ("--out-dir", args.out_dir is not None),
+            ("--report", args.report is not None), ("--verify", args.verify is not None),
+            ("--json-out", args.json_out is not None),
+        ) if used
+    ]
+    if ignored:
+        raise ValidationError("unsupported_option", "--propose-regions runs alone; remove " + ", ".join(ignored) + ".")
     folder = args.propose_regions
     if folder.exists() and not folder.is_dir():
         raise ValidationError("invalid_out_dir", f"--propose-regions path is not a directory: {folder}")
@@ -680,9 +689,10 @@ def _multiscene_history(path: Path, style: str, evaluation: dict[str, Any]) -> d
     if path.exists():
         try:
             entries = json.loads(path.read_text(encoding="utf-8"))["entries"]
-            assert isinstance(entries, list) and all(isinstance(e, dict) and "scenes" in e for e in entries)
-        except (OSError, ValueError, KeyError, TypeError, AssertionError):
-            raise ValidationError("invalid_history", f"Not a multi-scene history file, left untouched: {path}") from None
+        except (OSError, ValueError, KeyError, TypeError):
+            entries = None
+        if not isinstance(entries, list) or not all(isinstance(e, dict) and isinstance(e.get("scenes"), dict) for e in entries):
+            raise ValidationError("invalid_history", f"Not a multi-scene history file, left untouched: {path}")
     entry = {
         "version": __version__, "style": style,
         "scenes": {s["scene"]: s["metrics_snapshot"] for s in evaluation["scenes"]},

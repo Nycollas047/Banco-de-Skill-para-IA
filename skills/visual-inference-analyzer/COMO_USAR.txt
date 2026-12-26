@@ -365,6 +365,19 @@ Se o A/B disser "not_pixel_comparable" ou "not_matched", nao use PSNR/SSIM como 
 de melhora ou piora: capture de novo da mesma posicao.
 
 
+INSPECAO, REGIOES E HISTORICO (V4)
+--------------------------------------------------------------------------------
+  --analyzers all,integrity     sinais de redimensionamento, poucos tons, overlay,
+                                serrilhado duro e barras pretas
+  --analyzers all,structure     ruido, complexidade e tipos de borda
+      mapas: --maps noise_map,complexity_map,edge_types
+  --propose-regions pasta/      sugere regioes por cor (NAO reconhece objetos);
+                                renomeie e use com --regions
+  --multiscene-history h.json   guarda os numeros de cada rodada e mostra a mudanca
+  Video: rastro (ghost_map), fade e dissolucao entram sozinhos.
+      Detalhes: references/inspection_and_regions.md
+
+
 VERIFICAR ANTES DE CONCLUIR (V4)
 --------------------------------------------------------------------------------
   --list-claims                      alegacoes que podem ser verificadas

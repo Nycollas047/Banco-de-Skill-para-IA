@@ -82,3 +82,22 @@ Imagens sintéticas; B é A com desfoque. Tempo total do processo e pico de mem�
 | + chroma | 1,3 s / 137 MB | 9,6 s / 668 MB |
 | + ssim | 1,3 s / 137 MB | 10,1 s / 791 MB |
 | `--register homography` | 1,6 s / 138 MB | 11,4 s / 720 MB |
+
+## Custo por analisador (1080p, largura padrão, mediana de 3, mesma máquina)
+
+Acréscimo sobre uma análise só com `color` (0,41 s / 105 MB; par A/B 0,62 s).
+
+| Analisador | Tempo | Memória |
+|---|---|---|
+| `spatial` | +0,12 s | +7 MB |
+| `sharpness` | +0,55 s | +60 MB |
+| `photometric`, `roi`, `tone`, `frequency` | até +0,04 s | até +1 MB |
+| `edge` | +0,09 s | 0 MB |
+| `chroma` | +0,11 s | +2 MB |
+| `integrity` | +0,10 s | +20 MB |
+| `structure` | +0,32 s | +10 MB |
+| `fidelity` (par) | +0,24 s | +27 MB |
+| `ssim` (par) | +0,38 s | +28 MB |
+
+Vídeo de 89 quadros 720p (largura 640): 11,2 s / 88 MB antes do teste de rastro, 14,6 s / 104 MB depois
+(cerca de 30% mais lento). Áudio de 10 minutos estéreo com pico real: 3,8 s / 76 MB.

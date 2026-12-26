@@ -58,9 +58,9 @@ reamostragem.
 
 | Claim | Precisa de | Bloqueios principais |
 |---|---|---|
-| `ghosting` | sequência | nunca confirmada: não há rastreamento de cópia persistente |
+| `ghosting` | sequência | teste de rastro: no máximo candidato; bloqueado sem fundo descoberto |
 | `flicker` | sequência | câmera ou cena nunca parada |
-| `shimmering` | sequência | não há detector; só instabilidade em bordas |
+| `shimmering` | sequência | não há detector; alternância de bordas sobe também com movimento |
 | `stutter`, `frame_rate` | log de frametime (`--fps-csv`) | log ilegível, curto ou com cadência de gravação; vídeo mede a gravação |
 | `dropped_frames` | vídeo ou quadros com timestamps | quadro repetido não é quadro perdido |
 | `pixel_difference` | par A/B | par não comparável |

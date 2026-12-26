@@ -27,6 +27,12 @@ combinations chosen by hand, not probabilities. Luma is Rec. 709 on encoded sRGB
 | flicker (experimental) | % of pixels changing > 8/255 and reversing on the next transition, camera still | 0-100% | medium | medium | animation, particles, moving camera | synthetic patch |
 | edge density | thin edge pixels / usable pixels (Scharr, NMS, hysteresis 0.03/0.08) | 0-100% | medium | medium | noise, texture and text count | synthetic step, flat |
 | edge width | median half-peak gradient width across edges | px | medium | low | resolution, thin double lines | soft vs hard ramp |
+| resampling trace | periodic second-difference peaks on both axes, threshold 4.5 | flag, scale candidates | - | high | smooth 2x upscale is missed; codec grid | 9 photos with known scale |
+| levels used | distinct luma levels / levels between min and max | 0-100% | low | medium | flat art, dark frames | 9 photos, posterized |
+| noise tiles | Immerkaer median per 32 px tile | 0-1 | high | high | fine texture reads as noise | synthetic |
+| complexity tiles | entropy of gradient strength per 32 px tile | 0-1 | high | medium | noise raises it | synthetic |
+| trail candidate | old position mixed with uncovered background, 0.12 < alpha < 0.85 | % of uncovered area | medium | medium | motion blur, particles, transparency | 9 photos with pasted object: 4/18 false candidates |
+| true peak | 4x interpolation, 48-tap Kaiser sinc | dBTP | - | medium | certification | tone between samples; FFmpeg within 0.1 dB |
 | edges retained / added | edges with a match within 1 px, after comparability check | 0-100% | medium | medium | sub-pixel motion, contrast near the threshold | identical, blur, shift |
 | frequency bands | share of luma variance below 0.1, 0.1-0.25, from 0.25 cycles/px (Hann FFT) | 0-100% | medium | medium | noise and aliasing look like detail | sinusoids, noise, blur |
 | periodic candidates | isolated spectral spikes | period px | medium | low | regular geometry is periodic too | sinusoid, step |

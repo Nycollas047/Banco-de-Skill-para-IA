@@ -11,7 +11,7 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
-_PROPOSAL_WIDTH = 160
+_PROPOSAL_SIDE = 160
 _CLUSTERS = 6
 _MIN_AREA_PCT = 2.0
 _SEARCH_WIDTH = 240
@@ -55,11 +55,12 @@ def _components(labels: np.ndarray) -> np.ndarray:
 
 def propose_regions(image: Image.Image, limit: int = 8) -> list[dict[str, Any]]:
     """The largest connected areas of similar color, as boolean masks at the proposal size."""
-    height = max(1, round(image.height * _PROPOSAL_WIDTH / image.width))
-    small = image.convert("RGB").resize((_PROPOSAL_WIDTH, height), Image.Resampling.BOX)
+    scale = _PROPOSAL_SIDE / max(image.size)
+    width, height = max(1, round(image.width * scale)), max(1, round(image.height * scale))
+    small = image.convert("RGB").resize((width, height), Image.Resampling.BOX)
     pixels = np.asarray(small, dtype=np.float32).reshape(-1, 3)
     distinct = len(np.unique(pixels, axis=0))
-    labels = _kmeans(pixels, min(_CLUSTERS, max(1, distinct))).reshape(height, _PROPOSAL_WIDTH)
+    labels = _kmeans(pixels, min(_CLUSTERS, max(1, distinct))).reshape(height, width)
     parts = _components(labels)
     sizes = np.bincount(parts.ravel())
     out = []
@@ -73,8 +74,8 @@ def propose_regions(image: Image.Image, limit: int = 8) -> list[dict[str, Any]]:
             {
                 "mask": mask,
                 "area_pct": round(area, 2),
-                "box_pct": [round(100.0 * xs.min() / _PROPOSAL_WIDTH, 1), round(100.0 * ys.min() / height, 1),
-                            round(100.0 * (xs.max() + 1 - xs.min()) / _PROPOSAL_WIDTH, 1),
+                "box_pct": [round(100.0 * xs.min() / width, 1), round(100.0 * ys.min() / height, 1),
+                            round(100.0 * (xs.max() + 1 - xs.min()) / width, 1),
                             round(100.0 * (ys.max() + 1 - ys.min()) / height, 1)],
                 "mean_rgb": [round(float(v)) for v in np.asarray(small)[mask].mean(axis=0)],
             }
@@ -89,7 +90,7 @@ def locate_region(reference_luma: np.ndarray, candidate_luma: np.ndarray, mask: 
     size = (width, max(1, round(h * width / w)))
 
     def shrink(array: np.ndarray) -> np.ndarray:
-        return np.asarray(Image.fromarray(array.astype(np.float32), mode="F").resize(size, Image.Resampling.BOX))
+        return np.asarray(Image.fromarray(array.astype(np.float32)).resize(size, Image.Resampling.BOX))
 
     ref, cand = shrink(reference_luma), shrink(candidate_luma)
     ys, xs = np.nonzero(shrink(mask.astype(np.float32)) > 0.5)

@@ -54,13 +54,17 @@ python3 ./scripts/analyze_visual_inference.py a.png b.png --plan         # what 
 
 **Tone, color, SSIM (opt-in):** `--analyzers all,tone,chroma,ssim` adds tonal percentiles and local contrast, hue, saturation, Lab palette and color difference, and SSIM per channel, cell and region. `--register homography` also corrects a small perspective. `--regions r.json --goals g.json` checks declared per-entity limits (`measured_pass`, `measured_fail`, `not_verifiable`). Claims: `color_change`, `lighting_change`. Read [color_tone_goals.md](./references/color_tone_goals.md): distributions are not quality, and a goals file that parses is not a goal that is met.
 
+**Input integrity and structure (opt-in):** `--analyzers all,integrity,structure` looks for traces of resampling, few tonal levels, overlay-like marks, hard stair steps and black bars, and maps noise (`noise_map`), local complexity (`complexity_map`) and edge kinds (`edge_types`). These are traces and heuristics: overlay boxes can flag scene content, a smooth upscale can go unnoticed, and edge kinds do not identify objects. Read [inspection_and_regions.md](./references/inspection_and_regions.md).
+
+**Region proposals and history:** `--propose-regions DIR` writes color-based proposals (not object detection) to edit and pass to `--regions`. In A/B with `--regions`, `located_in_candidate` says where each region's content moved. `--multiscene-history file.json` keeps the figures of each run and reports the change.
+
 ## Video and sequences
 
 `--video clip.mp4` (needs ffmpeg/ffprobe) or `--frames DIR --motion`: repeated frames, optical flow and camera motion, temporal outliers, luminance rhythm, probable hard cuts, edge versus flat alternation, trail (ghost) candidates, fades and dissolves, frame intervals with a histogram, and five maps. For a frametime log, `--maps frame_pacing --out-dir DIR` writes the graph with median, P95, P99 and stutter threshold. `--probe-only` reads metadata only. Read [video_and_temporal.md](./references/video_and_temporal.md) before interpreting: an outlier is not a flicker diagnosis, a ghost candidate is not confirmed ghosting (motion blur gives the same signal), edge alternation does not identify shimmering, and video cadence is not the game's frametime.
 
 ## Audio and audio-video
 
-`--audio file` (twice to compare): levels, clipping, silence, BS.1770 loudness, spectrum, onsets, waveform and spectrogram. `--video clip.mp4 --av-sync` (or `--video ... --audio track.wav`): time offset between sudden visual events and audio onsets. Read [audio_analysis.md](./references/audio_analysis.md): a spectrogram does not identify a sound's origin, and an offset is not causality.
+`--audio file` (twice to compare): levels, estimated true peak, clipping, silence, BS.1770 loudness (mono, stereo and declared 3.0 to 7.1), spectrum, onsets, waveform and spectrogram. `--video clip.mp4 --av-sync` (or `--video ... --audio track.wav`): time offset between sudden visual events and audio onsets. Read [audio_analysis.md](./references/audio_analysis.md): a spectrogram does not identify a sound's origin, and an offset is not causality.
 
 ## Verify before concluding
 
