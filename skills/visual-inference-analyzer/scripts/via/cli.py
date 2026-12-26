@@ -32,6 +32,7 @@ from via.diagnostics import SUPPORTED_STYLES, build_fps_diagnostics
 from via.pipeline.context import RunOptions
 from via.pipeline.images import analyze_images
 from via.pipeline.output import emit
+from via.pipeline.audio import AUDIO_MAPS, AV_MAPS, MAX_SECONDS_LIMIT
 from via.pipeline.steps import EDGE_MAPS, FREQUENCY_MAPS
 from via.pipeline.video import MAX_FRAMES_LIMIT, TEMPORAL_MAPS
 from via.visualization.colormaps import SEQUENTIAL as SEQUENTIAL_COLORMAPS
@@ -61,6 +62,8 @@ ALL_MAPS = (
     "regions",
     "registration",
     *TEMPORAL_MAPS,
+    *AUDIO_MAPS,
+    *AV_MAPS,
 )
 DEFAULT_MAPS = ("heatmap", "zoom_check")
 EXTRA_MAPS = ("keypoints", "light_flow", "binary_entropy", "diff")
@@ -348,6 +351,17 @@ def _build_parser() -> _StructuredArgumentParser:
         "--video-max-frames", type=int, default=240, help=f"Frames in the window (3..{MAX_FRAMES_LIMIT}, default 240)."
     )
     video.add_argument("--video-width", type=int, default=640, help="Analysis width, never upscales (64..1920).")
+    audio = parser.add_argument_group("v4 audio and audio-video")
+    audio.add_argument(
+        "--audio", type=Path, action="append", default=None,
+        help="Audio (or media) file; twice to compare. WAV is read natively, other formats need ffmpeg.",
+    )
+    audio.add_argument("--av-sync", action="store_true", help="With --video: relate its audio track to the picture.")
+    audio.add_argument("--audio-start", type=float, default=0.0, help="Seconds to skip (audio only).")
+    audio.add_argument(
+        "--audio-max-seconds", type=float, default=600.0,
+        help=f"Longest window, up to {MAX_SECONDS_LIMIT} s (audio only, default 600).",
+    )
     edges = parser.add_argument_group("v4 edge analysis (--analyzers edge, or all,edge)")
     edges.add_argument("--edge-operator", choices=("scharr", "sobel"), default="scharr", help="Gradient operator.")
     edges.add_argument(
@@ -395,6 +409,8 @@ def _make_plan(args: argparse.Namespace, analyzers: set[str], is_default_all: bo
         has_regions=args.regions is not None,
         has_video=args.video is not None,
         has_motion=args.motion,
+        has_audio=args.audio is not None,
+        has_av_sync=args.av_sync,
     )
 
 
@@ -403,22 +419,43 @@ def _check_frames_alone(args: argparse.Namespace) -> None:
         raise ValidationError("frames_exclusive", "--frames runs alone: do not mix it with images, FPS or radiograph.")
 
 
-def _check_sequence_options(args: argparse.Namespace) -> None:
-    """Reject option mixes that would otherwise be ignored in silence."""
+def _check_media_options(args: argparse.Namespace) -> None:
+    """Reject option mixes of video, sequence and audio inputs that would otherwise be ignored in silence."""
+    audio_window = args.audio_start != 0.0 or args.audio_max_seconds != 600.0
     if args.video is None:
-        if args.probe_only or args.video_start:
-            raise ValidationError("video_required", "--probe-only and --video-start need --video.")
+        if args.probe_only or args.video_start or args.av_sync:
+            raise ValidationError("video_required", "--probe-only, --video-start and --av-sync need --video.")
         if args.motion and args.frames is None:
             raise ValidationError("motion_needs_sequence", "--motion needs --frames (--video already includes it).")
-        if not args.motion:
+        if args.audio is None and audio_window:
+            raise ValidationError("audio_required", "--audio-start and --audio-max-seconds need --audio.")
+        if not args.motion and args.audio is None:
             return
-    if args.video is not None and (
-        args.images or args.frames is not None or args.timestamps is not None
-        or args.fps_csv is not None or args.radiograph is not None
-    ):
-        raise ValidationError(
-            "video_exclusive", "--video runs alone: do not mix it with images, frames, timestamps, FPS or radiograph."
-        )
+    if args.audio is not None:
+        limit = 2 if args.video is None else 1
+        if len(args.audio) > limit:
+            raise ValidationError("too_many_audio", f"At most {limit} --audio file(s) here, got {len(args.audio)}.")
+    if args.video is not None:
+        if audio_window:
+            raise ValidationError("bad_video_option", "With --video the audio window follows the video window.")
+        if args.probe_only and (args.audio is not None or args.av_sync):
+            raise ValidationError("video_exclusive", "--probe-only reads metadata only: drop --audio and --av-sync.")
+        if (
+            args.images or args.frames is not None or args.timestamps is not None
+            or args.fps_csv is not None or args.radiograph is not None
+        ):
+            raise ValidationError(
+                "video_exclusive",
+                "--video runs alone: do not mix it with images, frames, timestamps, FPS or radiograph.",
+            )
+    elif args.audio is not None:
+        if (
+            args.images or args.frames is not None or args.timestamps is not None
+            or args.fps_csv is not None or args.radiograph is not None
+        ):
+            raise ValidationError(
+                "audio_exclusive", "--audio runs alone or with --video: not with images, frames, FPS or radiograph."
+            )
     _check_frames_alone(args)
     unsupported = [
         flag for flag, used in (
@@ -432,7 +469,11 @@ def _check_sequence_options(args: argparse.Namespace) -> None:
         ) if used
     ]
     if unsupported:
-        raise ValidationError("unsupported_option", f"Not available for sequences yet: {', '.join(unsupported)}.")
+        raise ValidationError("unsupported_option", f"Not available for video, sequences or audio yet: {', '.join(unsupported)}.")
+    if not 0 <= args.audio_start < float("inf"):
+        raise ValidationError("bad_audio_option", "--audio-start must be zero or more seconds.")
+    if not 0 < args.audio_max_seconds <= MAX_SECONDS_LIMIT:
+        raise ValidationError("bad_audio_option", f"--audio-max-seconds must be above 0 and at most {MAX_SECONDS_LIMIT}.")
     if args.video_start < 0 or not args.video_start < float("inf"):
         raise ValidationError("bad_video_option", "--video-start must be zero or more seconds.")
     if not 3 <= args.video_max_frames <= MAX_FRAMES_LIMIT:
@@ -456,30 +497,51 @@ def _shorten_rows(payload: dict[str, Any]) -> dict[str, Any]:
     return {**payload, "sequence": short}
 
 
+def _media_maps(args: argparse.Namespace, available: tuple[str, ...], warnings: list[str]) -> set[str]:
+    """Every map of this mode by default; an explicit selection is intersected with what the mode offers."""
+    if args.analyzers != "all":
+        warnings.append("--analyzers does not apply to video, sequences or audio.")
+    explicit = args.maps is not None or args.extra_maps
+    maps = parse_maps(args.maps, args.extra_maps, args.no_overlay, args.out_dir is not None)
+    if args.out_dir is not None and args.out_dir.exists() and not args.out_dir.is_dir():
+        raise ValidationError("invalid_out_dir", f"--out-dir path exists and is not a directory: {args.out_dir}")
+    if not explicit and args.out_dir is not None and not args.no_overlay:
+        return set(available)
+    if explicit and args.out_dir is None:
+        warnings.append("--maps specified without --out-dir; no PNG overlays will be written.")
+    elif maps and not maps & set(available):
+        warnings.append(f"The maps here are: {', '.join(available)}. None was requested.")
+    return maps & set(available)
+
+
+def _emit_media(args: argparse.Namespace, payload: dict[str, Any]) -> int:
+    if args.json_out is not None:
+        atomic_write_json(payload, args.json_out)
+    print(dumps_strict_json(_shorten_rows(payload)))
+    return 0
+
+
 def _run_sequence(args: argparse.Namespace) -> int:
     payload: dict[str, Any] = {"version": __version__, "schema_version": SCHEMA_VERSION, "mode": "sequence"}
     if args.probe_only:
         payload["media"] = registry.load("media_probe")(args.video)
     else:
         warnings: list[str] = []
-        if args.analyzers != "all":
-            warnings.append("--analyzers does not apply to sequences; the motion analysis ran.")
-        explicit = args.maps is not None or args.extra_maps
-        maps = parse_maps(args.maps, args.extra_maps, args.no_overlay, args.out_dir is not None)
-        if not explicit and args.out_dir is not None and not args.no_overlay:
-            maps = set(TEMPORAL_MAPS)
-        elif explicit and args.out_dir is None:
-            warnings.append("--maps specified without --out-dir; no PNG overlays will be written.")
-        elif maps and not maps & set(TEMPORAL_MAPS):
-            warnings.append(f"For sequences the maps are: {', '.join(TEMPORAL_MAPS)}. None was requested.")
-        if args.out_dir is not None and args.out_dir.exists() and not args.out_dir.is_dir():
-            raise ValidationError("invalid_out_dir", f"--out-dir path exists and is not a directory: {args.out_dir}")
-        payload.update(registry.load("motion")(args, grid=parse_grid(args.grid), maps=maps & set(TEMPORAL_MAPS)))
+        with_audio = args.audio is not None or args.av_sync
+        available = TEMPORAL_MAPS + (AUDIO_MAPS[:-1] + AV_MAPS if with_audio else ())
+        maps = _media_maps(args, available, warnings)
+        payload.update(registry.load("motion")(args, grid=parse_grid(args.grid), maps=maps))
         payload["warnings"] = warnings + payload["warnings"]
-    if args.json_out is not None:
-        atomic_write_json(payload, args.json_out)
-    print(dumps_strict_json(_shorten_rows(payload)))
-    return 0
+    return _emit_media(args, payload)
+
+
+def _run_audio(args: argparse.Namespace) -> int:
+    payload: dict[str, Any] = {"version": __version__, "schema_version": SCHEMA_VERSION, "mode": "audio"}
+    warnings: list[str] = []
+    maps = _media_maps(args, AUDIO_MAPS, warnings)
+    payload.update(registry.load("audio")(args, maps=maps))
+    payload["warnings"] = warnings + payload["warnings"]
+    return _emit_media(args, payload)
 
 
 def _run_temporal(args: argparse.Namespace) -> int:
@@ -517,7 +579,7 @@ def _run(args: argparse.Namespace) -> int:
         raise ValidationError("conflicting_alignment", "Use --register or --auto-align, not both.")
 
     if args.plan:
-        _check_sequence_options(args)
+        _check_media_options(args)
         _check_frames_alone(args)
         analyzers, is_default_all = parse_analyzers(args.analyzers)
         if args.check_hdr:
@@ -527,9 +589,11 @@ def _run(args: argparse.Namespace) -> int:
         print(dumps_strict_json({"version": __version__, "plan": plan.to_dict()}))
         return 0
 
-    _check_sequence_options(args)
+    _check_media_options(args)
     if args.video is not None or args.motion:
         return _run_sequence(args)
+    if args.audio is not None:
+        return _run_audio(args)
 
     if args.frames is not None:
         return _run_temporal(args)
@@ -624,6 +688,7 @@ def _run(args: argparse.Namespace) -> int:
             (regions is not None, {"regions"}, "--regions"),
             (args.register is not None, {"registration"}, "--register"),
             (False, set(TEMPORAL_MAPS), "--video, or --frames with --motion"),
+            (False, set(AUDIO_MAPS) | set(AV_MAPS), "--audio, or --video with --av-sync"),
         ):
             unused = sorted(requested_maps & maps_needed)
             if unused and not present:
@@ -663,7 +728,7 @@ def run_cli(argv: Sequence[str] | None = None) -> int:
     """Execute the Visual Inference Analyzer CLI and map every failure to a structured error."""
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     wants_json = any(a in raw_argv for a in ("--json", "--summary", "--list-capabilities", "--plan")) or any(
-        a.startswith(("--query", "--frames", "--video", "--motion", "--probe-only")) for a in raw_argv
+        a.startswith(("--query", "--frames", "--video", "--motion", "--probe-only", "--audio", "--av-sync")) for a in raw_argv
     )
 
     try:

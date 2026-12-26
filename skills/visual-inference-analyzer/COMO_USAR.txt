@@ -349,6 +349,10 @@ NOVIDADES DA 3.0
       --video-start 12      comeca no segundo 12
       --video-max-frames 180  tamanho da janela (padrao 240)
       Detalhes: references/video_and_temporal.md
+  --audio som.wav           niveis, clipping, silencio, loudness, espectro
+  --audio a.wav --audio b.mp3   compara dois audios
+  --video jogo.mp4 --av-sync    atraso entre eventos da imagem e do som
+      Detalhes: references/audio_analysis.md
 
 Se o A/B disser "not_pixel_comparable" ou "not_matched", nao use PSNR/SSIM como prova
 de melhora ou piora: capture de novo da mesma posicao.

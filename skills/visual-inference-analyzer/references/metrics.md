@@ -56,3 +56,6 @@ Meaning and limits of each field: [video_and_temporal.md](video_and_temporal.md)
 | Luminance step | mean change > 3/255 |
 | Periodicity reported | ≥ 16 frames, amplitude ≥ 1/255, ≥ 50% of variation |
 | Long gap | interval > 1.5 × median |
+
+## Audio and audio-video
+Definitions, thresholds and limits are in [audio_analysis.md](audio_analysis.md).

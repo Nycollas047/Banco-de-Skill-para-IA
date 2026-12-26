@@ -27,6 +27,8 @@ INPUT_KINDS = {
     "frame_dir": "--frames",
     "video": "--video",
     "sequence": "--video, or --frames with --motion",
+    "audio": "--audio, or --video with --av-sync",
+    "av": "--video with --audio or --av-sync",
 }
 COST_TIERS = ("low", "medium", "high", "optional_heavy")
 
@@ -340,6 +342,36 @@ CAPABILITIES: tuple[Capability, ...] = (
         ),
         limitations=("Ghosting is not detected.", "Validated on synthetic sequences only."),
     ),
+    Capability(
+        name="audio",
+        category="audio",
+        purpose="Levels, clipping, silence, loudness, spectrum, onsets and A/B comparison of audio",
+        inputs=("audio",),
+        outputs=("audio",),
+        cost_tier="medium",
+        runner="via.pipeline.audio:run_audio",
+        maturity="tested",
+        stage="standalone",
+        memory_strategy="streaming",
+        assumptions=("Full scale of the file is the reference for every level.",),
+        failure_modes=("Formats other than PCM or float WAV need the ffmpeg and ffprobe binaries.",),
+        limitations=("No true-peak measurement.", "Does not identify what produced a sound."),
+    ),
+    Capability(
+        name="av_sync",
+        category="audio",
+        purpose="Time relation between sudden visual events and audio level onsets",
+        inputs=("av",),
+        outputs=("av_sync",),
+        cost_tier="medium",
+        runner="via.pipeline.audio:run_av",
+        maturity="experimental",
+        stage="standalone",
+        requirements=("module:numpy", "module:PIL", "binary:ffmpeg", "binary:ffprobe"),
+        assumptions=("The window holds at least three distinct visual and audio events.",),
+        failure_modes=("Evenly spaced events make the offset ambiguous.",),
+        limitations=("A time relation is not causality.", "Validated on synthetic material only."),
+    ),
 )
 
 _BY_NAME = {cap.name: cap for cap in CAPABILITIES}
@@ -437,6 +469,8 @@ def plan(
     has_regions: bool = False,
     has_video: bool = False,
     has_motion: bool = False,
+    has_audio: bool = False,
+    has_av_sync: bool = False,
 ) -> Plan:
     """Decide what runs from the inputs and options. Reads no file."""
     have = {
@@ -448,6 +482,8 @@ def plan(
         "frame_dir": has_frames,
         "video": has_video,
         "sequence": has_video or (has_frames and has_motion),
+        "audio": has_audio or (has_video and has_av_sync),
+        "av": has_video and (has_audio or has_av_sync),
     }
     selected: dict[str, str] = {}
     conditional: dict[str, str] = {}
@@ -456,8 +492,10 @@ def plan(
     for cap in CAPABILITIES:
         name = cap.name
         absent = [kind for kind in cap.inputs if not have[kind]]
-        if has_video and name not in ("media_probe", "motion"):
+        if has_video and name not in ("media_probe", "motion", "audio", "av_sync"):
             skipped[name] = "--video runs alone"
+        elif has_audio and not has_video and name != "audio":
+            skipped[name] = "--audio runs alone"
         elif has_frames and has_motion and name == "temporal":
             skipped[name] = "replaced by --motion"
         elif has_frames and name == "motion" and not has_motion:

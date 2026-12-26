@@ -55,6 +55,10 @@ python3 ./scripts/analyze_visual_inference.py a.png b.png --plan         # what 
 
 `--video clip.mp4` (needs ffmpeg/ffprobe) or `--frames DIR --motion`: repeated frames, optical flow and camera motion, temporal outliers, luminance rhythm, frame intervals, and four maps. `--probe-only` reads metadata only. Read [video_and_temporal.md](./references/video_and_temporal.md) before interpreting: an outlier is not a flicker diagnosis, ghosting is **not** detected, and video cadence is not the game's frametime.
 
+## Audio and audio-video
+
+`--audio file` (twice to compare): levels, clipping, silence, BS.1770 loudness, spectrum, onsets, waveform and spectrogram. `--video clip.mp4 --av-sync` (or `--video ... --audio track.wav`): time offset between sudden visual events and audio onsets. Read [audio_analysis.md](./references/audio_analysis.md): a spectrogram does not identify a sound's origin, and an offset is not causality.
+
 ## Fast 4-step workflow
 
 1. **Sanitize & run only what is needed:** Inspect the input for HUDs, YouTube chrome, or black `4:3`/ultrawide bars, then run [analyze_visual_inference.py](./scripts/analyze_visual_inference.py):

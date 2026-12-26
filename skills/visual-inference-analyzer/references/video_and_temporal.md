@@ -70,6 +70,10 @@ Com mais de 60 transições, o terminal mostra os 10 quadros com mais outliers; 
 | Stutter | log de frametime (`--fps-csv`); o vídeo mostra a cadência da gravação |
 | Compressão como causa | repetir com bitrate maior ou sem perdas |
 
+## Som
+
+`--av-sync` ou `--audio` junto do vídeo: ver [audio_analysis.md](audio_analysis.md).
+
 ## Limites
 
 - Só luminância: mudança de cor com o mesmo brilho não aparece.

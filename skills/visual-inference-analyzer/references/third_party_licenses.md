@@ -16,9 +16,17 @@ execução). Toda dependência nova deve entrar aqui antes de ser usada.
 
 | Programa | Versão testada | Licença | Uso |
 |---|---|---|---|
-| FFmpeg (`ffmpeg`, `ffprobe`) | 6.1.1 | LGPL 2.1+ ou GPL, conforme a compilação (a testada usa `--enable-gpl`) | só `--video` |
+| FFmpeg (`ffmpeg`, `ffprobe`) | 6.1.1 | LGPL 2.1+ ou GPL, conforme a compilação (a testada usa `--enable-gpl`) | `--video`; `--audio` fora de WAV |
 
 É chamado como processo separado; a skill não o inclui nem o redistribui.
+Usado também por `--audio` para formatos que não sejam WAV PCM/float.
+
+## Métodos e constantes de referência
+
+| O quê | Origem | Observação |
+|---|---|---|
+| Medida de loudness | recomendação ITU-R BS.1770 | implementação própria em NumPy |
+| Constantes para recalcular a ponderação K em outras taxas | as publicadas no libebur128 (MIT) | só os números; nenhum código copiado |
 
 ## Dados redistribuídos
 

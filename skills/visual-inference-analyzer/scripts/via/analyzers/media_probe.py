@@ -15,11 +15,10 @@ from via.core import ValidationError
 
 _TIMEOUT_S = 120
 _HDR_TRANSFERS = {"smpte2084": "PQ (ST 2084)", "arib-std-b67": "HLG"}
-# Only local files: a path or a playlist must not make ffmpeg reach the network.
 # Local files only, and only real containers: playlists (HLS, concat) could pull in other files.
 INPUT_GUARD = [
     "-protocol_whitelist", "file,pipe",
-    "-format_whitelist", "mov,matroska,avi,mpeg,mpegts,mpegvideo,flv,ogg,gif,asf,ivf,yuv4mpegpipe,h264,hevc",
+    "-format_whitelist", "mov,matroska,avi,mpeg,mpegts,mpegvideo,flv,ogg,gif,asf,ivf,yuv4mpegpipe,h264,hevc,wav,mp3,flac,aac,aiff",
 ]
 
 
@@ -35,7 +34,7 @@ def binary(name: str) -> str:
 def input_url(path: Path) -> str:
     """``file:`` form, so a name such as ``http:x`` or ``-y`` is read as a file."""
     if not path.is_file():
-        raise ValidationError("video_not_found", f"--video must be an existing file: {path}")
+        raise ValidationError("video_not_found", f"Media file not found: {path}")
     return f"file:{path.resolve()}"
 
 
@@ -71,6 +70,55 @@ def frame_timestamps_ms(path: Path) -> list[float]:
     out = _ffprobe(["-select_streams", "v:0", "-show_entries", "packet=pts_time", "-of", "csv=p=0"], input_url(path))
     stamps = [_number(line.split(",")[0]) for line in out.splitlines()]
     return sorted(value * 1000.0 for value in stamps if value is not None)
+
+
+_LOSSLESS_AUDIO = ("flac", "alac", "wavpack", "tta", "mlp", "truehd", "ape")
+
+
+def _audio_facts(stream: dict[str, Any], container: dict[str, Any]) -> dict[str, Any]:
+    codec = stream.get("codec_name") or "unknown"
+    return {
+        "codec": codec,
+        "sample_rate": _number(stream.get("sample_rate"), int) or 0,
+        "channels": _number(stream.get("channels"), int) or 0,
+        "channel_layout": stream.get("channel_layout"),
+        "bit_rate": _number(stream.get("bit_rate"), int),
+        "duration_s": _number(stream.get("duration") or container.get("duration")),
+        "start_time_s": _number(stream.get("start_time")) or 0.0,
+        "lossy_codec": None if codec == "unknown" else not (codec.startswith("pcm_") or codec in _LOSSLESS_AUDIO),
+    }
+
+
+def probe_audio(path: Path) -> dict[str, Any]:
+    """Codec, rate, channels and timing of the first audio stream of any media file."""
+    data = json.loads(_ffprobe(["-show_format", "-show_streams", "-of", "json"], input_url(path)))
+    stream = next((s for s in data.get("streams") or [] if s.get("codec_type") == "audio"), None)
+    if stream is None:
+        raise ValidationError("no_audio_stream", f"The file has no audio stream: {path.name}")
+    return _audio_facts(stream, data.get("format") or {})
+
+
+def audio_gaps_ms(path: Path) -> dict[str, Any]:
+    """Discontinuities between consecutive audio packets, as written in the file."""
+    out = _ffprobe(
+        ["-select_streams", "a:0", "-show_entries", "packet=pts_time,duration_time", "-of", "csv=p=0"],
+        input_url(path),
+    )
+    packets = []
+    for line in out.splitlines():
+        fields = line.split(",")
+        stamp = _number(fields[0])
+        length = _number(fields[1]) if len(fields) > 1 else None
+        if stamp is not None and length is not None:
+            packets.append((stamp, length))
+    packets.sort()
+    jumps = [(b[0] - a[0] - a[1]) * 1000.0 for a, b in zip(packets, packets[1:])]
+    return {
+        "packets": len(packets),
+        "gaps_over_5ms": sum(j > 5.0 for j in jumps),
+        "overlaps_over_5ms": sum(j < -5.0 for j in jumps),
+        "largest_ms": round(max(jumps, key=abs), 2) if jumps else None,
+    }
 
 
 def interval_stats(stamps_ms: list[float]) -> dict[str, Any] | None:
@@ -143,5 +191,7 @@ def probe_video(path: Path) -> dict[str, Any]:
         "declared_frames": _number(video.get("nb_frames"), int),
         "audio_streams": sum(1 for s in streams if s.get("codec_type") == "audio"),
         "start_time_s": _number(video.get("start_time")) or 0.0,
+        "container_start_time_s": _number(container.get("start_time")) or 0.0,
+        "audio": next((_audio_facts(s, container) for s in streams if s.get("codec_type") == "audio"), None),
         "origin": "unknown: the file does not say how it was captured or re-encoded",
     }

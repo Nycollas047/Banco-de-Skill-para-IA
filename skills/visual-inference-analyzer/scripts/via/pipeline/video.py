@@ -105,11 +105,12 @@ def run_video(args: Any, *, grid: tuple[int, int], maps: set[str]) -> dict[str, 
         for index, rgb in enumerate(video_frames(args.video, info, size, args.video_start, count)):
             analyzer.add(f"frame_{index:05d}", rgb)
         if all_stamps and analyzer.count:
-            first = info["start_time_s"] * 1000.0 + args.video_start * 1000.0
+            # ffmpeg counts --video-start from the start of the file, which may be before the picture starts.
+            origin = info["container_start_time_s"] * 1000.0
+            first = origin + args.video_start * 1000.0
             window = [t for t in all_stamps if t >= first - 0.5][: analyzer.count]
             if len(window) == analyzer.count:
                 stamps = window
-                origin = info["start_time_s"] * 1000.0
                 payload["window"] = {"start_ms": round(window[0] - origin, 3), "end_ms": round(window[-1] - origin, 3)}
             else:
                 warnings.append("Timestamps do not match the decoded frames one to one; timing is not reported.")
@@ -139,6 +140,10 @@ def run_video(args: Any, *, grid: tuple[int, int], maps: set[str]) -> dict[str, 
     payload["warnings"] = warnings
     if maps and args.out_dir is not None and result["status"] == "ok":
         payload["artifacts"] = _write_maps(args, analyzer, result, maps)
+    if args.video is not None and (args.audio or args.av_sync):
+        from via.pipeline.audio import run_av
+
+        run_av(args, payload, analyzer, stamps, maps)
     return payload
 
 

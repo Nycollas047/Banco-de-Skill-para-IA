@@ -122,3 +122,21 @@ Testes: 214 aprovados. Comparação com a 3.0.0 (`--added-maps luminance`): as m
 intencionais em 72 cenários. `--frames` sem `--motion` mantém a saída anterior.
 
 Detalhes e custos: [video_and_temporal.md](video_and_temporal.md).
+
+## Etapa 5 (áudio e sincronia): feita
+
+| Item | Estado |
+|---|---|
+| Leitura de WAV nativa; outros formatos via FFmpeg | implementado e testado |
+| Níveis, clipping, silêncio, espectro, onsets | implementado e testado (sinais conhecidos) |
+| Loudness BS.1770 | implementado; conferido contra `ebur128` do FFmpeg em sinais sintéticos |
+| Comparação A/B com atraso e mapa de diferença | implementado e testado |
+| Sincronia A/V por eventos | experimental; atrasos conhecidos recuperados em material sintético |
+| Correção na etapa 4: `--video-start` com imagem que começa depois do som | corrigido e testado |
+| True peak, loudness multicanal, null test, identificação de som | não implementado |
+| Evidências (`--report`) para áudio | não implementado (etapa 6) |
+| Validação com gravações reais | não feita |
+
+Testes: 251 aprovados (também em ambiente limpo). Comparação com a 3.0.0 (`--added-maps luminance`): as
+mesmas 3 diferenças intencionais em 72 cenários. Detalhes: [audio_analysis.md](audio_analysis.md).
+
