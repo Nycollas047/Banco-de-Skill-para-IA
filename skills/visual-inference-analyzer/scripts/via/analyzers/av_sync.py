@@ -34,13 +34,20 @@ def visual_events(transitions: list[dict[str, Any]], luma_means: list[float], ti
 def _match(visual: list[float], audio: np.ndarray, lag: float, tolerance: float) -> list[tuple[float, float]]:
     pairs, used = [], set()
     for v in visual:
-        order = np.argsort(np.abs(audio - (v + lag)))
-        for j in order:
-            if int(j) not in used:
-                if abs(audio[j] - (v + lag)) <= tolerance:
-                    used.add(int(j))
-                    pairs.append((v, float(audio[j])))
-                break
+        target = v + lag
+        right = int(np.searchsorted(audio, target))
+        left = right - 1
+        while left >= 0 and left in used:
+            left -= 1
+        while right < audio.size and right in used:
+            right += 1
+        near = [j for j in (left, right) if 0 <= j < audio.size]
+        if not near:
+            continue
+        j = min(near, key=lambda k: abs(audio[k] - target))
+        if abs(audio[j] - target) <= tolerance:
+            used.add(j)
+            pairs.append((v, float(audio[j])))
     return pairs
 
 

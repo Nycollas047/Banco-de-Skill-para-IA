@@ -84,7 +84,7 @@ def _audio_facts(stream: dict[str, Any], container: dict[str, Any]) -> dict[str,
         "channel_layout": stream.get("channel_layout"),
         "bit_rate": _number(stream.get("bit_rate"), int),
         "duration_s": _number(stream.get("duration") or container.get("duration")),
-        "start_time_s": _number(stream.get("start_time")) or 0.0,
+        "start_time_s": _number(stream.get("start_time")),
         "lossy_codec": None if codec == "unknown" else not (codec.startswith("pcm_") or codec in _LOSSLESS_AUDIO),
     }
 
@@ -104,19 +104,24 @@ def audio_gaps_ms(path: Path) -> dict[str, Any]:
         ["-select_streams", "a:0", "-show_entries", "packet=pts_time,duration_time", "-of", "csv=p=0"],
         input_url(path),
     )
-    packets = []
+    packets, undated = [], 0
     for line in out.splitlines():
+        if not line.strip():
+            continue
         fields = line.split(",")
         stamp = _number(fields[0])
         length = _number(fields[1]) if len(fields) > 1 else None
         if stamp is not None and length is not None:
             packets.append((stamp, length))
+        else:
+            undated += 1
     packets.sort()
     jumps = [(b[0] - a[0] - a[1]) * 1000.0 for a, b in zip(packets, packets[1:])]
     return {
         "packets": len(packets),
-        "gaps_over_5ms": sum(j > 5.0 for j in jumps),
-        "overlaps_over_5ms": sum(j < -5.0 for j in jumps),
+        "packets_without_timing": undated,
+        "gaps_over_5ms": sum(j > 5.0 for j in jumps) if jumps else None,
+        "overlaps_over_5ms": sum(j < -5.0 for j in jumps) if jumps else None,
         "largest_ms": round(max(jumps, key=abs), 2) if jumps else None,
     }
 
@@ -190,8 +195,8 @@ def probe_video(path: Path) -> dict[str, Any]:
         "duration_s": _number(video.get("duration") or container.get("duration")),
         "declared_frames": _number(video.get("nb_frames"), int),
         "audio_streams": sum(1 for s in streams if s.get("codec_type") == "audio"),
-        "start_time_s": _number(video.get("start_time")) or 0.0,
-        "container_start_time_s": _number(container.get("start_time")) or 0.0,
+        "start_time_s": _number(video.get("start_time")),
+        "container_start_time_s": _number(container.get("start_time")),
         "audio": next((_audio_facts(s, container) for s in streams if s.get("codec_type") == "audio"), None),
         "origin": "unknown: the file does not say how it was captured or re-encoded",
     }

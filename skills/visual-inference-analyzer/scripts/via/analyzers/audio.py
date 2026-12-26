@@ -321,18 +321,24 @@ class AudioAccumulator:
 
 
 def _envelope_lag(a: np.ndarray, b: np.ndarray, max_lag: int) -> tuple[int, float]:
-    """Lag in hops that best matches B to A (positive: B is later), and the correlation at that lag."""
-    size = 1 << int(np.ceil(np.log2(a.size + b.size)))
-    fa = np.fft.rfft(a - a.mean(), size)
-    fb = np.fft.rfft(b - b.mean(), size)
-    cross = np.fft.irfft(np.conj(fa) * fb, size)
-    lags = np.arange(-min(max_lag, a.size - 1), min(max_lag, b.size - 1) + 1)
-    lag = int(lags[np.argmax(cross[lags % size])])
-    x, y = (a[: b.size - lag], b[lag:]) if lag >= 0 else (a[-lag:], b[: a.size + lag])
-    n = min(x.size, y.size)
-    x, y = x[:n] - x[:n].mean(), y[:n] - y[:n].mean()
-    norm = float(np.sqrt((x * x).sum() * (y * y).sum()))
-    return lag, float((x * y).sum() / norm) if norm > 1e-9 else 0.0
+    """Lag in hops that best matches B to A (positive: B is later), and the correlation at that lag.
+
+    Each lag is scored by the correlation of the overlapping parts, so a loud stretch elsewhere does not
+    win by size. A lag must overlap at least half of the shorter envelope.
+    """
+    need = max(2, min(a.size, b.size) // 2)
+    best_lag, best = 0, -2.0
+    for lag in range(-min(max_lag, a.size - 1), min(max_lag, b.size - 1) + 1):
+        x, y = (a[: b.size - lag], b[lag:]) if lag >= 0 else (a[-lag:], b[: a.size + lag])
+        n = min(x.size, y.size)
+        if n < need:
+            continue
+        x, y = x[:n] - x[:n].mean(), y[:n] - y[:n].mean()
+        norm = float(np.sqrt(np.dot(x, x) * np.dot(y, y)))
+        score = float(np.dot(x, y)) / norm if norm > 1e-9 else 0.0
+        if score > best + 1e-12 or (score > best - 1e-12 and abs(lag) < abs(best_lag)):
+            best_lag, best = lag, score
+    return best_lag, best if best > -2.0 else 0.0
 
 
 def compare(reference: AudioAccumulator, candidate: AudioAccumulator) -> dict[str, Any]:

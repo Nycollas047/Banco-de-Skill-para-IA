@@ -38,6 +38,22 @@ Vídeo e áudio param em L2 porque nenhum analisador deles emite diagnóstico.
 
 `evidence_available` **não** quer dizer que a alegação é verdadeira.
 
+## Regras fixas
+
+São convenções do verificador, não limiares perceptivos.
+
+| Regra | Valor |
+|---|---|
+| Log de frametime só conta se foi lido (`fps:status = ok`) | — |
+| Mínimo de amostras no log | 10 |
+| Log com cadência de gravação (`fps:recording_cadence`) bloqueia `stutter` e `frame_rate` | fonte declarada como vídeo, ou intervalos quase constantes (avisos de `fps.py`) |
+| Perda de detalhe: bordas mantidas abaixo de | 95 % |
+| Perda de detalhe: variação de potência fina acima de | ±5 % |
+| Perda de detalhe: variação da pontuação de desfoque acima de | ±5 pontos |
+
+Quando o par foi alinhado com `--register`, a conclusão permitida avisa que a perda não se separa da
+reamostragem.
+
 ## Alegações
 
 | Claim | Precisa de | Bloqueios principais |
@@ -45,7 +61,7 @@ Vídeo e áudio param em L2 porque nenhum analisador deles emite diagnóstico.
 | `ghosting` | sequência | nunca confirmada: não há rastreamento de cópia persistente |
 | `flicker` | sequência | câmera ou cena nunca parada |
 | `shimmering` | sequência | não há detector; só instabilidade em bordas |
-| `stutter`, `frame_rate` | log de frametime (`--fps-csv`) | vídeo mede a gravação, não o programa |
+| `stutter`, `frame_rate` | log de frametime (`--fps-csv`) | log ilegível, curto ou com cadência de gravação; vídeo mede a gravação |
 | `dropped_frames` | vídeo ou quadros com timestamps | quadro repetido não é quadro perdido |
 | `pixel_difference` | par A/B | par não comparável |
 | `detail_loss` | par A/B + `edge` e/ou `frequency` | par não comparável; sinais em conflito são declarados |

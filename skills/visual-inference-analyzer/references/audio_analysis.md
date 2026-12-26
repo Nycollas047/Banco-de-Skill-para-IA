@@ -49,6 +49,7 @@ resultado diferiu do `ebur128` do FFmpeg em menos de 0,1 LU.
 
 - Sempre: diferença de loudness, RMS, duração, clipping e energia por banda (candidato − referência).
 - Só se os envelopes de nível combinarem (correlação ≥ 0,8): atraso, em passos de 10 ms, e mapa `audio_diff`.
+- O atraso é escolhido pela correlação do trecho sobreposto (mínimo: metade do envelope mais curto), e não pelo produto bruto, para um trecho alto em outro ponto não vencer pelo volume.
 - Não há null test amostra a amostra.
 
 ## Sincronia A/V
@@ -81,3 +82,12 @@ Relatório de evidências (`--report`) ainda não cobre áudio.
 ## Custo medido (uma VM Linux na nuvem)
 
 10 min de estéreo 48 kHz (WAV): ~2,8 s e ~80 MB, com ou sem mapas.
+
+## O que fica marcado como desconhecido
+
+| Situação | Como aparece |
+|---|---|
+| Arquivo não declara o início dos fluxos | `audio_start_minus_video_start_ms: null` (nunca 0) |
+| Pacotes sem duração | `gaps_over_5ms: null` e `packets_without_timing` |
+| Codec não identificado | tratado como possivelmente com perdas, com aviso |
+| Amostras NaN ou infinitas em WAV float | `non_finite_samples`, aviso e confiabilidade reduzida |

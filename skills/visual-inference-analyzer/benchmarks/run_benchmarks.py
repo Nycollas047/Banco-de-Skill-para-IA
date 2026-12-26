@@ -86,15 +86,20 @@ def _media_cases(tmp: Path) -> list[tuple[str, str, list[str]]]:
         cases.append((f"{seconds}s", "audio", ["--audio", str(tmp / f"a{seconds}.wav")]))
     _wav(tmp / "b60.wav", 60, 2)
     cases.append(("60s", "audio_ab", ["--audio", str(tmp / "a60.wav"), "--audio", str(tmp / "b60.wav")]))
-    if shutil.which("ffmpeg") and shutil.which("ffprobe"):
+    if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
+        print("ffmpeg/ffprobe not found: video cases are not measured.", file=sys.stderr)
+    else:
         for label in ("720p", "1080p", "4k"):
             clip = tmp / f"{label}.mp4"
-            subprocess.run(
+            made = subprocess.run(
                 ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=%dx%d:rate=30:duration=4" % SIZES[label],
                  "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=4",
                  "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(clip)],
-                check=True,
+                capture_output=True,
             )
+            if made.returncode != 0:
+                print(f"ffmpeg could not make the {label} clip (no libx264?): its video cases are not measured.", file=sys.stderr)
+                continue
             cases.append((f"{label}x120", "video", ["--video", str(clip), "--video-max-frames", "120"]))
             cases.append((f"{label}x120", "video_av_sync", ["--video", str(clip), "--video-max-frames", "120", "--av-sync"]))
     return cases
@@ -103,8 +108,9 @@ def _media_cases(tmp: Path) -> list[tuple[str, str, list[str]]]:
 def _median(cli: Path, cmd: list[str], repeats: int) -> dict:
     try:
         runs = [_measure(cli, cmd) for _ in range(repeats)]
-    except (RuntimeError, subprocess.CalledProcessError):
-        return {"wall_s": None, "cpu_s": None, "peak_rss_mb": None}
+    except (RuntimeError, subprocess.CalledProcessError) as exc:
+        # Expected when an older version lacks an option; anything else needs a look, so keep the reason.
+        return {"wall_s": None, "cpu_s": None, "peak_rss_mb": None, "error": str(exc)[:200]}
     wall, cpu, rss = (statistics.median(r[i] for r in runs) for i in range(3))
     return {"wall_s": round(wall, 2), "cpu_s": round(cpu, 2), "peak_rss_mb": round(rss)}
 
@@ -154,7 +160,7 @@ def main() -> int:
         print(f"{'size':9s} {'case':14s} {'width':5s} {'wall_s':>7s} {'cpu_s':>6s} {'rss_mb':>6s}")
         for r in rows:
             if r["wall_s"] is None:
-                print(f"{r['size']:9s} {r['case']:14s} {r['analysis_width']:5s}  not available in this version")
+                print(f"{r['size']:9s} {r['case']:14s} {r['analysis_width']:5s}  FAILED: {r.get('error')}")
                 continue
             print(f"{r['size']:9s} {r['case']:14s} {r['analysis_width']:5s} {r['wall_s']:7.2f} {r['cpu_s']:6.2f} {r['peak_rss_mb']:6d}")
     return 0

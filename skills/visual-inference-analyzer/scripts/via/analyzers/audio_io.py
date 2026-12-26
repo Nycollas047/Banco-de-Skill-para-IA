@@ -64,9 +64,11 @@ def _wav_header(path: Path) -> dict[str, Any] | None:
                 handle.seek(length + length % 2, 1)
 
 
-def _decode(raw: bytes, tag: int, bits: int) -> np.ndarray:
+def _decode(raw: bytes, tag: int, bits: int, info: dict[str, Any] | None = None) -> np.ndarray:
     if tag == _FLOAT:
         samples = np.frombuffer(raw, dtype="<f4" if bits == 32 else "<f8").astype(np.float32)
+        if info is not None:
+            info["non_finite_samples"] += int(samples.size - np.count_nonzero(np.isfinite(samples)))
         return np.nan_to_num(samples, nan=0.0, posinf=8.0, neginf=-8.0).clip(-8.0, 8.0)
     if bits == 8:
         return (np.frombuffer(raw, dtype=np.uint8).astype(np.float32) - 128.0) / 128.0
@@ -80,7 +82,9 @@ def _decode(raw: bytes, tag: int, bits: int) -> np.ndarray:
     return value.astype(np.float32) / 8388608.0
 
 
-def _wav_blocks(path: Path, header: dict[str, Any], start_s: float, max_s: float) -> Iterator[np.ndarray]:
+def _wav_blocks(
+    path: Path, header: dict[str, Any], start_s: float, max_s: float, info: dict[str, Any]
+) -> Iterator[np.ndarray]:
     rate, align, channels = header["rate"], header["align"], header["channels"]
     first = min(header["frames"], int(round(start_s * rate)))
     remaining = min(header["frames"] - first, int(round(max_s * rate)))
@@ -92,10 +96,12 @@ def _wav_blocks(path: Path, header: dict[str, Any], start_s: float, max_s: float
             if frames == 0:
                 break
             remaining -= frames
-            yield _decode(raw[: frames * align], header["tag"], header["bits"]).reshape(-1, channels)
+            yield _decode(raw[: frames * align], header["tag"], header["bits"], info).reshape(-1, channels)
 
 
-def _ffmpeg_blocks(path: Path, rate: int, channels: int, start_s: float, max_s: float) -> Iterator[np.ndarray]:
+def _ffmpeg_blocks(
+    path: Path, rate: int, channels: int, start_s: float, max_s: float, info: dict[str, Any]
+) -> Iterator[np.ndarray]:
     """Sample 0 of the output is ``start_s`` on the file timeline: silence fills a late or gapped stream."""
     from via.analyzers.media_probe import INPUT_GUARD, binary
 
@@ -110,7 +116,8 @@ def _ffmpeg_blocks(path: Path, rate: int, channels: int, start_s: float, max_s: 
     align = 4 * channels
     with tempfile.TemporaryFile() as errors:
         process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=errors)
-        watchdog = threading.Timer(_DECODE_TIMEOUT_S, process.kill)
+        timed_out = threading.Event()
+        watchdog = threading.Timer(_DECODE_TIMEOUT_S, lambda: (timed_out.set(), process.kill()))
         watchdog.start()
         try:
             assert process.stdout is not None
@@ -119,8 +126,10 @@ def _ffmpeg_blocks(path: Path, rate: int, channels: int, start_s: float, max_s: 
                 frames = len(raw) // align
                 if frames == 0:
                     break
-                yield _decode(raw[: frames * align], _FLOAT, 32).reshape(-1, channels)
+                yield _decode(raw[: frames * align], _FLOAT, 32, info).reshape(-1, channels)
             process.wait()
+            if timed_out.is_set():
+                raise ValidationError("audio_decode_error", f"ffmpeg: stopped at the {_DECODE_TIMEOUT_S:g} s time limit.")
             if process.returncode != 0:
                 errors.seek(0)
                 lines = errors.read().decode("utf-8", "replace").strip().splitlines()
@@ -146,13 +155,14 @@ def open_audio(
             "codec": f"pcm {'float' if header['tag'] == _FLOAT else 'int'}{header['bits']}",
             "sample_rate": header["rate"], "channels": header["channels"],
             "duration_s": round(header["frames"] / header["rate"], 6), "start_time_s": 0.0,
-            "lossy_codec": False, "truncated_file": header["truncated"],
+            "lossy_codec": False, "truncated_file": header["truncated"], "non_finite_samples": 0,
         }
-        return info, _wav_blocks(path, header, start_s, max_s)
+        return info, _wav_blocks(path, header, start_s, max_s, info)
 
     from via.analyzers.media_probe import probe_audio
 
     info = probe_audio(path)
     _check(info["sample_rate"], info["channels"])
     info = {"file": path.name, "read_by": "ffmpeg", **info}
-    return info, _ffmpeg_blocks(path, info["sample_rate"], info["channels"], start_s, max_s)
+    info["non_finite_samples"] = 0
+    return info, _ffmpeg_blocks(path, info["sample_rate"], info["channels"], start_s, max_s, info)

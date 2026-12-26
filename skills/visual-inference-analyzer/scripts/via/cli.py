@@ -632,7 +632,7 @@ def _run(args: argparse.Namespace) -> int:
         return _run_temporal(args)
 
     if not args.images and args.fps_csv is None and args.radiograph is None:
-        if args.claims:
+        if args.claims and args.report is None and not args.summary and not args.query and args.json_out is None:
             # Nothing to analyze: every claim that needs input is refused with what it lacks.
             print(dumps_strict_json({"analysis_id": None, **verify(None, args.claims)}))
             return 0

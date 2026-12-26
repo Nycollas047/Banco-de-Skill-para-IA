@@ -23,6 +23,20 @@ def accumulate(path: Path, start_s: float, max_s: float, *, force_ffmpeg: bool =
     return info, acc
 
 
+def _input_warnings(name: str, info: dict[str, Any]) -> list[str]:
+    found = []
+    if info.get("lossy_codec"):
+        found.append(f"{name}: lossy codec; clipping and high-frequency content may differ from the source.")
+    elif info.get("lossy_codec") is None:
+        found.append(f"{name}: the codec was not identified, so lossy compression cannot be excluded.")
+    if info.get("non_finite_samples"):
+        found.append(
+            f"{name}: {info['non_finite_samples']} samples were not finite numbers and were replaced; "
+            "levels and loudness describe the replaced signal."
+        )
+    return found
+
+
 def _targets(args: Any, stem: str, artifacts: dict[str, str]):
     args.out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -43,7 +57,9 @@ def _write_audio_maps(
     usable = [(p, a, r) for p, a, r in items if r["status"] == "ok"]
     if not usable:
         return artifacts
-    for index, (path, acc, result) in enumerate(usable):
+    for index, (path, acc, result) in enumerate(items):
+        if result["status"] != "ok":
+            continue
         target = _targets(args, path.stem or "audio", artifacts)
         suffix = "" if len(items) == 1 else f"_{'ab'[index]}"
         if "waveform" in maps:
@@ -73,8 +89,7 @@ def run_audio(args: Any, *, maps: set[str]) -> dict[str, Any]:
         result = acc.result()
         entries.append({"media": info, "audio": result})
         items.append((path, acc, result))
-        if info.get("lossy_codec"):
-            warnings.append(f"{path.name}: lossy codec; clipping and high-frequency content may differ from the source.")
+        warnings += _input_warnings(path.name, info)
         if info.get("truncated_file"):
             warnings.append(f"{path.name}: the file is shorter than its header says.")
         if result["status"] != "ok":
@@ -121,10 +136,13 @@ def run_av(args: Any, payload: dict[str, Any], analyzer: Any, stamps_ms: list[fl
         if media["audio"] is None:
             sync["reason"] = "the video has no audio stream"
             return
-        audio_start = media["audio"]["start_time_s"] - media["start_time_s"]
+        starts = (media["audio"]["start_time_s"], media["start_time_s"])
+        audio_start = None if None in starts else starts[0] - starts[1]
+        if audio_start is None:
+            sync["limitations"].append("The file does not declare both stream start times: the start offset is unknown.")
         audio_duration = media["audio"]["duration_s"]
         sync["streams"] = {
-            "audio_start_minus_video_start_ms": round(audio_start * 1000.0, 1),
+            "audio_start_minus_video_start_ms": None if audio_start is None else round(audio_start * 1000.0, 1),
             "audio_minus_video_duration_ms": (
                 None if audio_duration is None or media["duration_s"] is None
                 else round((audio_duration - media["duration_s"]) * 1000.0, 1)
@@ -135,7 +153,7 @@ def run_av(args: Any, payload: dict[str, Any], analyzer: Any, stamps_ms: list[fl
         sync["reason"] = "needs video timestamps and at least 3 frames"
         return
 
-    base = media["container_start_time_s"] * 1000.0
+    base = (media["container_start_time_s"] or 0.0) * 1000.0
     times = [(t - base) / 1000.0 for t in stamps_ms]
     frame_s = float(sorted(b - a for a, b in zip(times, times[1:]))[(len(times) - 1) // 2])
     # One extra second on each side, so a shifted sound is still inside the window.
@@ -145,6 +163,7 @@ def run_av(args: Any, payload: dict[str, Any], analyzer: Any, stamps_ms: list[fl
     result = acc.result()
     payload["audio"] = result
     payload["audio_media"] = info
+    payload["warnings"] += _input_warnings(info["file"], info)
     payload["audio_window_s"] = [round(start, 3), round(start + result["duration_analyzed_s"], 3)]
     if result["status"] != "ok":
         sync["reason"] = "no audio samples in the video window"

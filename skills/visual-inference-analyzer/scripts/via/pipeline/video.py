@@ -106,7 +106,7 @@ def run_video(args: Any, *, grid: tuple[int, int], maps: set[str]) -> dict[str, 
             analyzer.add(f"frame_{index:05d}", rgb)
         if all_stamps and analyzer.count:
             # ffmpeg counts --video-start from the start of the file, which may be before the picture starts.
-            origin = info["container_start_time_s"] * 1000.0
+            origin = (info["container_start_time_s"] or 0.0) * 1000.0
             first = origin + args.video_start * 1000.0
             window = [t for t in all_stamps if t >= first - 0.5][: analyzer.count]
             if len(window) == analyzer.count:

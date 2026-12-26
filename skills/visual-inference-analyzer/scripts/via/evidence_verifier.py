@@ -22,6 +22,15 @@ from via.core import ValidationError
 
 VERIFIER_VERSION = 1
 _BLUR_INCONCLUSIVE = (15.0, 22.0)
+# Rules of this verifier, not perceptual thresholds (references/evidence_model.md).
+_MIN_LOG_SAMPLES = 10
+_EDGES_KEPT_PCT = 95.0
+_FINE_POWER_TOLERANCE = 0.05
+_BLUR_SCORE_STEP = 5.0
+_REASON_TEXT = {
+    "compression_may_alter_this_metric": "lossy or unidentified codec, the source may differ",
+    "non_finite_samples_replaced": "samples that were not numbers were replaced before measuring",
+}
 _MAX_REPORT_BYTES = 20_000_000
 
 
@@ -118,7 +127,7 @@ class Facts:
             found.append("frame_sequence")
         if self.value("seq:timing.median_ms") is not None:
             found.append("video_timestamps")
-        if self.ids("fps:"):
+        if self.value("fps:status") == "ok":
             found.append("frametime_log")
         if any(i.startswith("audio") for i in self.measurements):
             found.append("audio_signal")
@@ -170,7 +179,9 @@ def _flicker(f: Facts) -> dict[str, Any]:
     static = f.value("seq:instability.static_flicker_mean_pct")
     if static is None:
         return _out(
-            "blocked", "The camera or scene never held still, so reversing changes cannot be separated from motion.",
+            "blocked",
+            "No three consecutive frames had a confirmed still view (it was moving, or too little could be tracked "
+            "to confirm that it was not), so reversing changes cannot be separated from motion.",
             "Temporal outliers can be reported with their location; calling them flicker is not supported.",
             evidence=f.ids("seq:instability."),
         )
@@ -195,13 +206,43 @@ def _shimmering(f: Facts) -> dict[str, Any]:
     )
 
 
+def _log_problem(f: Facts) -> tuple[str, str] | None:
+    """Why a frametime log that was given cannot speak for the program: (reason, allowed conclusion)."""
+    if f.value("fps:status") != "ok":
+        return (
+            "The frametime log could not be read or holds no valid samples.",
+            "Nothing about frame times can be stated from this file.",
+        )
+    cadence = f.value("fps:recording_cadence")
+    if cadence:
+        cause = "it was declared to come from a video" if cadence == "declared_video_source" else "its intervals are nearly constant"
+        return (
+            f"The log may hold the cadence of a recording ({cause}).",
+            "Quote the figures as the cadence of the file. Confirm it was captured from the running program "
+            "before calling them its frame rate or ruling out stutter.",
+        )
+    if (f.value("fps:sample_count") or 0) < _MIN_LOG_SAMPLES:
+        return (
+            f"The log has fewer than {_MIN_LOG_SAMPLES} samples.",
+            "List the recorded frame times; they do not describe how the program runs.",
+        )
+    return None
+
+
 def _stutter(f: Facts) -> dict[str, Any]:
     found = f.available()
-    if "frametime_log" in found:
+    if any(i.startswith("fps:") for i in f.measurements):
+        if problem := _log_problem(f):
+            return _out(
+                "blocked", *problem,
+                evidence=[i for i in ("fps:status", "fps:recording_cadence", "fps:sample_count") if f.value(i) is not None],
+            )
+        averaged = f.value("fps:derived_from_fps")
         return _out(
             "evidence_available", "A frametime log was analyzed.",
             "Report the spikes and pacing figures of the log; the log does not give their cause.",
             evidence=f.ids("fps:"),
+            caveats=["The log stores FPS values, not frame times; short stutters may be averaged away."] if averaged else (),
         )
     if "video_timestamps" in found:
         return _out(
@@ -288,17 +329,17 @@ def _detail_loss(f: Facts) -> dict[str, Any]:
         ratio = f.value(f"{candidate}:frequency.high_power_ratio")
         if ratio is not None and not resampled:
             evidence.append(f"{candidate}:frequency.high_power_ratio")
-            if abs(ratio - 1) > 0.05:
+            if abs(ratio - 1) > _FINE_POWER_TOLERANCE:
                 directions[f"{candidate} fine-scale power"] = "less" if ratio < 1 else "more"
         kept = f.value(f"{candidate}:edge.retained_pct")
         if kept is not None:
             evidence.append(f"{candidate}:edge.retained_pct")
-            if kept < 95:
+            if kept < _EDGES_KEPT_PCT:
                 directions[f"{candidate} edges kept"] = "less"
         before, after = f.value("img1:sharpness.blur_score"), f.value(f"{candidate}:sharpness.blur_score")
         if before is not None and after is not None:
             evidence += ["img1:sharpness.blur_score", f"{candidate}:sharpness.blur_score"]
-            if abs(after - before) > 5:
+            if abs(after - before) > _BLUR_SCORE_STEP:
                 directions[f"{candidate} blur score"] = "less" if after > before else "more"
         if resampled:
             caveats.append(f"{candidate} was resampled by registration, which lowers fine detail by itself.")
@@ -312,7 +353,12 @@ def _detail_loss(f: Facts) -> dict[str, Any]:
     elif directions:
         allowed = "Say which measurements show less or more detail, and check the maps before naming a cause."
     else:
-        allowed = "No measured change above the thresholds; small local losses can still exist."
+        allowed = (
+            f"No measured change above the rules (edges kept below {_EDGES_KEPT_PCT:g} %, fine-scale power "
+            f"±{_FINE_POWER_TOLERANCE:.0%}, blur score ±{_BLUR_SCORE_STEP:g}); small local losses can still exist."
+        )
+    if any(f.value(f"{c}:registration.applied") for c in _comparable(f)):
+        allowed += " A loss cannot be separated from the resampling done to align the pair."
     return _out(
         "evidence_available", "The pair was judged comparable.", allowed, evidence=list(dict.fromkeys(evidence)),
         caveats=list(dict.fromkeys(caveats)),
@@ -398,7 +444,11 @@ def _audio_metric(name: str, cannot: str, allowed: str) -> Callable[[Facts], dic
         evidence = f.named(name)
         if not evidence:
             return _out("blocked", "The window is too short, silent or in an unsupported layout.", cannot)
-        caveats = [f"{e.split(':')[0]}: lossy codec, the source may differ." for e in evidence if f.measurements[e]["reliability"]["level"] == "reduced"]
+        caveats = [
+            f"{e.split(':')[0]}: {_REASON_TEXT.get(reason, reason)}."
+            for e in evidence if f.measurements[e]["reliability"]["level"] == "reduced"
+            for reason in f.measurements[e]["reliability"]["reasons"]
+        ]
         return _out("evidence_available", "Measured on the decoded samples.", allowed, evidence=evidence, caveats=caveats)
 
     return check

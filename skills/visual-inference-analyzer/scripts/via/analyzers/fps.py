@@ -337,6 +337,18 @@ def _parse_positive_float(raw_val: str, delimiter: str) -> float | None:
     return v
 
 
+_RECORDING_WARNINGS = (
+    ("Source hint indicates a video", "declared_video_source"),
+    ("Constant container-like frame cadence", "constant_video_like_cadence"),
+    ("Near-zero frametime variance", "constant_video_like_cadence"),
+)
+
+
+def recording_cadence(warnings: list[str]) -> str | None:
+    """Why this log may hold the cadence of a recording instead of frames a program rendered."""
+    return next((kind for prefix, kind in _RECORDING_WARNINGS if any(w.startswith(prefix) for w in warnings)), None)
+
+
 def _hint_suggests_video(source_hint: str) -> bool:
     low = source_hint.strip().lower()
     return any(tok in low for tok in _VIDEO_HINT_TOKENS)

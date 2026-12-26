@@ -289,6 +289,16 @@ def build_report(payload: dict[str, Any], environment: dict[str, Any] | None = N
                     "reliability": {"level": "insufficient" if value is None else "normal", "reasons": []},
                     "limitations": fps.get("warnings", []), "artifact": None,
                 }
+        from via.analyzers.fps import recording_cadence  # lazy: only reports with a log load it
+
+        cadence = recording_cadence(fps.get("warnings") or [])
+        if cadence:
+            measured["fps:recording_cadence"] = {
+                "id": "fps:recording_cadence", "level": "L1", "name": "recording_cadence", "value": cadence,
+                "unit": "category", "method": "declared source or constant cadence (references/evidence_model.md)",
+                "region": "capture log", "parameters": {}, "input": "fps",
+                "reliability": {"level": "normal", "reasons": []}, "limitations": [], "artifact": None,
+            }
         limitations.append("A frametime log is not visual temporal evidence.")
         by_diag = {}
         for diag in fps_diag.get("probable_diagnoses", []):

@@ -56,13 +56,18 @@ def _get(source: Any, path: str) -> Any:
     return source
 
 
+def _may_be_lossy(media: dict[str, Any]) -> bool:
+    """True unless the codec is known to be lossless; an unidentified codec is not assumed lossless."""
+    return bool(media) and media.get("lossy_codec") is not False
+
+
 class _Builder:
     def __init__(self) -> None:
         self.measurements: list[dict[str, Any]] = []
 
     def add(
         self, prefix: str, metric: str, value: Any, unit: str, method: str, region: str, *, lossy: bool,
-        missing_is_insufficient: bool = False,
+        missing_is_insufficient: bool = False, doubts: tuple[str, ...] = (),
     ) -> None:
         if value is None and not missing_is_insufficient:
             return
@@ -70,6 +75,8 @@ class _Builder:
         level = "normal"
         if lossy and metric.startswith(_COMPRESSION_SENSITIVE):
             level, reasons = "reduced", ["compression_may_alter_this_metric"]
+        if doubts:
+            level, reasons = "reduced", reasons + list(doubts)
         if value is None:
             level, reasons = "insufficient", reasons + ["not_measurable"]
         self.measurements.append(
@@ -83,14 +90,18 @@ class _Builder:
     def audio(self, prefix: str, audio: dict[str, Any], media: dict[str, Any]) -> None:
         if audio.get("status") != "ok":
             return
-        lossy = bool(media.get("lossy_codec"))
+        lossy = _may_be_lossy(media)
+        doubts = ("non_finite_samples_replaced",) if media.get("non_finite_samples") else ()
         method = "streaming audio analyzer (references/audio_analysis.md)"
         for metric, (unit, _) in _AUDIO.items():
-            self.add(prefix, metric, _get(audio, metric), unit, method, "analyzed window", lossy=lossy)
+            self.add(prefix, metric, _get(audio, metric), unit, method, "analyzed window", lossy=lossy, doubts=doubts)
         for index, channel in enumerate(audio["levels"]["channels"], start=1):
             for name in ("peak_dbfs", "rms_dbfs", "crest_db"):
                 unit = "dB" if name == "crest_db" else "dBFS"
-                self.add(prefix, f"levels.ch{index}.{name}", channel[name], unit, method, f"channel {index}", lossy=lossy)
+                self.add(
+                    prefix, f"levels.ch{index}.{name}", channel[name], unit, method, f"channel {index}",
+                    lossy=lossy, doubts=doubts,
+                )
 
 
 def build_media_report(payload: dict[str, Any]) -> dict[str, Any]:
@@ -106,7 +117,7 @@ def build_media_report(payload: dict[str, Any]) -> dict[str, Any]:
         for index, entry in enumerate(entries, start=1):
             prefix = "audio" if len(entries) == 1 else f"audio{index}"
             media = entry.get("media") or {}
-            inputs.append({"id": prefix, "name": media.get("file"), "kind": "audio", "lossy_compression": bool(media.get("lossy_codec"))})
+            inputs.append({"id": prefix, "name": media.get("file"), "kind": "audio", "lossy_compression": _may_be_lossy(media)})
             build.audio(prefix, entry.get("audio") or {}, media)
         comparison = payload.get("comparison")
         if comparison and comparison.get("status") == "ok":
@@ -135,6 +146,8 @@ def build_media_report(payload: dict[str, Any]) -> dict[str, Any]:
         )
         for key in ("codec", "width", "height", "average_fps", "duration_s"):
             build.add("media", key, media.get(key), "see method", "declared by the container (ffprobe)", "file", lossy=False)
+        if not video:
+            limitations.append("A lossless frame file format does not show that the frames were never lossy compressed.")
         sequence = payload.get("sequence") or {}
         limitations.extend(sequence.get("limitations", []))
         if sequence.get("status") == "ok":
@@ -147,7 +160,7 @@ def build_media_report(payload: dict[str, Any]) -> dict[str, Any]:
                 )
         audio_media = payload.get("audio_media") or {}
         if payload.get("audio"):
-            inputs.append({"id": "audio", "name": audio_media.get("file"), "kind": "audio", "lossy_compression": bool(audio_media.get("lossy_codec"))})
+            inputs.append({"id": "audio", "name": audio_media.get("file"), "kind": "audio", "lossy_compression": _may_be_lossy(audio_media)})
             build.audio("audio", payload["audio"], audio_media)
         sync = payload.get("av_sync")
         if sync:
