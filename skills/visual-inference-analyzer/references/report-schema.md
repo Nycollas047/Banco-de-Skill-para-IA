@@ -40,10 +40,14 @@ Same shape and flags (`--report`, `--summary`, `--query`), built by `evidence_me
 
 Per-frame rows are not measurements; they are in `--json-out`.
 
+`not_measured[]` (media reports) lists what could not be measured as `{id, value: null, not_measured_because}`.
+
 ## Verification
 
 `--verify claim1,claim2` answers whether usable evidence exists for each claim; `--from-report r.json`
-does it on a saved report. See [evidence_model.md](evidence_model.md).
+does it on a saved report. Each claim also carries `reading` (neutral name of the status) and `verdict_allowed: false`,
+and the output starts with `answer_contract`. `--answer` returns, in this order: `answer_contract`, `brief`, `facts`,
+`not_measured`, `claims`. See [evidence_model.md](evidence_model.md).
 
 ## Capture environment sidecar (one per image, same order)
 

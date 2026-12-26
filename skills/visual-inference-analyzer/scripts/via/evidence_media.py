@@ -50,6 +50,14 @@ _LOSSLESS_VIDEO = ("ffv1", "png", "rawvideo", "huffyuv", "utvideo", "qtrle")
 _COMPRESSION_SENSITIVE = ("instability.", "duplicates.", "spectrum.highest_content_hz", "clipping.runs")
 
 
+_WHY_ABSENT = {
+    "loudness.integrated_lkfs": "the window is shorter than a loudness block, silent, or in an unsupported layout",
+    "duplicates.unique_content_fps": "there are no frame timestamps",
+    "events.offset_ms": "no single offset could be established",
+    "streams.audio_start_minus_video_start_ms": "the file does not declare both start times",
+}
+
+
 def _get(source: Any, path: str) -> Any:
     for key in path.split("."):
         source = source.get(key) if isinstance(source, dict) else None
@@ -64,12 +72,18 @@ def _may_be_lossy(media: dict[str, Any]) -> bool:
 class _Builder:
     def __init__(self) -> None:
         self.measurements: list[dict[str, Any]] = []
+        self.absent: list[dict[str, Any]] = []
+
+    def missing(self, evidence_id: str, because: str) -> None:
+        self.absent.append({"id": evidence_id, "value": None, "not_measured_because": because})
 
     def add(
         self, prefix: str, metric: str, value: Any, unit: str, method: str, region: str, *, lossy: bool,
         missing_is_insufficient: bool = False, doubts: tuple[str, ...] = (),
     ) -> None:
         if value is None and not missing_is_insufficient:
+            if metric in _WHY_ABSENT and prefix != "av":
+                self.missing(f"{prefix}:{metric}", _WHY_ABSENT[metric])
             return
         reasons = []
         level = "normal"
@@ -165,6 +179,13 @@ def build_media_report(payload: dict[str, Any]) -> dict[str, Any]:
         sync = payload.get("av_sync")
         if sync:
             limitations.extend(sync.get("limitations", []))
+            if _get(sync, "events.offset_ms") is None:
+                build.missing("av:events.offset_ms", sync.get("reason") or _WHY_ABSENT["events.offset_ms"])
+            streams = sync.get("streams")
+            if streams and streams.get("audio_start_minus_video_start_ms") is None:
+                build.missing("av:streams.audio_start_minus_video_start_ms", _WHY_ABSENT["streams.audio_start_minus_video_start_ms"])
+            if streams and (streams.get("audio_packets") or {}).get("gaps_over_5ms", 0) is None:
+                build.missing("av:streams.audio_packets.gaps_over_5ms", "audio packets carry no duration")
             for metric, (unit, _) in _AV.items():
                 if metric == "events.matched" and sync.get("status") != "ok":
                     continue
@@ -190,6 +211,7 @@ def build_media_report(payload: dict[str, Any]) -> dict[str, Any]:
         "limitations": list(dict.fromkeys(limitations)),
         "artifacts": artifacts,
         "unresolved_evidence": [],
+        "not_measured": build.absent,
         "confidence": {
             "value": None, "type": "heuristic",
             "explanation": "Rule-based limits only. Sequence and audio measurements were not validated on real captures.",

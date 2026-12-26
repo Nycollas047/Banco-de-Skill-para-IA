@@ -363,6 +363,10 @@ VERIFICAR ANTES DE CONCLUIR (V4)
   --list-claims                      alegacoes que podem ser verificadas
   --verify ghosting,detail_loss      ha evidencia para afirmar isso?
   --from-report r.json --verify ...  confere um relatorio salvo, sem reanalisar
+  --answer                           visao para responder alguem: o que pode e o que
+                                     nao pode ser afirmado vem antes dos numeros
+  --exclude-rect x,y,w,h             tira HUD e legendas da analise (em %); eles
+                                     podem disparar o alerta de halo sozinhos
   --report / --summary / --query     valem tambem para --video, --motion e --audio
 
   Respostas possiveis:

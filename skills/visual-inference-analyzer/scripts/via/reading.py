@@ -1,0 +1,225 @@
+"""How a result is meant to be read, kept in one place for every output.
+
+A number is easy to misread, above all by an agent that copies it into an answer. So each headline
+measurement says what it is and what it is not, each claim carries the sentence that must never be
+said, and the answer contract built from them comes before any number.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+# Neutral names: none of them sounds like a verdict. The verifier keeps ``status`` for compatibility.
+STATUS_READING = {
+    "evidence_available": "has_usable_measurements",
+    "blocked": "blocked_by_condition",
+    "insufficient_evidence": "missing_input",
+    "not_verifiable": "no_instrument",
+}
+
+# measurement id without its input prefix: (reads as, do not read as)
+READING: dict[str, tuple[str, str]] = {
+    "sharpness.blur_score": (
+        "softness heuristic, 0-100, higher is softer",
+        "a diagnosis of blur; 15-22 says nothing, and depth of field, fog and art style raise it",
+    ),
+    "sharpness.oversharpening_score_0_100": (
+        "halo and edge overshoot heuristic, 0-100",
+        "proof that a sharpening filter was applied; on-screen text and HUD alone can raise it",
+    ),
+    "sharpness.estimated_noise_sigma": ("high-frequency residue in flat areas", "identified film grain or sensor noise"),
+    "color.banding_score": ("stair steps inside smooth gradients, 0-1", "confirmed bit-depth banding"),
+    "fidelity.psnr_db": ("pixel error on a log scale", "perceived quality"),
+    "fidelity.ssim_lite": ("structural similarity of luma, 1 is identical", "the percentage of quality kept"),
+    "edge.retained_pct": ("reference edges still found in the candidate", "the share of objects or detail that survived"),
+    "edge.added_pct": ("candidate edges absent from the reference", "new real detail; noise and halos add edges"),
+    "frequency.high_power_ratio": ("fine-scale variance, candidate over reference", "a quality ratio"),
+    "registration.applied": ("the candidate was resampled to align it", "a property of the captured image"),
+    "frame_count": ("frames that were analyzed", "frames the file or program has"),
+    "duplicates.count": ("frames nearly identical to the one before", "dropped frames; a still scene counts too"),
+    "duplicates.unique_content_fps": ("new content per second of the recording", "the frame rate of the game or program"),
+    "average_fps": ("frame rate the container declares", "the frame rate of the game or program"),
+    "timing.median_ms": ("typical interval between recorded frames", "the frame time of the game or program"),
+    "timing.long_gaps": ("recorded intervals above 1.5 times the median", "game stutter"),
+    "instability.mean_outlier_pct": ("pixels unlike both motion-compensated neighbours", "a percentage of artifacts or shimmering"),
+    "instability.static_flicker_mean_pct": ("changes that reverse on the next frame while still", "confirmed flicker"),
+    "clipping.runs": ("stretches stuck at full scale", "zero does not mean the source was never clipped"),
+    "loudness.integrated_lkfs": ("gated loudness of the analyzed window", "sound pressure in dB or how loud it will be played"),
+    "spectrum.highest_content_hz": ("highest frequency with content", "proof of lossy compression"),
+    "events.offset_ms": ("delay between paired visual and sound events", "causality, or the latency of a system"),
+    "streams.audio_start_minus_video_start_ms": ("start offset the file declares", "the offset a viewer perceives"),
+    "hdr.peak_nits": ("luminance encoded in the file", "what a screen shows"),
+    "status": ("whether the frametime log could be read", "a result about performance"),
+    "avg_fps": ("average rate of the frame times in the log", "a rate measured by VIA on the screen"),
+    "fps_1_pct_low": ("99th percentile frame time, as a rate", "the same figure other tools call 1% low"),
+    "stutter_count": ("frames far above the median in the log", "the cause of a stutter"),
+    "recording_cadence": ("the log may describe a recording", "a property of the program"),
+}
+
+# claim: what no result of this tool can justify saying
+NEVER_SAY = {
+    "ghosting": "That there is ghosting, or that there is none.",
+    "flicker": "That flicker is confirmed or absent, or what causes it.",
+    "shimmering": "That a number confirms or rules out shimmering.",
+    "stutter": "What causes a stutter, or that a video shows the stutter of the program.",
+    "frame_rate": "A frame rate taken from a video, a screenshot or an on-screen counter, as if VIA measured it.",
+    "dropped_frames": "That a repeated frame was a dropped frame.",
+    "pixel_difference": "That pixel error equals visible or perceived quality loss.",
+    "detail_loss": "Which setting or technique caused a change, or that the candidate is worse.",
+    "quality_better": "Which one is better.",
+    "blur": "That the image is out of focus or badly rendered because of the score.",
+    "hdr_brightness": "How bright any screen is.",
+    "physical_temperature": "Any temperature.",
+    "shader_cost": "Anything about GPU or shader cost.",
+    "upscaler": "Which upscaler, mode or frame generation produced the pixels.",
+    "audio_clipping": "That the source was never clipped.",
+    "loudness": "How loud it will sound on a given system.",
+    "sound_source": "What made the sound.",
+    "av_offset": "That one event caused the other, or the latency of a system.",
+    "av_causality": "That the visual event caused the sound.",
+    "medical_diagnosis": "Any diagnosis.",
+}
+
+# reliability reason codes, in words a reader can repeat
+REASONS = {
+    "compression_may_alter_this_metric": "compression may have altered this measurement",
+    "little_high_frequency_content": "the picture holds little fine detail, which weakens detail measurements",
+    "downsampled_for_analysis": "it was measured on a downscaled copy; --analysis-width native keeps fine detail",
+    "image_too_small_for_micro_detail": "the image is too small to judge fine detail",
+    "non_finite_samples_replaced": "samples that were not numbers were replaced before measuring",
+    "pair_not_matched": "the two images do not show the same content in the same place",
+    "not_measurable": "it could not be measured on this input",
+}
+
+# diagnosis id: what commonly produces it besides the hypothesis, and how to check
+CHECK_FIRST = {
+    "SHP-HALO": "text, HUD and overlays can raise it: look at the zoom_check crop and rerun with --exclude-rect",
+    "SHP-BLUR": "depth of field, fog, motion blur and art style also soften a picture",
+    "COL-BANDING": "compression and flat art produce steps too: look at a native crop",
+}
+
+_MAX_NOT_MEASURED = 20
+
+
+def in_words(reason: str) -> str:
+    return REASONS.get(reason, reason.replace("_", " "))
+
+
+def reading_of(evidence_id: str) -> tuple[str, str] | None:
+    return READING.get(evidence_id.split(":", 1)[-1])
+
+
+def default_claims(report: dict[str, Any]) -> list[str]:
+    """The questions people are likely to ask about these inputs, including the ones that mislead."""
+    ids = [m["id"] for m in report.get("measurements", [])]
+    inputs = [i["id"] for i in report.get("input", [])]
+    images = sum(i.startswith("img") for i in inputs)
+    claims: list[str] = []
+    if images > 1:
+        claims += ["pixel_difference", "detail_loss", "quality_better"]
+    if images:
+        claims += ["blur", "upscaler", "shader_cost", "frame_rate"]
+    if any(i.startswith("seq:") for i in ids):
+        claims += ["flicker", "shimmering", "ghosting", "dropped_frames", "stutter", "frame_rate"]
+    if any(i.startswith("fps:") for i in ids):
+        claims += ["stutter", "frame_rate"]
+    if any(i.startswith("audio") for i in ids):
+        claims += ["audio_clipping", "loudness", "sound_source"]
+    if any(i.startswith("av:") for i in ids):
+        claims += ["av_offset", "av_causality"]
+    return list(dict.fromkeys(claims))
+
+
+def _input_notes(report: dict[str, Any]) -> list[str]:
+    notes = []
+    inputs = report.get("input", [])
+    if any(i.get("lossy_compression") or i.get("suspected_prior_compression") for i in inputs):
+        notes.append("An input is or looks lossy compressed, which alters fine detail and color by itself.")
+    if any(i["id"].startswith(("img", "video", "frames")) for i in inputs):
+        notes.append("VIA does not read on-screen text: labels, counters and watermarks are claims, not measurements.")
+    if any(i["id"].startswith("img") for i in inputs):
+        notes.append("HUD, captions and overlays are measured as part of the picture unless excluded with --exclude-rect.")
+    for comparison in report.get("comparisons", []):
+        verdict = comparison["comparability"]["verdict"]
+        if verdict != "comparable":
+            notes.append(f"{comparison['candidate']} is {verdict} against the reference: no per-pixel conclusion.")
+    return notes
+
+
+def contract(report: dict[str, Any], results: list[dict[str, Any]]) -> dict[str, list[str]]:
+    """What an answer may say, what it must not, what to say instead, and what to carry along."""
+    can, cannot, instead, mention = [], [], [], list(_input_notes(report))
+    measurements = {m["id"]: m for m in report.get("measurements", [])}
+    for result in results:
+        name = result["claim"]
+        available = result["status"] == "evidence_available"
+        (can if available else instead).append(f"{name}: {result['allowed_conclusion']}")
+        cannot.append(f"{name}: {NEVER_SAY[name]}")
+        mention += [c for c in result["caveats"] if c not in REASONS]  # codes are worded per measurement below
+        for evidence in result["evidence"]:
+            entry = measurements.get(evidence["id"])
+            if entry and entry["reliability"]["level"] == "reduced":
+                reasons = "; ".join(in_words(r) for r in entry["reliability"]["reasons"])
+                mention.append(f"{entry['id']} is less reliable here: {reasons}.")
+    unconfirmed = []
+    for diagnosis in report.get("diagnostics", []):
+        check = CHECK_FIRST.get(diagnosis["id"].split(":", 1)[-1])
+        unconfirmed.append(f"{diagnosis['id']} is a hypothesis raised by rules, not a finding" + (f"; {check}." if check else "."))
+    return {
+        "can_state": list(dict.fromkeys(can)),
+        "cannot_state": list(dict.fromkeys(cannot)),
+        "say_instead": list(dict.fromkeys(instead)),
+        "must_mention": list(dict.fromkeys(mention)),
+        "unconfirmed": unconfirmed,
+    }
+
+
+def facts(report: dict[str, Any]) -> list[dict[str, Any]]:
+    """Headline measurements, each with its scope and how to read it."""
+    names = {i["id"]: i.get("name") for i in report.get("input", [])}
+    frames = next((m["value"] for m in report.get("measurements", []) if m["id"] == "seq:frame_count"), None)
+    out = []
+    for entry in report.get("measurements", []):
+        meaning = reading_of(entry["id"])
+        if meaning is None or entry["value"] is None or entry["reliability"]["level"] == "insufficient":
+            continue
+        scope: dict[str, Any] = {"input": names.get(entry["input"]) or entry["input"], "region": entry["region"]}
+        resolution = (entry.get("parameters") or {}).get("analysis_resolution")
+        if resolution:
+            scope["analysis_resolution"] = resolution
+        if entry["input"] == "seq" and frames is not None:
+            scope["frames"] = frames
+        out.append(
+            {
+                "id": entry["id"], "value": entry["value"], "unit": entry["unit"], "scope": scope,
+                "reads_as": meaning[0], "do_not_read_as": meaning[1], "reliability": entry["reliability"]["level"],
+            }
+        )
+    return out
+
+
+def not_measured(report: dict[str, Any]) -> list[dict[str, Any]]:
+    """Absence said out loud: a null with its reason, never a zero or a missing key."""
+    out = list(report.get("not_measured", []))
+    for entry in report.get("measurements", []):
+        if entry["value"] is None or entry["reliability"]["level"] == "insufficient":
+            reasons = "; ".join(in_words(r) for r in entry["reliability"]["reasons"]) or "not usable"
+            out.append({"id": entry["id"], "value": None, "not_measured_because": reasons})
+    if len(out) > _MAX_NOT_MEASURED:
+        rest = len(out) - _MAX_NOT_MEASURED
+        out = out[:_MAX_NOT_MEASURED] + [{"id": "...", "value": None, "not_measured_because": f"{rest} more in the full report"}]
+    return out
+
+
+def brief(shown: list[dict[str, Any]], results: list[dict[str, Any]]) -> dict[str, str]:
+    """Three lines for a person: measured, not concluded, missing."""
+    measured = [f"{f['id']} = {f['value']} ({f['reads_as']})" for f in shown[:5]]
+    if len(shown) > 5:
+        measured.append(f"and {len(shown) - 5} more under facts")
+    blocked = [f"{r['claim']} ({STATUS_READING[r['status']]})" for r in results if r["status"] != "evidence_available"]
+    missing = list(dict.fromkeys(m for r in results for m in r["missing_evidence"]))
+    return {
+        "measured": "; ".join(measured) or "nothing usable",
+        "not_concluded": "; ".join(blocked) or "none of the questions checked",
+        "missing": "; ".join(missing) or "nothing listed",
+    }

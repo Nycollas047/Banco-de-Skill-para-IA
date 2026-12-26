@@ -88,6 +88,38 @@ via --list-claims
 A saída também traz `diagnostics_audit`: cada diagnóstico do relatório marcado como
 `stands_on_measurements`, `limited`, `blocked` ou `unsupported`.
 
+## Visão de resposta (`--answer`)
+
+Serve para quem vai responder uma pessoa, inclusive um agente de IA. A fonte única é `via/reading.py`.
+
+```
+relatório ──> verificador ──> answer_contract ──> brief ──> facts ──> not_measured
+                              (antes de qualquer número)
+```
+
+| Parte | Conteúdo |
+|---|---|
+| `can_state` | o que as medições sustentam |
+| `cannot_state` | a frase que nunca pode ser dita para cada alegação |
+| `say_instead` | a resposta honesta quando falta base |
+| `must_mention` | condições que acompanham a resposta (compressão, HUD, texto na tela, confiabilidade) |
+| `unconfirmed` | diagnósticos, sempre como hipótese, com o que conferir antes |
+| `facts` | valor, unidade, escopo, `reads_as` e `do_not_read_as` |
+| `not_measured` | `value: null` com o motivo; nunca zero nem campo ausente |
+
+O `status` antigo foi mantido (o exemplo da especificação o usa). `reading` é o nome neutro:
+
+| `status` | `reading` |
+|---|---|
+| `evidence_available` | `has_usable_measurements` |
+| `blocked` | `blocked_by_condition` |
+| `insufficient_evidence` | `missing_input` |
+| `not_verifiable` | `no_instrument` |
+
+Sem `--verify`, as perguntas são escolhidas pelo tipo de entrada, incluindo as que mais enganam
+(upscaler, shader, FPS). `evaluations/v4/reading_traps.json` guarda as perguntas-armadilha; os testes
+garantem que o aviso está na saída, **não** que um leitor vá respeitá-lo.
+
 ## Limites
 
 - Um relatório salvo é tratado como dado: o formato é conferido, mas os valores não são recalculados.

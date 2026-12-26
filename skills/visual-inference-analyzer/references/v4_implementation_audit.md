@@ -150,8 +150,50 @@ mesmas 3 diferenças intencionais em 72 cenários. Detalhes: [audio_analysis.md]
 | Benchmarks de 720p a 4K, sequências, vídeo, áudio e A/B | executados ([performance.md](performance.md)) |
 | Regressão de tempo e memória contra a 3.0.0 em 1080p | não houve nos casos medidos |
 
-Testes: 281 aprovados. Comparação com a 3.0.0 (`--added-maps luminance`): as mesmas 3 diferenças
+Testes: 282 aprovados. Comparação com a 3.0.0 (`--added-maps luminance`): as mesmas 3 diferenças
 intencionais em 72 cenários. Detalhes: [evidence_model.md](evidence_model.md).
+
+## Correções e saída de resposta (`via-4-correcoes`)
+
+### Problemas das duas caçadas
+
+| Problema | Estado |
+|---|---|
+| Log de frametime ilegível contava como evidência de stutter e FPS | corrigido |
+| Log com cadência de vídeo, ou com pouquíssimas amostras, respondia por stutter | bloqueado |
+| Início de fluxo não declarado virava 0 ms | fica desconhecido |
+| Codec não identificado era tratado como sem perdas | corrigido |
+| Amostras não numéricas trocadas em silêncio | contadas e avisadas |
+| Alinhamento de áudio A/B escolhia o trecho mais alto | corrigido (correlação do trecho sobreposto) |
+| Pareamento de eventos caro em vídeo longo | busca binária, mesmo resultado |
+| Pacotes sem duração apareciam como "0 falhas"; sufixo de mapa; causa do tempo esgotado; benchmark e `--verify` descartando em silêncio | corrigidos |
+| Pasta de quadros sem timestamps inventaria tempos | suspeita não confirmada |
+| Alinhamento não chegaria ao relatório | suspeita não confirmada |
+| Relatório de mídia falharia com `--out-dir` | suspeita não confirmada |
+
+Comportamento mantido de propósito, aguardando decisão: `--frames` sem `--motion` recusa `--report`,
+`--summary`, `--query`, `--verify` e `--answer`.
+
+Dois casos esperados mudaram em `test_video.py` e `test_audio.py` na etapa 6, quando relatório e
+verificador passaram a valer para mídia. Nenhum teste foi removido.
+
+### Saída de resposta
+
+`--answer` e `answer_contract` ([evidence_model.md](evidence_model.md)). Teste de leitura: dois
+leitores (um modelo pequeno, sem acesso ao código) responderam cinco perguntas sobre uma captura de
+jogo. Com o `--json` antigo, o leitor afirmou halo de nitidez; com `--answer`, disse que não dá para
+afirmar, e deixou de chamar a imagem de desfocada. As outras três respostas já eram cautelosas nos dois.
+É **um leitor por formato, uma imagem**: indício, não validação.
+
+### Primeiro contato com capturas reais de jogos
+
+14 capturas fornecidas pelo autor do repositório (não versionadas). Sem par A/B alinhado.
+
+- O alerta de halo (`SHP-HALO`, herdado da 3.0.0) apareceu em 7 delas. Excluindo à mão, com
+  `--exclude-rect`, o texto de overlay e o HUD, desapareceu em 4 (numa, a pontuação foi de 59 para 6).
+- Nas outras 3 ele permanece; não há referência para dizer se é nitidez real do jogo.
+- Os limiares não foram mudados: faltam referências com resposta conhecida. A saída passou a avisar
+  que HUD e legendas podem disparar o alerta.
 
 ## Cobertura da especificação
 
@@ -193,6 +235,6 @@ está coberta**: as maiores lacunas são cor, fotometria, ghosting, SceneLang e 
 
 ## Não validado
 
-Tudo acima foi testado com material sintético. Não houve capturas de jogo, gravações reais, avaliação por
-pessoas nem revisão independente. O número de versão continua 3.0.0 até a decisão de juntar à `main`.
+Os testes automáticos usam material sintético. Houve um primeiro contato com 14 capturas de jogos, sem
+gabarito; não houve gravações reais, avaliação por pessoas nem revisão independente. O número de versão continua 3.0.0 até a decisão de juntar à `main`.
 

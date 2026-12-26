@@ -9,7 +9,7 @@ from via import __version__
 from via.core import atomic_write_json, dumps_strict_json
 from via.evidence import build_report, query, summarize
 from via.evidence_media import build_media_report
-from via.evidence_verifier import verify
+from via.evidence_verifier import answer, verify
 
 
 def _print_fps_section(fps: dict[str, Any], fps_diag: dict[str, Any] | None = None) -> None:
@@ -350,7 +350,7 @@ def _print_text_report(
 
 
 def wants_report(args: argparse.Namespace) -> bool:
-    return bool(args.report is not None or args.summary or args.query or args.verify)
+    return bool(args.report is not None or args.summary or args.query or args.verify or args.answer)
 
 
 def print_report_view(args: argparse.Namespace, build) -> bool:
@@ -358,7 +358,9 @@ def print_report_view(args: argparse.Namespace, build) -> bool:
     report = build()
     if args.report is not None:
         atomic_write_json(report, args.report)
-    if args.verify:
+    if args.answer:
+        print(dumps_strict_json(answer(report, args.claims)))
+    elif args.verify:
         print(dumps_strict_json({"analysis_id": report["analysis_id"], **verify(report, args.claims)}))
     elif args.query:
         patterns = [p.strip() for p in args.query.split(",") if p.strip()]

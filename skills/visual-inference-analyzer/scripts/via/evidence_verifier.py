@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
+from via import reading
 from via.core import ValidationError
 
 VERIFIER_VERSION = 1
@@ -558,11 +559,37 @@ def verify(report: dict[str, Any] | None, claims: list[str]) -> dict[str, Any]:
             for i in outcome["evidence"]
             if i in facts.measurements
         ]
-        results.append({"claim": name, "question": CLAIMS[name].question, **outcome})
+        for evidence in outcome["evidence"]:
+            if meaning := reading.reading_of(evidence["id"]):
+                evidence["reads_as"], evidence["do_not_read_as"] = meaning
+        results.append(
+            {
+                "claim": name, "question": CLAIMS[name].question,
+                "reading": reading.STATUS_READING[outcome["status"]], "verdict_allowed": False, **outcome,
+            }
+        )
     return {
+        "answer_contract": reading.contract(report or {}, results),
         "verifier_version": VERIFIER_VERSION,
         "note": "The verifier checks whether usable evidence exists, not whether a claim is true.",
         "available_evidence": available,
         "claims": results,
         "diagnostics_audit": audit_diagnostics(report),
+    }
+
+
+def answer(report: dict[str, Any], claims: list[str] | None) -> dict[str, Any]:
+    """The view to answer a person from: contract first, then what was measured and what was not."""
+    checked = verify(report, claims or reading.default_claims(report))
+    shown = reading.facts(report)
+    return {
+        "analysis_id": report.get("analysis_id"),
+        "answer_contract": checked["answer_contract"],
+        "brief": reading.brief(shown, checked["claims"]),
+        "facts": shown,
+        "not_measured": reading.not_measured(report),
+        "claims": [
+            {k: c[k] for k in ("claim", "reading", "verdict_allowed", "reason", "missing_evidence")}
+            for c in checked["claims"]
+        ],
     }

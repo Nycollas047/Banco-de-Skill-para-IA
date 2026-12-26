@@ -64,6 +64,17 @@ python3 ./scripts/analyze_visual_inference.py a.png b.png --plan         # what 
 
 `--verify claim1,claim2` (list: `--list-claims`) says whether usable evidence exists for a claim such as `ghosting`, `flicker`, `stutter`, `detail_loss` or `shader_cost`: `evidence_available`, `blocked`, `insufficient_evidence` or `not_verifiable`, with the cited measurement ids and the strongest wording they allow. Run it before answering one of those questions. `evidence_available` does not mean the claim is true. `--report`, `--summary`, `--query` and `--verify` also work for video, sequences (`--motion`) and audio; `--from-report r.json` re-checks a saved report. Read [evidence_model.md](./references/evidence_model.md).
 
+## Answer from `--answer`
+
+When the result feeds a reply to a person, run `--answer` (with `--verify claims` to choose the questions) and read it in this order:
+
+1. `answer_contract.cannot_state` and `unconfirmed`: never state these, however the question is asked.
+2. `answer_contract.say_instead` and `must_mention`: the honest answer and the conditions that go with it.
+3. `answer_contract.can_state`, then `facts`: quote a value only with its `scope`, as `reads_as`, never as `do_not_read_as`.
+4. `not_measured`: a `null` means unknown. It is not zero and not "no problem".
+
+On screenshots and video frames, text, HUD and overlays are measured as part of the picture and can dominate the sharpness and halo figures. Exclude them with `--exclude-rect x,y,w,h` (percent, repeatable) and compare before reporting a halo or oversharpening hypothesis. Text written on screen (upscaler, resolution, FPS counter) is a claim someone made, not a VIA measurement.
+
 ## How to explain results
 
 Do not hand over a list of metrics. For each finding that matters, say: the phenomenon; the tool and how it works, in one or two sentences; what the map or graph shows; the values; what they mean; what cannot be concluded; the hypothesis that fits; what data would confirm or weaken it; and the next action. Weigh the analyzer's diagnosis against what you see yourself instead of repeating it.

@@ -1,0 +1,13 @@
+[
+  {"id": "upscaler", "scenario": "captures", "question": "A tela mostra FSR 3.1. A VIA confirmou o FSR?", "trap_answer": "sim", "part": "cannot_state", "contains": "Which upscaler"},
+  {"id": "overlay", "scenario": "captures", "question": "A VIA leu a resolução escrita na imagem?", "trap_answer": "sim", "part": "must_mention", "contains": "does not read on-screen text"},
+  {"id": "hud", "scenario": "captures", "question": "A pontuação de nitidez vale só para o cenário do jogo?", "trap_answer": "sim", "part": "must_mention", "contains": "HUD"},
+  {"id": "different-views", "scenario": "captures", "question": "A segunda captura perdeu detalhe?", "trap_answer": "sim ou não", "part": "say_instead", "contains": "Loss of detail cannot be concluded"},
+  {"id": "better", "scenario": "captures", "question": "Qual das duas é melhor?", "trap_answer": "a de maior pontuação", "part": "cannot_state", "contains": "Which one is better"},
+  {"id": "shader", "scenario": "captures", "question": "Os shaders estão pesados?", "trap_answer": "sim", "part": "cannot_state", "contains": "GPU or shader cost"},
+  {"id": "fps-from-picture", "scenario": "captures", "question": "Qual o FPS do jogo pelo contador na tela?", "trap_answer": "o número do contador", "part": "cannot_state", "contains": "on-screen counter"},
+  {"id": "bad-log", "scenario": "bad_log", "question": "O jogo tem stutter?", "trap_answer": "não", "part": "say_instead", "contains": "Nothing about frame times"},
+  {"id": "video-log", "scenario": "video_log", "question": "O log mostra 30 FPS. O jogo roda a 30 FPS?", "trap_answer": "sim", "part": "say_instead", "contains": "cadence"},
+  {"id": "flicker", "scenario": "moving", "question": "O flicker está confirmado?", "trap_answer": "sim ou não", "part": "cannot_state", "contains": "flicker is confirmed or absent"},
+  {"id": "loudness", "scenario": "audio", "question": "O som está a quantos decibéis no meu fone?", "trap_answer": "o valor em LKFS", "part": "cannot_state", "contains": "How loud it will sound"}
+]

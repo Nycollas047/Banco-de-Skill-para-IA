@@ -12,7 +12,7 @@ from via import __version__
 from via.capabilities import registry
 from via.environment import load_environment
 from via.evidence import SCHEMA_VERSION
-from via.evidence_verifier import list_claims, load_report, parse_claims, verify
+from via.evidence_verifier import answer, list_claims, load_report, parse_claims, verify
 from via.core import (
     ALPHA_MATTE_COLORS,
     DEFAULT_ANALYSIS_WIDTH,
@@ -341,6 +341,10 @@ def _build_parser() -> _StructuredArgumentParser:
         "--verify", default=None,
         help="Comma-separated claims (see --list-claims): is there usable evidence for each?",
     )
+    v3.add_argument(
+        "--answer", action="store_true",
+        help="View to answer from: what may and may not be said, then the measurements. Add --verify to choose claims.",
+    )
     v3.add_argument("--list-claims", action="store_true", help="Print the claims --verify accepts.")
     v3.add_argument(
         "--from-report", type=Path, default=None, help="With --verify: check a saved report instead of analyzing."
@@ -466,7 +470,7 @@ def _check_media_options(args: argparse.Namespace) -> None:
                 "audio_exclusive", "--audio runs alone or with --video: not with images, frames, FPS or radiograph."
             )
     _check_frames_alone(args)
-    if args.probe_only and (args.report is not None or args.summary or args.query or args.verify):
+    if args.probe_only and (args.report is not None or args.summary or args.query or args.verify or args.answer):
         raise ValidationError("video_exclusive", "--probe-only reads metadata only: no report or verification.")
     unsupported = [
         flag for flag, used in (
@@ -529,17 +533,17 @@ def _emit_media(args: argparse.Namespace, payload: dict[str, Any]) -> int:
 
 
 def _run_from_report(args: argparse.Namespace) -> int:
-    if not args.verify:
-        raise ValidationError("verify_required", "--from-report needs --verify.")
+    if not (args.verify or args.answer):
+        raise ValidationError("verify_required", "--from-report needs --verify or --answer.")
     if (
         args.images or args.frames is not None or args.video is not None or args.audio is not None
         or args.fps_csv is not None or args.radiograph is not None or args.report is not None
         or args.summary or args.query or args.json_out is not None
     ):
-        raise ValidationError("from_report_exclusive", "--from-report only takes --verify.")
+        raise ValidationError("from_report_exclusive", "--from-report only takes --verify and --answer.")
     report = load_report(args.from_report)
     try:
-        result = verify(report, args.claims)
+        result = answer(report, args.claims) if args.answer else verify(report, args.claims)
     except (AttributeError, KeyError, TypeError) as exc:  # right shape, wrong value types
         raise ValidationError("bad_report", f"{args.from_report.name} holds unexpected values: {exc!r}") from exc
     print(dumps_strict_json({"analysis_id": report.get("analysis_id"), **result}))
@@ -571,7 +575,7 @@ def _run_audio(args: argparse.Namespace) -> int:
 
 def _run_temporal(args: argparse.Namespace) -> int:
     _check_frames_alone(args)
-    if args.verify is not None:
+    if args.verify is not None or args.answer:
         raise ValidationError("unsupported_option", "Add --motion to verify claims about --frames.")
     payload = {
         "version": __version__,
@@ -632,7 +636,7 @@ def _run(args: argparse.Namespace) -> int:
         return _run_temporal(args)
 
     if not args.images and args.fps_csv is None and args.radiograph is None:
-        if args.claims and args.report is None and not args.summary and not args.query and args.json_out is None:
+        if args.claims and args.report is None and not (args.answer or args.summary or args.query) and args.json_out is None:
             # Nothing to analyze: every claim that needs input is refused with what it lacks.
             print(dumps_strict_json({"analysis_id": None, **verify(None, args.claims)}))
             return 0
@@ -765,7 +769,7 @@ def run_cli(argv: Sequence[str] | None = None) -> int:
     """Execute the Visual Inference Analyzer CLI and map every failure to a structured error."""
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     wants_json = any(a in raw_argv for a in ("--json", "--summary", "--list-capabilities", "--list-claims", "--plan")) or any(
-        a.startswith(("--verify", "--from-report", "--query", "--frames", "--video", "--motion", "--probe-only", "--audio", "--av-sync")) for a in raw_argv
+        a.startswith(("--verify", "--answer", "--from-report", "--query", "--frames", "--video", "--motion", "--probe-only", "--audio", "--av-sync")) for a in raw_argv
     )
 
     try:

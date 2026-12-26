@@ -61,12 +61,12 @@ processos separados e não entram). Outra máquina e material real dão outros n
 
 ## Comparação com a 3.0.0 (mesma máquina, 1080p)
 
-| Caso | Largura | 3.0.0 | 4 |
+| Caso | Largura | 3.0.0 | V4 |
 |---|---|---|---|
 | padrão | 1280 | 0.98 s / 180 MB | 0.94 s / 181 MB |
 | padrão | nativa | 1.90 s / 319 MB | 1.90 s / 316 MB |
 | A/B padrão | 1280 | 1.74 s / 189 MB | 1.80 s / 187 MB |
 | A/B padrão | nativa | 3.66 s / 336 MB | 3.63 s / 331 MB |
 
-Sem regressão nesses casos. Em 4K nativo a nitidez continua dominando (cerca de 1,1 GB); em máquina que
+Não apareceu regressão nesses casos. É uma única rodada de cada versão, sem medida de variação: diferenças de poucos por cento são ruído. Em 4K nativo a nitidez continua dominando (cerca de 1,1 GB); em máquina que
 também está rodando um jogo, use a largura padrão.
