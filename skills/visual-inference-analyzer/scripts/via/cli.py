@@ -34,7 +34,7 @@ from via.pipeline.context import RunOptions
 from via.pipeline.images import analyze_images
 from via.pipeline.output import emit, emit_media
 from via.pipeline.audio import AUDIO_MAPS, AV_MAPS, MAX_SECONDS_LIMIT
-from via.pipeline.steps import EDGE_MAPS, FREQUENCY_MAPS
+from via.pipeline.steps import CHROMA_MAPS, EDGE_MAPS, FREQUENCY_MAPS, TONE_MAPS
 from via.pipeline.video import MAX_FRAMES_LIMIT, TEMPORAL_MAPS
 from via.visualization.colormaps import SEQUENTIAL as SEQUENTIAL_COLORMAPS
 
@@ -62,6 +62,12 @@ ALL_MAPS = (
     "frequency_grid",
     "regions",
     "registration",
+    "local_contrast",
+    "tone_histogram",
+    "saturation",
+    "hue",
+    "palette",
+    "color_diff",
     *TEMPORAL_MAPS,
     *AUDIO_MAPS,
     *AV_MAPS,
@@ -726,6 +732,8 @@ def _run(args: argparse.Namespace) -> int:
         for present, maps_needed, wanted_option in (
             ("edge" in analyzers, EDGE_MAPS, "the edge analyzer (--analyzers all,edge)"),
             ("frequency" in analyzers, FREQUENCY_MAPS, "the frequency analyzer (--analyzers all,frequency)"),
+            ("tone" in analyzers, TONE_MAPS, "the tone analyzer (--analyzers all,tone)"),
+            ("chroma" in analyzers, CHROMA_MAPS, "the chroma analyzer (--analyzers all,chroma)"),
             (regions is not None, {"regions"}, "--regions"),
             (args.register is not None, {"registration"}, "--register"),
             (False, set(TEMPORAL_MAPS), "--video, or --frames with --motion"),

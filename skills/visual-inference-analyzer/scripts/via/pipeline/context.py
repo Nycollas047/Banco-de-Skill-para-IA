@@ -47,6 +47,9 @@ class Reference:
     luma: np.ndarray | None = None
     edges: np.ndarray | None = None
     frequency: dict[str, Any] | None = None
+    tone: dict[str, Any] | None = None
+    chroma: dict[str, Any] | None = None
+    rgb: np.ndarray | None = None
     metrics: dict[str, Any] | None = None
 
 
@@ -76,5 +79,6 @@ class ImageContext:
     pixel_diff_map: np.ndarray | None = None
     edge_data: dict[str, Any] | None = None
     region_masks: dict[str, np.ndarray] | None = None
+    color_diff: dict[str, Any] | None = None
     pair: Any = None  # pipeline.pairs.AlignedPair once a transform has been applied
     verdict: dict[str, Any] | None = None

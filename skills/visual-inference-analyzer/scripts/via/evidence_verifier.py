@@ -366,6 +366,24 @@ def _detail_loss(f: Facts) -> dict[str, Any]:
     )
 
 
+def _distribution_change(what: str, names: tuple[str, ...], allowed: str) -> Callable[[Facts], dict[str, Any]]:
+    def check(f: Facts) -> dict[str, Any]:
+        if len(f.images) < 2:
+            return _needs("image_pair", "A comparison needs two images.", f"{what} cannot be concluded.")
+        evidence = [i for c in f.images[1:] for n in names for i in f.ids(f"{c}:{n}")]
+        if not evidence:
+            return _out(
+                "blocked", "No change was computed: the analyzer was not run or the two images do not match.",
+                f"{what} cannot be concluded. Describe each image on its own.",
+            )
+        caveats = _pair_caveats(f)
+        if any(f.compressed(i) for i in f.images):
+            caveats.append("Compression changes color and tone by itself.")
+        return _out("evidence_available", "Distributions of the two images were compared.", allowed, evidence=evidence, caveats=caveats)
+
+    return check
+
+
 def _quality_better(f: Facts) -> dict[str, Any]:
     return _out(
         "not_verifiable", "'Better' depends on the intended look and on human judgement, which VIA does not have.",
@@ -486,6 +504,20 @@ CLAIMS: dict[str, Claim] = {
     "dropped_frames": Claim("Were frames dropped?", _dropped_frames),
     "pixel_difference": Claim("How different are A and B?", _pixel_difference),
     "detail_loss": Claim("Did B lose detail compared with A?", _detail_loss),
+    "color_change": Claim(
+        "Did the colors change between A and B?",
+        _distribution_change(
+            "A color change", ("chroma.palette_distance_e76", "chroma.saturation_delta", "chroma.delta_e76_mean"),
+            "Describe how palette, saturation or pixel color moved, with the figures; not why, and not whether it is better.",
+        ),
+    ),
+    "lighting_change": Claim(
+        "Did the brightness or contrast change between A and B?",
+        _distribution_change(
+            "A change of lighting", ("tone.median_delta", "tone.local_contrast_delta", "tone.histogram_distance"),
+            "Describe how encoded brightness and contrast moved; exposure, camera view, settings or compression can each do it.",
+        ),
+    ),
     "quality_better": Claim("Is B better than A?", _quality_better),
     "blur": Claim("Is the image blurred?", _softness),
     "hdr_brightness": Claim("How bright is it in nits?", _hdr_brightness),

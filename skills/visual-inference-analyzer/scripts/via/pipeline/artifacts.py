@@ -103,6 +103,7 @@ def render_artifacts(ctx: ImageContext) -> None:
         _render_edge_maps(ctx, target, artifacts)
 
     _render_v4_maps(ctx, target, artifacts)
+    _render_distribution_maps(ctx, target, artifacts)
 
     if artifacts:
         metrics["artifacts"] = artifacts
@@ -144,6 +145,32 @@ def _render_edge_maps(ctx: ImageContext, target: Callable[[str], Path], artifact
         difference = data["difference"]
         draw.render_edge_diff(difference["base_luma"], difference, path)
         artifacts["edge_diff"] = str(path)
+
+
+def _render_distribution_maps(ctx: ImageContext, target: Callable[[str], Path], artifacts: dict[str, str]) -> None:
+    """Tone and color maps, for the results that exist."""
+    wanted, colormap = ctx.options.requested_maps, ctx.options.colormap
+    tone, chroma = ctx.metrics.get("tone") or {}, ctx.metrics.get("chroma") or {}
+    if not (tone.get("measurable") or chroma.get("measurable")):
+        return
+    from via.visualization import color_maps as draw
+
+    jobs: list[tuple[str, bool, Callable[[Path], object]]] = [
+        ("local_contrast", bool(tone.get("measurable")),
+         lambda path: draw.render_local_contrast(ctx.cache.luma_f32, path, colormap=colormap, exclude=ctx.exclude_mask)),
+        ("tone_histogram", bool(tone.get("measurable")), lambda path: draw.render_tone_histogram(tone, path)),
+        ("saturation", bool(chroma.get("measurable")),
+         lambda path: draw.render_saturation(ctx.arr, path, colormap=colormap, invalid=ctx.exclude_mask)),
+        ("hue", bool(chroma.get("measurable")), lambda path: draw.render_hue(chroma, path)),
+        ("palette", bool(chroma.get("measurable")), lambda path: draw.render_palette(chroma, path)),
+        ("color_diff", ctx.color_diff is not None,
+         lambda path: draw.render_color_difference(ctx.color_diff, path, colormap=colormap)),
+    ]
+    for name, possible, render in jobs:
+        if name in wanted and possible:
+            path = target(name)
+            render(path)
+            artifacts[name] = str(path)
 
 
 def _render_v4_maps(ctx: ImageContext, target: Callable[[str], Path], artifacts: dict[str, str]) -> None:

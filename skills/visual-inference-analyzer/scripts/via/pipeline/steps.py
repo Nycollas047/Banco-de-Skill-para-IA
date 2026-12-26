@@ -15,6 +15,8 @@ from via.pipeline.pairs import in_reference_frame, masked_pair, pair_verdict
 
 EDGE_MAPS = frozenset({"edges", "edge_magnitude", "edge_orientation", "edge_density", "edge_diff"})
 FREQUENCY_MAPS = frozenset({"spectrum", "radial_spectrum", "frequency_grid"})
+TONE_MAPS = frozenset({"local_contrast", "tone_histogram"})
+CHROMA_MAPS = frozenset({"saturation", "hue", "palette", "color_diff"})
 _HDR_AUTO_SUFFIXES = frozenset({".avif", ".heif", ".heic", ".jxr", ".exr", ".hdr"})
 
 
@@ -453,3 +455,79 @@ def run_regions(ctx: ImageContext) -> None:
         ctx.metrics["regions"]["comparability"] = verdict
     elif ctx.mode == "comparison" and ctx.index > 0:
         ctx.metrics["regions"]["comparison_note"] = "Not compared: the images have different aspect ratios."
+
+
+def _distribution_refusal(ctx: ImageContext) -> str | None:
+    """Why the distributions of A and B must not be subtracted; None when they may."""
+    if not ctx.diff_allowed:
+        return "Not compared: the images have different aspect ratios."
+    verdict = pair_verdict(ctx)["verdict"]
+    return f"Not compared: the pair is {verdict}." if verdict in ("not_matched", "insufficient_data") else None
+
+
+def run_tone(ctx: ImageContext) -> None:
+    """Tonal distribution and, from the second image on, how it moved against the reference."""
+    from via.analyzers import tone
+
+    reference = ctx.reference
+    result = tone.measure_tone(ctx.arr, ctx.cache.luma_f32, exclude_mask=ctx.exclude_mask)
+    if ctx.mode == "comparison":
+        if ctx.index == 0:
+            reference.tone = result
+            if reference.luma is None:
+                reference.luma = ctx.cache.luma_f32.copy()
+        elif refusal := _distribution_refusal(ctx):
+            result = {**result, "median_delta": None, "comparison_note": refusal}
+        else:
+            result = {**result, **tone.compare_tone(reference.tone, result)}
+    ctx.metrics["tone"] = result
+
+
+def run_chroma(ctx: ImageContext) -> None:
+    """Color distribution and, from the second image on, how it changed against the reference."""
+    from via.analyzers import chroma
+
+    reference, grid = ctx.reference, ctx.options.grid
+    result = chroma.measure_chroma(ctx.arr, grid=grid, exclude_mask=ctx.exclude_mask)
+    if ctx.mode == "comparison":
+        if ctx.index == 0:
+            reference.chroma = result
+            reference.rgb = ctx.arr.copy()
+            if reference.luma is None:
+                reference.luma = ctx.cache.luma_f32.copy()
+        elif refusal := _distribution_refusal(ctx):
+            result = {**result, "palette_distance_e76": None, "comparison_note": refusal}
+        else:
+            result = {**result, **chroma.compare_chroma(reference.chroma, result), **_color_difference(ctx)}
+    ctx.metrics["chroma"] = result
+
+
+def _color_difference(ctx: ImageContext) -> dict[str, Any]:
+    """Per-pixel color change, only for pairs whose pixels correspond."""
+    from via.analyzers.chroma import color_difference
+
+    pair = pair_verdict(ctx)
+    refused = {"delta_e76_mean": None, "delta_e76_p95": None}
+    if not pair["per_pixel_metrics_reliable"]:
+        return refused
+    if ctx.pair is not None:
+        ref_rgb, cand_rgb, excluded = ctx.pair.ref_rgb, ctx.pair.cand_rgb, ctx.pair.excluded
+    else:
+        dx, dy = pair["applied_shift_xy"]
+        height, width = ctx.arr.shape[:2]
+        ref_rgb = ctx.reference.rgb[max(0, -dy) : min(height, height - dy), max(0, -dx) : min(width, width - dx)]
+        area = (slice(max(0, dy), min(height, height + dy)), slice(max(0, dx), min(width, width + dx)))
+        cand_rgb = ctx.arr[area]
+        excluded = None if ctx.exclude_mask is None else ctx.exclude_mask[area]
+    if ref_rgb.shape != cand_rgb.shape:
+        return refused
+    difference = color_difference(ref_rgb, cand_rgb)
+    values = difference if excluded is None else difference[~excluded]
+    if values.size == 0:
+        return refused
+    if "color_diff" in ctx.options.requested_maps:
+        ctx.color_diff = {"values": difference, "invalid": excluded}
+    return {
+        "delta_e76_mean": round(float(values.mean()), 2),
+        "delta_e76_p95": round(float(np.percentile(values, 95)), 2),
+    }

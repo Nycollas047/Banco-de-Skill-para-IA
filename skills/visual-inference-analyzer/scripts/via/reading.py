@@ -29,6 +29,13 @@ READING: dict[str, tuple[str, str]] = {
     ),
     "sharpness.estimated_noise_sigma": ("high-frequency residue in flat areas", "identified film grain or sensor noise"),
     "color.banding_score": ("stair steps inside smooth gradients, 0-1", "confirmed bit-depth banding"),
+    "tone.contrast_p95_p05": ("spread of encoded brightness", "good or bad lighting"),
+    "tone.local_contrast_median": ("typical contrast inside small areas", "legibility of a character or object"),
+    "tone.median_delta": ("change of typical encoded brightness", "a change of light in the game scene by itself"),
+    "tone.histogram_distance": ("how much the tonal distribution differs, 0 to 1", "a percentage of pixels changed"),
+    "chroma.saturation_mean": ("average color saturation", "color accuracy"),
+    "chroma.palette_distance_e76": ("distance between the main colors of the two images", "the error of the same pixels"),
+    "chroma.delta_e76_mean": ("average color change of corresponding pixels", "a visibility threshold that was validated here"),
     "fidelity.psnr_db": ("pixel error on a log scale", "perceived quality"),
     "fidelity.ssim_lite": ("structural similarity of luma, 1 is identical", "the percentage of quality kept"),
     "edge.retained_pct": ("reference edges still found in the candidate", "the share of objects or detail that survived"),
@@ -67,6 +74,8 @@ NEVER_SAY = {
     "pixel_difference": "That pixel error equals visible or perceived quality loss.",
     "detail_loss": "Which setting or technique caused a change, or that the candidate is worse.",
     "quality_better": "Which one is better.",
+    "color_change": "Which setting caused a color change, or that one palette is better or more accurate.",
+    "lighting_change": "That the lighting of the renderer is right or wrong.",
     "blur": "That the image is out of focus or badly rendered because of the score.",
     "hdr_brightness": "How bright any screen is.",
     "physical_temperature": "Any temperature.",
@@ -117,6 +126,10 @@ def default_claims(report: dict[str, Any]) -> list[str]:
     claims: list[str] = []
     if images > 1:
         claims += ["pixel_difference", "detail_loss", "quality_better"]
+        if any(":chroma." in i for i in ids):
+            claims += ["color_change"]
+        if any(":tone." in i for i in ids):
+            claims += ["lighting_change"]
     if images:
         claims += ["blur", "upscaler", "shader_cost", "frame_rate"]
     if any(i.startswith("seq:") for i in ids):

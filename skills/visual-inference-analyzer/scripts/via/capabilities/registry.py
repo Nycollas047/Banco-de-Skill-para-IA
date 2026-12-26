@@ -207,6 +207,38 @@ CAPABILITIES: tuple[Capability, ...] = (
         limitations=("--auto-align corrects translation only; --register adds scale and rotation, not perspective.",),
     ),
     Capability(
+        name="tone",
+        category="tone",
+        purpose="Measure tonal percentiles, local contrast and clipping, and how they moved between A and B",
+        inputs=("image",),
+        optional_inputs=("image_pair",),
+        outputs=("tone",),
+        cost_tier="low",
+        runner="via.pipeline.steps:run_tone",
+        version="4.0.0",
+        selectable=True,
+        stage="post",
+        assumptions=("Pixels are encoded sRGB; values are not scene or display light.",),
+        failure_modes=("HUD, captions and compression are part of the distributions.",),
+        limitations=("A low-key or foggy style is not a defect.", "Validated on synthetic images only."),
+    ),
+    Capability(
+        name="chroma",
+        category="chroma",
+        purpose="Measure hue, saturation, Lab statistics and palette, and the color change between A and B",
+        inputs=("image",),
+        optional_inputs=("image_pair",),
+        outputs=("chroma",),
+        cost_tier="medium",
+        runner="via.pipeline.steps:run_chroma",
+        version="4.0.0",
+        selectable=True,
+        stage="post",
+        assumptions=("Pixels are encoded sRGB; values are not scene or display light.",),
+        failure_modes=("HUD, captions and compression are part of the distributions.",),
+        limitations=("A color statistic says nothing about quality or shader cost.", "Validated on synthetic images only."),
+    ),
+    Capability(
         name="edge",
         category="edge",
         purpose="Measure thin edges, their density, direction and width, and which edges changed between A and B",
@@ -387,7 +419,7 @@ def get(name: str) -> Capability:
 
 
 # Order in which --analyzers names are listed in help and error text (not the execution order).
-_LISTING_ORDER = ("spatial", "photometric", "sharpness", "fidelity", "roi", "color", "hdr", "edge", "frequency")
+_LISTING_ORDER = ("spatial", "photometric", "sharpness", "fidelity", "roi", "color", "hdr", "edge", "frequency", "tone", "chroma")
 
 
 def selectable_names() -> tuple[str, ...]:
