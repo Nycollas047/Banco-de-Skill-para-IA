@@ -21,7 +21,7 @@ def render_timeline(result: dict[str, Any], means: list[float], out_path: Path) 
     font = load_font(11)
     series = [
         ("changed pixels %", [row["changed_pct"] for row in result["transitions"]], 0, ADDED_RGB),
-        ("temporal outliers %", [row["outlier_pct"] for row in result["frames"]], 1, LOST_RGB),
+        ("temporal outliers %", [row["outlier_pct"] or 0.0 for row in result["frames"]], 1, LOST_RGB),
         ("mean luma 0-255", means, 0, (240, 228, 66)),
     ]
     img = Image.new("RGB", (width, panel * 3 + 8), _BACKGROUND)
@@ -46,11 +46,14 @@ def render_timeline(result: dict[str, Any], means: list[float], out_path: Path) 
         if len(points) > 1:
             draw.line(points, fill=color, width=2)
     for i, row in enumerate(result["transitions"]):
+        if row["probable_cut"]:
+            x = left + (i + 0.5) / (count - 1) * plot
+            draw.line((x, 16, x, 3 * panel), fill=(204, 121, 167), width=1)
         if row["duplicate"]:
             x = left + i / (count - 1) * plot
             draw.line((x, 16, x, 22), fill=(248, 250, 252), width=2)
     notes = [
-        f"x = frame index, 0 to {count - 1}. Upper white ticks = repeated frame. Panel scales: the first two adapt "
+        f"x = frame index, 0 to {count - 1}. Upper white ticks = repeated frame, pink line = probable cut. Panel scales: the first two adapt "
         "to the maximum shown at their left, luma is fixed.",
     ]
     return _save(_footer(img, notes), "Sequence timeline", out_path)

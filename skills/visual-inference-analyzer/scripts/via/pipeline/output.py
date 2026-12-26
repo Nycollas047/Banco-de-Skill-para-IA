@@ -33,6 +33,8 @@ def _print_fps_section(fps: dict[str, Any], fps_diag: dict[str, Any] | None = No
         )
     elif fps.get("error"):
         print(f"  Error             : {fps['error']}")
+    if fps.get("artifacts"):
+        print(f"  Pacing graph      : p95 {fps['frametime_p95_ms']:.2f} ms | {fps['artifacts']['frame_pacing']}")
     for w_msg in fps.get("warnings", []):
         print(f"  Warning           : {w_msg}")
     if fps_diag is not None:

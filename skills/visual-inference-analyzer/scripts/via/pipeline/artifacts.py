@@ -166,10 +166,10 @@ def _render_distribution_maps(ctx: ImageContext, target: Callable[[str], Path], 
         ("color_diff", ctx.color_diff is not None,
          lambda path: draw.render_color_difference(ctx.color_diff, path, colormap=colormap)),
     ]
-    for name, possible, render in jobs:
+    for name, possible, write in jobs:
         if name in wanted and possible:
             path = target(name)
-            render(path)
+            write(path)
             artifacts[name] = str(path)
 
 

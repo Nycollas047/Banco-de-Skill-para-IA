@@ -293,6 +293,8 @@ def build_report(payload: dict[str, Any], environment: dict[str, Any] | None = N
 
     fps = payload.get("fps")
     if fps:
+        for kind, path in (fps.get("artifacts") or {}).items():
+            report["artifacts"].append({"input": "fps", "kind": kind, "path": path})
         fps_diag = payload.get("fps_diagnostics") or {}
         for key, value in fps.items():
             if isinstance(value, (int, float, str)) or value is None:

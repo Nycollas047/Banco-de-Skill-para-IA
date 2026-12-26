@@ -49,6 +49,8 @@ READING: dict[str, tuple[str, str]] = {
     "timing.median_ms": ("typical interval between recorded frames", "the frame time of the game or program"),
     "timing.long_gaps": ("recorded intervals above 1.5 times the median", "game stutter"),
     "instability.mean_outlier_pct": ("pixels unlike both motion-compensated neighbours", "a percentage of artifacts or shimmering"),
+    "instability.edge_alternation_pct": ("edge pixels that change and change back while still", "confirmed shimmering"),
+    "cuts.count": ("probable hard cuts", "every scene change; fades are missed"),
     "instability.static_flicker_mean_pct": ("changes that reverse on the next frame while still", "confirmed flicker"),
     "clipping.runs": ("stretches stuck at full scale", "zero does not mean the source was never clipped"),
     "loudness.integrated_lkfs": ("gated loudness of the analyzed window", "sound pressure in dB or how loud it will be played"),

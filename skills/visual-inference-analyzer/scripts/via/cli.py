@@ -28,6 +28,7 @@ from via.core import (
     parse_max_megapixels,
     parse_neutral_sample,
     parse_roi_spec,
+    resolve_output_path,
 )
 from via.diagnostics import SUPPORTED_STYLES, build_fps_diagnostics
 from via.pipeline.context import RunOptions
@@ -68,6 +69,7 @@ ALL_MAPS = (
     "hue",
     "palette",
     "color_diff",
+    "frame_pacing",
     *TEMPORAL_MAPS,
     *AUDIO_MAPS,
     *AV_MAPS,
@@ -510,7 +512,7 @@ def _shorten_rows(payload: dict[str, Any]) -> dict[str, Any]:
     sequence = payload.get("sequence")
     if not sequence or len(sequence.get("transitions", ())) <= _PRINTED_ROWS:
         return payload
-    frames = sorted(sequence["frames"], key=lambda row: row["outlier_pct"], reverse=True)[:10]
+    frames = sorted(sequence["frames"], key=lambda row: row["outlier_pct"] or 0.0, reverse=True)[:10]
     short = {key: value for key, value in sequence.items() if key not in ("transitions", "frames")}
     short["top_outlier_frames"] = frames
     short["rows_omitted"] = "Per-frame rows are written with --json-out."
@@ -554,6 +556,24 @@ def _run_from_report(args: argparse.Namespace) -> int:
         raise ValidationError("bad_report", f"{args.from_report.name} holds unexpected values: {exc!r}") from exc
     print(dumps_strict_json({"analysis_id": report.get("analysis_id"), **result}))
     return 0
+
+
+def _frame_pacing(args: argparse.Namespace, fps_result: dict[str, Any], samples: list[float]) -> None:
+    """P95 and the frametime graph, only when ``--maps frame_pacing`` (or all) asks for them."""
+    asked = {token.strip().lower() for token in (args.maps or "").split(",")} & {"frame_pacing", "all"}
+    if not asked or args.no_overlay:
+        return
+    if args.out_dir is None:
+        fps_result["warnings"].append("The frame pacing graph needs --out-dir; not written.")
+        return
+    if args.out_dir.exists() and not args.out_dir.is_dir():
+        raise ValidationError("invalid_out_dir", f"--out-dir path exists and is not a directory: {args.out_dir}")
+    from via.visualization import pacing
+
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+    path = resolve_output_path(args.out_dir, f"{args.fps_csv.stem or 'fps'}_frame_pacing.png", args.overwrite)
+    fps_result["frametime_p95_ms"] = pacing.render_frame_pacing(samples, fps_result, Path(path))
+    fps_result["artifacts"] = {"frame_pacing": str(path)}
 
 
 def _run_sequence(args: argparse.Namespace) -> int:
@@ -668,8 +688,11 @@ def _run(args: argparse.Namespace) -> int:
     fps_result: dict[str, Any] | None = None
     fps_diag: dict[str, Any] | None = None
     if args.fps_csv is not None:
-        fps_result = registry.load("fps")(args.fps_csv, source_hint=args.fps_source)
+        samples: list[float] = []
+        fps_result = registry.load("fps")(args.fps_csv, source_hint=args.fps_source, samples=samples)
         fps_diag = build_fps_diagnostics(fps_result, lang=args.lang)
+        if fps_result.get("measurable"):
+            _frame_pacing(args, fps_result, samples)
 
     rad_result: dict[str, Any] | None = None
     if args.radiograph is not None:
@@ -734,6 +757,7 @@ def _run(args: argparse.Namespace) -> int:
             ("frequency" in analyzers, FREQUENCY_MAPS, "the frequency analyzer (--analyzers all,frequency)"),
             ("tone" in analyzers, TONE_MAPS, "the tone analyzer (--analyzers all,tone)"),
             ("chroma" in analyzers, CHROMA_MAPS, "the chroma analyzer (--analyzers all,chroma)"),
+            (args.fps_csv is not None, {"frame_pacing"}, "--fps-csv"),
             (regions is not None, {"regions"}, "--regions"),
             (args.register is not None, {"registration"}, "--register"),
             (False, set(TEMPORAL_MAPS), "--video, or --frames with --motion"),

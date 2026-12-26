@@ -15,6 +15,7 @@ import numpy as np
 from via.analyzers import local_min_max_3x3
 from via.analyzers import optical_flow as flow_
 from via.analyzers.registration import _sample
+from via.analyzers.fidelity import _overlap_ncc
 from via.analyzers.temporal import _global_shift
 from via.core import to_luma
 
@@ -29,6 +30,10 @@ _EXPOSURE_STEP = 3.0
 _PERIOD_MIN_FRAMES = 16
 _PERIOD_MIN_AMPLITUDE = 1.0
 _PERIOD_MIN_SHARE = 0.5
+# A hard cut: much of the picture changed, its structure no longer correlates and it cannot be tracked.
+_CUT_CHANGED_PCT = 20.0
+_CUT_MAX_CORRELATION = 0.5
+_CUT_MAX_TRACKED_PCT = 40.0
 
 
 def _spectrum_peak(series: np.ndarray) -> tuple[float, float, float]:
@@ -129,6 +134,7 @@ class SequenceAnalyzer:
             "flow_p95_px": None,
             "tracked_points_pct": None,
             "independent_motion_pct": None,
+            "probable_cut": False,
         }
         points = self._points
         assert points is not None and self.size is not None
@@ -167,12 +173,26 @@ class SequenceAnalyzer:
                     "speed": speed, "rgb": previous["rgb"], "points": points, "flow": fwd_flow, "ok": fwd_ok,
                     "from": previous["name"], "to": current["name"],
                 }
+        if not duplicate and changed > _CUT_CHANGED_PCT and (row["tracked_points_pct"] or 0.0) < _CUT_MAX_TRACKED_PCT:
+            if _overlap_ncc(previous["luma"], current["luma"], dx, dy)[0] < _CUT_MAX_CORRELATION:
+                row["probable_cut"], static = True, False
+                for key in ("camera_shift_px", "camera_scale", "camera_rotation_deg", "flow_median_px",
+                            "flow_p95_px", "independent_motion_pct"):
+                    row[key] = None
+        previous["cut_after"] = current["cut_before"] = row["probable_cut"]
         row["camera_static"] = static
         previous["forward"], previous["static_after"] = forward, static
         current["back"], current["static_before"] = back, static
         self.transitions.append(row)
 
     def _center(self, before: dict, center: dict, after: dict) -> None:
+        if center["cut_before"] or center["cut_after"]:
+            # One neighbour belongs to another scene: there is nothing to compare this frame with.
+            self.frames.append(
+                {"frame": center["name"], "outlier_pct": None, "static_flicker_pct": None,
+                 "edge_alternation_pct": None, "flat_alternation_pct": None}
+            )
+            return
         luma = center["luma"]
         height, width = luma.shape
         ys, xs = np.mgrid[0:height, 0:width].astype(np.float32)
@@ -203,13 +223,22 @@ class SequenceAnalyzer:
         self.valid_count += valid
         value = 100.0 * count / usable if usable else 0.0
 
-        flicker = None
+        flicker = edge_alternation = flat_alternation = None
         if center["static_before"] and center["static_after"]:
             d1, d2 = luma - before["luma"], after["luma"] - luma
             reversed_change = (np.abs(d1) > STEP) & (np.abs(d2) > STEP) & (d1 * d2 < 0)
             flicker = round(float(np.mean(reversed_change, dtype=np.float64)) * 100.0, 3)
+            # A pixel beside an edge is flat in one frame and edge in another: use all three.
+            edges = on_edge.copy()
+            for other in (before, after):
+                oy, ox = np.gradient(other["luma"])
+                edges |= np.hypot(ox, oy) > _EDGE_GRADIENT
+            if 64 <= int(edges.sum()) <= edges.size - 64:
+                edge_alternation = round(float(reversed_change[edges].mean()) * 100.0, 3)
+                flat_alternation = round(float(reversed_change[~edges].mean()) * 100.0, 3)
         self.frames.append(
-            {"frame": center["name"], "outlier_pct": round(value, 3), "static_flicker_pct": flicker}
+            {"frame": center["name"], "outlier_pct": round(value, 3), "static_flicker_pct": flicker,
+             "edge_alternation_pct": edge_alternation, "flat_alternation_pct": flat_alternation}
         )
         score = max(value, flicker or 0.0)
         if self.peak is None or score > self.peak["score"]:
@@ -266,6 +295,13 @@ class SequenceAnalyzer:
             run = run + 1 if flag else 0
             longest = max(longest, run)
         moving = [row for row in self.transitions if not row["duplicate"]]
+        cuts = [row["to"] for row in self.transitions if row["probable_cut"]]
+        result["cuts"] = {
+            "count": len(cuts),
+            "first_frames_after": cuts[:20],
+            "note": "Heuristic for hard cuts; fades and dissolves are not detected. Frames beside a cut are left out "
+                    "of the instability figures.",
+        }
         result["duplicates"] = {
             "count": sum(duplicates),
             "pct_of_transitions": round(100.0 * sum(duplicates) / len(duplicates), 2),
@@ -279,7 +315,7 @@ class SequenceAnalyzer:
                 result["duplicates"]["unique_content_fps"] = round(len(moving) / duration, 3)
 
         def median_of(key: str) -> float | None:
-            values = [row[key] for row in moving if row[key] is not None]
+            values = [row[key] for row in moving if row[key] is not None and not row["probable_cut"]]
             return round(float(np.median(values)), 3) if values else None
 
         result["motion"] = {
@@ -288,35 +324,42 @@ class SequenceAnalyzer:
             "tracked_points_pct": median_of("tracked_points_pct"),
             "independent_motion_pct": median_of("independent_motion_pct"),
         }
-        outliers = [row["outlier_pct"] for row in self.frames]
-        flickers = [row["static_flicker_pct"] for row in self.frames if row["static_flicker_pct"] is not None]
+        compared = [row for row in self.frames if row["outlier_pct"] is not None]
+        outliers = [row["outlier_pct"] for row in compared]
+        flickers = [row["static_flicker_pct"] for row in compared if row["static_flicker_pct"] is not None]
+
+        def mean_of(key: str) -> float | None:
+            values = [row[key] for row in compared if row[key] is not None]
+            return round(float(np.mean(values)), 3) if values else None
         result["instability"] = {
-            "mean_outlier_pct": round(float(np.mean(outliers)), 3),
-            "max_outlier_pct": round(max(outliers), 3),
-            "peak_frame": max(self.frames, key=lambda row: row["outlier_pct"])["frame"] if max(outliers) > 0 else None,
+            "mean_outlier_pct": mean_of("outlier_pct"),
+            "max_outlier_pct": round(max(outliers), 3) if outliers else None,
+            "peak_frame": max(compared, key=lambda row: row["outlier_pct"])["frame"] if outliers and max(outliers) > 0 else None,
             "outliers_on_edges_pct": (
                 round(100.0 * self._edge_outliers / self._all_outliers, 1) if self._all_outliers else None
             ),
             "static_flicker_mean_pct": round(float(np.mean(flickers)), 3) if flickers else None,
             "static_flicker_frames": len(flickers),
+            "edge_alternation_pct": mean_of("edge_alternation_pct"),
+            "flat_alternation_pct": mean_of("flat_alternation_pct"),
         }
         means = np.asarray(self.luma_means)
         steps = [
             {"frame": self.transitions[i]["to"], "delta_0_255": round(float(d), 2)}
             for i, d in enumerate(np.diff(means))
-            if abs(d) > _EXPOSURE_STEP
+            if abs(d) > _EXPOSURE_STEP and not self.transitions[i]["probable_cut"]
         ]
         result["luminance"] = {
             "mean_series_range_0_255": round(float(means.max() - means.min()), 3),
             "step_count": len(steps),
             "steps": steps[:20],
-            "periodic": _periodic(means, fps),
+            "periodic": None if cuts else _periodic(means, fps),
             "periodic_cell": None,
             "periodic_cell_assessed": False,
         }
         cells = np.stack(self._cells)
         # A screen cell only follows one piece of the scene while the camera holds still.
-        still = result["motion"]["camera_static_transitions"] >= 0.9 * len(self.transitions)
+        still = not cuts and result["motion"]["camera_static_transitions"] >= 0.9 * len(self.transitions)
         found = [(p["amplitude_0_255"], index, p) for index in range(cells.shape[1] if still else 0)
                  if (p := _periodic(cells[:, index], fps)) is not None]
         result["luminance"]["periodic_cell_assessed"] = bool(still and len(self.luma_means) >= _PERIOD_MIN_FRAMES)

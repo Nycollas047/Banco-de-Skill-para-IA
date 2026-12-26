@@ -358,6 +358,7 @@ def analyze_fps_csv(
     csv_path: str | Path,
     *,
     source_hint: str = "auto",
+    samples: list[float] | None = None,
 ) -> dict[str, Any]:
     """Auto-detect and analyze frametime/FPS CSV logs from PresentMon, CapFrameX, MangoHud, or generic CSVs.
 
@@ -436,6 +437,8 @@ def analyze_fps_csv(
             dropped_invalid_rows=dropped_invalid,
         )
 
+    if samples is not None:
+        samples.extend(frametimes)
     ft = np.asarray(frametimes, dtype=np.float64)
     n = int(ft.size)
     duration_s = float(ft.sum() / 1000.0)

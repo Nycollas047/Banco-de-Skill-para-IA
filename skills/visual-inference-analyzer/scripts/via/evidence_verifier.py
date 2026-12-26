@@ -200,7 +200,8 @@ def _shimmering(f: Facts) -> dict[str, Any]:
     if "frame_sequence" not in f.available():
         return _needs("frame_sequence", "Shimmering is a change over time.", "Shimmering cannot be assessed.")
     return _out(
-        "evidence_available", "Temporal outliers and their share on edges were measured; there is no shimmer detector.",
+        "evidence_available", "Temporal outliers, their share on edges and, with a still camera, edge versus flat alternation were "
+        "measured; there is no shimmer detector.",
         "Report instability and whether it sits on edges; naming it shimmering needs visual inspection of the frames.",
         evidence=f.ids("seq:instability."),
         caveats=["Edge crawl of about one pixel is not counted, so a low figure does not rule shimmering out."],
