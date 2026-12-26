@@ -30,6 +30,33 @@ BANDS_HZ = (
 )
 
 
+# Position weights of ITU-R BS.1770 per layout, in the channel order of WAV and FFmpeg: surrounds at the
+# sides count 1.41, the low frequency channel is left out.
+_LAYOUT_WEIGHTS = {
+    "3.0": (1.0, 1.0, 1.0),
+    "5.0": (1.0, 1.0, 1.0, 1.41, 1.41),
+    "5.0(side)": (1.0, 1.0, 1.0, 1.41, 1.41),
+    "5.1": (1.0, 1.0, 1.0, 0.0, 1.41, 1.41),
+    "5.1(side)": (1.0, 1.0, 1.0, 0.0, 1.41, 1.41),
+    "7.1": (1.0, 1.0, 1.0, 0.0, 1.0, 1.0, 1.41, 1.41),
+}
+
+
+def _oversampling_filter(taps: int = 48, factor: int = 4) -> np.ndarray:
+    """Kaiser-windowed sinc interpolators for the positions between two samples (own design)."""
+    offsets = np.arange(taps, dtype=np.float64) - (taps // 2 - 1)
+    phases = []
+    for phase in range(1, factor):
+        x = offsets - phase / factor
+        window = np.i0(8.0 * np.sqrt(np.clip(1.0 - (x / (taps / 2)) ** 2, 0.0, 1.0))) / np.i0(8.0)
+        h = np.sinc(x) * window
+        phases.append(h / h.sum())
+    return np.stack(phases, axis=1).astype(np.float32)
+
+
+_TRUE_PEAK_FILTER = _oversampling_filter()
+
+
 def db(power: float) -> float | None:
     """Decibels of a power ratio; ``None`` instead of minus infinity."""
     return round(10.0 * float(np.log10(power)), 2) if power > 1e-20 else None
@@ -55,8 +82,15 @@ def k_weighting_power(rate: int, frequencies: np.ndarray) -> np.ndarray:
 
 
 class AudioAccumulator:
-    def __init__(self, rate: int, channels: int) -> None:
+    def __init__(self, rate: int, channels: int, layout: str | None = None) -> None:
         self.rate, self.channels = rate, channels
+        if channels <= 2:
+            self.weights_by_channel: np.ndarray | None = np.ones(channels)
+        else:
+            weights = _LAYOUT_WEIGHTS.get(layout or "")
+            self.weights_by_channel = np.array(weights) if weights and len(weights) == channels else None
+        self.true_peak = np.zeros(channels)
+        self._peak_rest = np.zeros((_TRUE_PEAK_FILTER.shape[0] - 1, channels), dtype=np.float32)
         self.frames = 0
         self.peak = np.zeros(channels)
         self.sum = np.zeros(channels)
@@ -98,11 +132,22 @@ class AudioAccumulator:
             self.cross += float((wide[:, 0] * wide[:, 1]).sum())
         for channel in range(self.channels):
             self._clipping(channel, np.abs(block[:, channel]) >= _CLIP_LEVEL)
+        self._true_peak(block)
         self._envelope(block)
-        if self.channels <= 2:
+        if self.weights_by_channel is not None:
             self._loudness(block)
         self._stft(block.mean(axis=1))
         self.frames += len(block)
+
+    def _true_peak(self, block: np.ndarray) -> None:
+        """Largest magnitude of the signal interpolated 4x, carried across block borders."""
+        data = np.concatenate([self._peak_rest, block.astype(np.float32)])
+        taps = _TRUE_PEAK_FILTER.shape[0]
+        for channel in range(self.channels):
+            if len(data) >= taps:
+                between = sliding_window_view(data[:, channel], taps) @ _TRUE_PEAK_FILTER
+                self.true_peak[channel] = max(self.true_peak[channel], float(np.abs(between).max()))
+        self._peak_rest = data[-(taps - 1) :]
 
     def _close_run(self, length: int, end: int) -> None:
         if length >= _CLIP_RUN:
@@ -155,7 +200,8 @@ class AudioAccumulator:
         position = 0
         while position + self._loud_size <= len(data):
             spectrum = np.fft.rfft(data[position : position + self._loud_size], axis=0)
-            self.loud_power.append(float((np.abs(spectrum) ** 2 * self._weights[:, None]).sum()))
+            per_channel = (np.abs(spectrum) ** 2 * self._weights[:, None]).sum(axis=0)
+            self.loud_power.append(float(per_channel @ self.weights_by_channel))
             position += self._loud_hop
         self._loud_rest = data[position:]
 
@@ -187,6 +233,7 @@ class AudioAccumulator:
                     self.column_span *= 2
 
     def finish(self) -> None:
+        self._true_peak(np.zeros((_TRUE_PEAK_FILTER.shape[0], self.channels), dtype=np.float32))
         empty = np.zeros((0, self.channels), dtype=np.float32)
         self._envelope(empty, flush=True)
         self._stft(np.zeros(0, dtype=np.float32), flush=True)
@@ -239,8 +286,8 @@ class AudioAccumulator:
         return segments, round(sum(s["end_s"] - s["start_s"] for s in segments), 2)
 
     def _integrated_loudness(self) -> tuple[float | None, str | None]:
-        if self.channels > 2:
-            return None, "channel layout weights are only handled for mono and stereo"
+        if self.weights_by_channel is None:
+            return None, "the channel layout is not declared or not one with known weights"
         powers = np.asarray(self.loud_power)
         if not powers.size:
             return None, "shorter than one 400 ms block"
@@ -256,7 +303,7 @@ class AudioAccumulator:
         base: dict[str, Any] = {
             "status": "ok",
             "duration_analyzed_s": round(self.frames / self.rate, 4),
-            "not_assessed": ["what produced a sound", "true peak between samples", "speech or music content"],
+            "not_assessed": ["what produced a sound", "speech or music content"],
         }
         if not self.frames:
             return {**base, "status": "insufficient_data"}
@@ -267,6 +314,7 @@ class AudioAccumulator:
             channels.append(
                 {
                     "peak_dbfs": peak_db,
+                    "true_peak_dbtp": db(float(max(self.peak[c], self.true_peak[c])) ** 2),
                     "rms_dbfs": rms_db,
                     "crest_db": None if peak_db is None or rms_db is None else round(peak_db - rms_db, 2),
                     "dc_offset": round(float(self.sum[c] / self.frames), 5),

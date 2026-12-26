@@ -16,7 +16,7 @@ MAX_SECONDS_LIMIT = 3600
 
 def accumulate(path: Path, start_s: float, max_s: float, *, force_ffmpeg: bool = False) -> tuple[dict, AudioAccumulator]:
     info, blocks = open_audio(path, start_s, max_s, force_ffmpeg=force_ffmpeg)
-    acc = AudioAccumulator(info["sample_rate"], info["channels"])
+    acc = AudioAccumulator(info["sample_rate"], info["channels"], info.get("channel_layout"))
     for block in blocks:
         acc.add(block)
     acc.finish()

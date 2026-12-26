@@ -27,6 +27,10 @@ def _check(rate: int, channels: int) -> None:
         raise ValidationError("audio_unsupported", f"Sample rate out of range: {rate} Hz.")
 
 
+# WAVEFORMATEXTENSIBLE speaker masks of the layouts whose loudness weights are known.
+_MASK_LAYOUTS = {0x7: "3.0", 0x37: "5.0", 0x607: "5.0(side)", 0x3F: "5.1", 0x60F: "5.1(side)", 0x63F: "7.1"}
+
+
 def _wav_header(path: Path) -> dict[str, Any] | None:
     """Format and data position of a WAV file, or ``None`` when it is not one we decode ourselves."""
     size = path.stat().st_size
@@ -49,6 +53,7 @@ def _wav_header(path: Path) -> dict[str, Any] | None:
                 if fmt is None or len(fmt) < 16:
                     return None
                 tag, channels, rate, _, align, bits = struct.unpack("<HHIIHH", fmt[:16])
+                mask = struct.unpack("<I", fmt[20:24])[0] if tag == _EXTENSIBLE and len(fmt) >= 24 else 0
                 if tag == _EXTENSIBLE and len(fmt) >= 26:
                     tag = struct.unpack("<H", fmt[24:26])[0]
                 supported = (tag == _PCM and bits in (8, 16, 24, 32)) or (tag == _FLOAT and bits in (32, 64))
@@ -59,6 +64,7 @@ def _wav_header(path: Path) -> dict[str, Any] | None:
                 return {
                     "tag": tag, "channels": channels, "rate": rate, "bits": bits, "align": align,
                     "offset": offset, "frames": data // align, "truncated": length > size - offset,
+                    "layout": _MASK_LAYOUTS.get(mask),
                 }
             else:
                 handle.seek(length + length % 2, 1)
@@ -153,7 +159,7 @@ def open_audio(
         info = {
             "file": path.name, "read_by": "native WAV reader",
             "codec": f"pcm {'float' if header['tag'] == _FLOAT else 'int'}{header['bits']}",
-            "sample_rate": header["rate"], "channels": header["channels"],
+            "sample_rate": header["rate"], "channels": header["channels"], "channel_layout": header["layout"],
             "duration_s": round(header["frames"] / header["rate"], 6), "start_time_s": 0.0,
             "lossy_codec": False, "truncated_file": header["truncated"], "non_finite_samples": 0,
         }

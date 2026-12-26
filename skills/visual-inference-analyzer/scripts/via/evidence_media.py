@@ -120,8 +120,8 @@ class _Builder:
         for metric, (unit, _) in _AUDIO.items():
             self.add(prefix, metric, _get(audio, metric), unit, method, "analyzed window", lossy=lossy, doubts=doubts)
         for index, channel in enumerate(audio["levels"]["channels"], start=1):
-            for name in ("peak_dbfs", "rms_dbfs", "crest_db"):
-                unit = "dB" if name == "crest_db" else "dBFS"
+            for name in ("peak_dbfs", "true_peak_dbtp", "rms_dbfs", "crest_db"):
+                unit = {"crest_db": "dB", "true_peak_dbtp": "dBTP"}.get(name, "dBFS")
                 self.add(
                     prefix, f"levels.ch{index}.{name}", channel[name], unit, method, f"channel {index}",
                     lossy=lossy, doubts=doubts,

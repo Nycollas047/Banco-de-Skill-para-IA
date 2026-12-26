@@ -99,7 +99,9 @@ def test_silence_segments_and_onsets():
 
 def test_digital_silence_gives_nulls_not_infinities():
     result = _measure(np.zeros((RATE, 2))).result()
-    assert result["levels"]["channels"][0] == {"peak_dbfs": None, "rms_dbfs": None, "crest_db": None, "dc_offset": 0.0}
+    assert result["levels"]["channels"][0] == {
+        "peak_dbfs": None, "true_peak_dbtp": None, "rms_dbfs": None, "crest_db": None, "dc_offset": 0.0,
+    }
     assert result["loudness"]["integrated_lkfs"] is None and result["spectrum"] is None
     assert result["silence"]["total_s"] == pytest.approx(1.0, abs=0.02)
 

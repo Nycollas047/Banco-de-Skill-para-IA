@@ -34,7 +34,8 @@ WAV PCM (8/16/24/32 bits) e float (32/64) são lidos sem dependências. Outros f
 
 | Campo | Definição | Cuidado |
 |---|---|---|
-| `peak_dbfs`, `rms_dbfs`, `crest_db` | por canal, relativo ao fundo de escala | pico de amostra, não "true peak" |
+| `peak_dbfs`, `rms_dbfs`, `crest_db` | por canal, relativo ao fundo de escala | `peak_dbfs` é pico de amostra |
+| `true_peak_dbtp` | pico após interpolação 4x (filtro próprio de 48 coeficientes) | estimativa, não é medidor certificado; em ruído sintético ficou a menos de 0,1 dB do FFmpeg |
 | `loudness.integrated_lkfs` | ITU-R BS.1770: ponderação K, blocos de 400 ms, gates -70 e -10 LU | só mono e estéreo |
 | `clipping` | ≥ 3 amostras seguidas em ≥ 0,999 do fundo de escala | codec com perdas pode esconder ou criar |
 | `silence` | nível de 10 ms abaixo de -60 dBFS por ≥ 0,3 s | — |
@@ -76,7 +77,7 @@ Com arquivo separado, assume-se que ele começa junto com o vídeo.
 
 ## Fora do escopo
 
-Origem do som, fala/música, true peak, layouts multicanal para loudness, reprodução.
+Origem do som, fala/música, reprodução. Loudness multicanal só para 3.0, 5.0, 5.1 e 7.1 declarados.
 Relatório de evidências (`--report`) ainda não cobre áudio.
 
 ## Custo medido (uma VM Linux na nuvem)
