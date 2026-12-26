@@ -52,9 +52,11 @@ python3 ./scripts/analyze_visual_inference.py a.png b.png --plan         # what 
 
 **Frequency, registration, regions (opt-in):** `--analyzers all,frequency` (spectrum, bands, periodic patterns, A/B band power); `--register similarity` (undo scale, rotation and shift of B before comparing); `--regions file.json` (user-annotated polygons or masks, figure/ground contrast). Read [frequency_registration_regions.md](./references/frequency_registration_regions.md) first: resampling lowers fine detail, and VIA never knows what a region contains.
 
+**Tone, color, SSIM (opt-in):** `--analyzers all,tone,chroma,ssim` adds tonal percentiles and local contrast, hue, saturation, Lab palette and color difference, and SSIM per channel, cell and region. `--register homography` also corrects a small perspective. `--regions r.json --goals g.json` checks declared per-entity limits (`measured_pass`, `measured_fail`, `not_verifiable`). Claims: `color_change`, `lighting_change`. Read [color_tone_goals.md](./references/color_tone_goals.md): distributions are not quality, and a goals file that parses is not a goal that is met.
+
 ## Video and sequences
 
-`--video clip.mp4` (needs ffmpeg/ffprobe) or `--frames DIR --motion`: repeated frames, optical flow and camera motion, temporal outliers, luminance rhythm, frame intervals, and four maps. `--probe-only` reads metadata only. Read [video_and_temporal.md](./references/video_and_temporal.md) before interpreting: an outlier is not a flicker diagnosis, ghosting is **not** detected, and video cadence is not the game's frametime.
+`--video clip.mp4` (needs ffmpeg/ffprobe) or `--frames DIR --motion`: repeated frames, optical flow and camera motion, temporal outliers, luminance rhythm, probable hard cuts, edge versus flat alternation, frame intervals, and four maps. For a frametime log, `--maps frame_pacing --out-dir DIR` writes the graph with median, P95, P99 and stutter threshold. `--probe-only` reads metadata only. Read [video_and_temporal.md](./references/video_and_temporal.md) before interpreting: an outlier is not a flicker diagnosis, ghosting is **not** detected, and video cadence is not the game's frametime.
 
 ## Audio and audio-video
 

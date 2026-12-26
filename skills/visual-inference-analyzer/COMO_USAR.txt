@@ -216,6 +216,12 @@ por "visual-inference-analyzer" caso tenha usado "pip install -e .".)
   frequency em --analyzers  Espectro 2D, bandas de frequencia e padroes periodicos
                           (ex.: all,frequency). Mapas: spectrum, radial_spectrum,
                           frequency_grid.
+  tone, chroma, ssim      em --analyzers (ex.: all,tone,chroma,ssim): tons e
+                          contraste local; cor e paleta; semelhanca estrutural.
+  --register homography   como similarity e, se justificado, perspectiva pequena.
+  --goals arquivo.json    com --regions: confere limites por entidade.
+                          Detalhes: references/color_tone_goals.md
+  --maps frame_pacing     com --fps-csv: grafico dos frametimes com P95 e P99.
   --register similarity   Modo B: corrige escala, rotacao e deslocamento antes de
                           comparar (nao usar junto com --auto-align). Mapa:
                           registration.

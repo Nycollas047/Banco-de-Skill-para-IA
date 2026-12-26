@@ -93,3 +93,14 @@ Com mais de 60 transições, o terminal mostra os 10 quadros com mais outliers; 
 | 1080p | 1920 px, com mapas | 60 | ~66 s | 437 MB |
 
 Cerca de 0,1 s por quadro em 640 px. Segurança: só arquivos locais; playlists (HLS, concat) são recusadas.
+
+## Cortes, alternância em bordas e gráfico de frame pacing
+
+| Medida | Como é obtida | Limite |
+|---|---|---|
+| `cuts` | mais de 20% dos pixels mudam, a correlação cai abaixo de 0,5 e menos de 40% dos pontos são rastreados | heurística; fade e dissolve não são detectados |
+| `edge_alternation_pct` / `flat_alternation_pct` | parcela dos pixels de borda (ou lisos) que muda e volta, com câmera parada | candidato a shimmering, não diagnóstico; partículas e compressão também alternam |
+| `--fps-csv log.csv --maps frame_pacing` | gráfico com mediana, P95, P99 e limiar de stutter | mostra os tempos do log, não o que a tela exibiu |
+
+Quadros ao lado de um corte saem das métricas de instabilidade, e a busca por oscilação periódica
+é desligada quando há corte. Ghosting continua sem detector.

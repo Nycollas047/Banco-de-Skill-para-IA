@@ -46,6 +46,7 @@ Mapas: `spectrum`, `radial_spectrum`, `frequency_grid`.
 - Não use junto com `--auto-align` (só translação).
 
 **Atenção ao ler o A/B alinhado**
+- `--register homography` acrescenta perspectiva pequena quando justificada ([color_tone_goals.md](color_tone_goals.md)).
 - Reamostrar B remove um pouco de detalhe fino. PSNR, SSIM, bordas mantidas e principalmente a razão de
   alta frequência ficam piores do que o conteúdo justifica. Em um teste sintético com zoom de 1,1×, a razão
   de alta frequência deu 0,4 sem perda intencional de detalhe.

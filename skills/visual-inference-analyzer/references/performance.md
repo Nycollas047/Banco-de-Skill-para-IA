@@ -70,3 +70,15 @@ processos separados e não entram). Outra máquina e material real dão outros n
 
 Não apareceu regressão nesses casos. É uma única rodada de cada versão, sem medida de variação: diferenças de poucos por cento são ruído. Em 4K nativo a nitidez continua dominando (cerca de 1,1 GB); em máquina que
 também está rodando um jogo, use a largura padrão.
+
+## Análises novas (A/B, uma medição cada, mesma máquina Linux de 2 núcleos)
+
+Imagens sintéticas; B é A com desfoque. Tempo total do processo e pico de memória.
+
+| Pedido | 1080p, largura 1280 | 4K nativo |
+|---|---|---|
+| padrão | 1,1 s / 133 MB | 8,0 s / 639 MB |
+| + tone | 1,2 s / 133 MB | 8,5 s / 640 MB |
+| + chroma | 1,3 s / 137 MB | 9,6 s / 668 MB |
+| + ssim | 1,3 s / 137 MB | 10,1 s / 791 MB |
+| `--register homography` | 1,6 s / 138 MB | 11,4 s / 720 MB |

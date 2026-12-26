@@ -206,14 +206,14 @@ afirmar, e deixou de chamar a imagem de desfocada. As outras três respostas já
 | 6.2 | Espacial | base | mapa de complexidade novo, silhueta por máscara só via regiões |
 | 6.3 | Bordas | feito | separar contorno artístico, textura e artefato; descontinuidades |
 | 6.4 | Frequência | feito | classificar aliasing, redimensionamento e compressão |
-| 6.5 | Fotometria | parcial | contraste local, mapa de clipping separado, histograma RGB, comparação de iluminação A/B |
-| 6.6 | Cor | base | HSV, Lab, matiz, saturação, comparação de paletas |
-| 6.7 | Colormaps | feito | mapas de saturação, contraste e ruído |
-| 6.8 | Alinhamento | parcial | homografia e correspondência por pontos |
-| 6.9 | Fidelidade | base, com bordas e espectro A/B novos | SSIM completo e por região |
+| 6.5 | Fotometria | feito (`tone`) | limites por estilo artístico |
+| 6.6 | Cor | feito (`chroma`) | mudança de cor entre regiões só em grade fixa |
+| 6.7 | Colormaps | feito | mapa de ruído |
+| 6.8 | Alinhamento | feito, com homografia condicionada | lente; material real |
+| 6.9 | Fidelidade | feito (`ssim` por canal, célula e região) | métrica perceptual validada |
 | 6.10 | Regiões semânticas | parcial | reaproveitar entre versões com registro de entidade; segmentação automática |
-| 6.11 | Temporal | parcial, experimental | ghosting, shimmer identificado, fluxo denso, corte de cena |
-| 6.12 | Frame pacing | base | P95, histograma de intervalos |
+| 6.11 | Temporal | parcial, experimental | ghosting, shimmer identificado, fluxo denso, fades |
+| 6.12 | Frame pacing | feito | histograma de intervalos |
 | 6.13 | Áudio | feito | true peak, loudness multicanal |
 | 6.14 | Sincronia | feito, experimental | material real |
 | 6.15 | HDR | base | arquivos HDR reais; estados além dos atuais |
@@ -221,20 +221,32 @@ afirmar, e deixou de chamar a imagem de desfocada. As outras três respostas já
 | 6.17 | Qualidade e compressão | base | subamostragem de croma, re-encoding, overlays |
 | 6.18 | Motor de evidências | feito | L3–L5 para vídeo e áudio |
 | 6.19 | Verificador | feito | catálogo fixo; validade de ROI não é verificada por ele |
-| 7 | Visualização | parcial | mapa de ruído, saturação, gráfico de frame pacing |
+| 7 | Visualização | parcial | mapa de ruído |
 | 8 | Como explicar | feito no `SKILL.md` | |
-| 9 | Ponte com SceneLang | não feito | tudo |
+| 9 | Ponte com SceneLang | feito como ponte de objetivos (`--goals`) | polígonos e máscaras entram por `--regions`; não testado com saída real do SceneLang |
 | 10 | CLI | feito com opções próprias (`--video`, `--audio`, `--av-sync`) | |
 | 11 | Segurança | feito para as entradas novas | revisão independente |
 | 12 | Eficiência | feito e medido | complexidade declarada por módulo |
-| 13 | Testes | parcial | imagens reais, HDR real, calibração humana |
+| 13 | Testes | parcial | imagens reais com gabarito, HDR real, calibração humana |
 | 14 | Documentação | feito (`video_and_temporal.md` e `audio_analysis.md` cumprem os dois nomes pedidos) | |
 
-Fundação, bordas, frequência, vídeo, áudio e evidências estão no lugar. **A especificação inteira não
-está coberta**: as maiores lacunas são cor, fotometria, ghosting, SceneLang e validação com material real.
+**A especificação inteira não está coberta.** As maiores lacunas são ghosting, identificação de
+shimmering, HDR real e validação com material real com gabarito.
+
+## Rodada de cor, tom, temporal e comparação
+
+| Item | Situação |
+|---|---|
+| Testes | 354 aprovados |
+| Comparação com a 3.0.0 | 72 casos, as mesmas 3 diferenças intencionais |
+| Capturas reais | as 14 rodaram sem erro com os analisadores novos; os pares consecutivos são cenas diferentes e o A/B foi recusado |
+| Homografia em 3 capturas com perspectiva criada de propósito | PSNR de 21,6→38,2, 24,7→53,6 e 25,0→47,7 dB em relação à semelhança |
+| Erro achado pelos testes | "preservação" comparava só a cor média e aprovava um desfoque; passou a usar erro por pixel |
+| Testes alterados | `test_capabilities` recebeu os nomes `tone`, `chroma` e `ssim` |
 
 ## Não validado
 
 Os testes automáticos usam material sintético. Houve um primeiro contato com 14 capturas de jogos, sem
-gabarito; não houve gravações reais, avaliação por pessoas nem revisão independente. O número de versão continua 3.0.0 até a decisão de juntar à `main`.
+gabarito; não houve gravações reais, avaliação por pessoas nem revisão independente. As correções anteriores a esta rodada já estão na `main`; o número de versão continua 3.0.0
+até os testes com material real.
 

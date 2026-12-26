@@ -9,6 +9,9 @@ nenhum deles: o usuário os instala pelo próprio gerenciador de pacotes. A úni
 | Pillow | 13.0.0 | MIT-CMU | obrigatório |
 | pytest | 9.1.1 e 9.2.0 | MIT | só testes |
 
+PyYAML (MIT, declarado pelo projeto; não testado nesta versão) só é importado se `--goals` receber um
+arquivo `.yaml`; não é requisito.
+
 `pyproject.toml` não fixa versões. Dependências transitivas do pytest não foram listadas (não vão para a
 execução). Toda dependência nova deve entrar aqui antes de ser usada.
 
