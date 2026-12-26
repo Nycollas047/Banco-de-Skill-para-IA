@@ -1,4 +1,4 @@
-# Metric definitions (v3)
+# Metric definitions (V4)
 
 All values are heuristics or direct statistics of one decoded frame. "Scores" (0-100) are weighted
 combinations chosen by hand, not probabilities. Luma is Rec. 709 on encoded sRGB values, 0-1.

@@ -247,6 +247,6 @@ shimmering, HDR real e validação com material real com gabarito.
 ## Não validado
 
 Os testes automáticos usam material sintético. Houve um primeiro contato com 14 capturas de jogos, sem
-gabarito; não houve gravações reais, avaliação por pessoas nem revisão independente. As correções anteriores a esta rodada já estão na `main`; o número de versão continua 3.0.0
-até os testes com material real.
+gabarito; não houve gravações reais, avaliação por pessoas nem revisão independente. Tudo isso está na `main`. A versão passou a 4.0.0 em 2026-12-26, a pedido do autor; a validação
+com material real continua pendente. O `schema_version` do relatório segue "3.0".
 

@@ -42,7 +42,7 @@ class Capability:
     outputs: tuple[str, ...]
     cost_tier: str
     runner: str  # "module:function", imported only when the capability runs
-    version: str = "3.0.0"
+    version: str = "4.0.0"
     maturity: str = "tested"
     selectable: bool = False  # accepted by --analyzers
     default: bool = False  # part of --analyzers all

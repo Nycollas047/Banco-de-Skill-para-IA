@@ -340,8 +340,8 @@ def _build_parser() -> _StructuredArgumentParser:
         default=None,
         help="Atomically write strict JSON output to this file path.",
     )
-    v3 = parser.add_argument_group("v3 evidence, sequences and capture environment")
-    v3.add_argument("--report", type=Path, default=None, help="Write the v3 evidence report (L1-L5 JSON) to this path.")
+    v3 = parser.add_argument_group("evidence, sequences and capture environment")
+    v3.add_argument("--report", type=Path, default=None, help="Write the evidence report (L1-L5 JSON) to this path.")
     v3.add_argument("--summary", action="store_true", help="Print a compact JSON summary instead of the full output.")
     v3.add_argument("--query", default=None, help="Comma-separated measurement id globs, e.g. 'sharpness.*,img2:fidelity.ssim_lite'.")
     v3.add_argument("--frames", type=Path, default=None, help="EXPERIMENTAL: folder of consecutive frames for temporal analysis.")
