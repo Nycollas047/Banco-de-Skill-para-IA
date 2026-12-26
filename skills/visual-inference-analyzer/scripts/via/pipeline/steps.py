@@ -413,7 +413,7 @@ def _spectrum_change(ctx: ImageContext, result: dict[str, Any]) -> dict[str, Any
 
 def run_regions(ctx: ImageContext) -> None:
     """Measure each annotated region and, from the second image on, how it changed."""
-    from via.analyzers import semantic_roi
+    from via.analyzers import region_tools, semantic_roi
 
     specs = [spec for spec in ctx.options.regions or [] if spec["role"] == "measure"]
     size = (ctx.work_img.width, ctx.work_img.height)
@@ -445,6 +445,9 @@ def run_regions(ctx: ImageContext) -> None:
                 item["change_vs_ref"] = None
             else:
                 assert reference.arr is not None and reference.luma is not None
+                located = region_tools.locate_region(reference.luma, luma, mask)
+                if located is not None:
+                    item["located_in_candidate"] = located
                 item["change_vs_ref"] = semantic_roi.compare_region(
                     (reference.arr, reference.luma), (rgb, luma), mask, valid,
                     per_pixel=verdict["per_pixel_metrics_reliable"],

@@ -444,8 +444,12 @@ def _hdr_brightness(f: Facts) -> dict[str, Any]:
     status = [i for i in f.named("hdr.hdr_status")]
     if not status:
         return _needs("hdr_analysis_of_an_hdr_file", "Run --check-hdr on the original HDR file.", "Brightness in nits cannot be stated.")
+    states = []
+    for evidence_id in status:
+        value = f.value(evidence_id)
+        states.append("SDR identified" if value == "sdr_only" else "HDR not verifiable")
     return _out(
-        "blocked", "The input is SDR or its HDR encoding could not be verified.",
+        "blocked", "No input was verified as HDR: " + ", ".join(dict.fromkeys(states)) + ".",
         "Brightness in nits cannot be stated; only relative luma can.", evidence=status,
     )
 

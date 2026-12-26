@@ -678,6 +678,22 @@ def _try_decode_optional_pixels(
     return None, None, None, None, f"Unable to decode image pixels for format '{fmt}'."
 
 
+def hdr_state(result: dict[str, Any]) -> str:
+    """One of four readings of an analysis: identified, indicated, sdr_identified or not_verifiable.
+
+    *Indicated*: the file declares something that goes with HDR (a PQ or HLG tag, or content light or
+    mastering metadata) but the pixels could not be turned into nits.
+    """
+    if result.get("hdr_status") == "verified_hdr":
+        return "identified"
+    if result.get("hdr_status") == "sdr_only":
+        return "sdr_identified"
+    declared = result.get("transfer_function") in ("PQ", "HLG")
+    if declared or result.get("clli_metadata") or result.get("mastering_display"):
+        return "indicated"
+    return "not_verifiable"
+
+
 def analyze_hdr(image_path: str | Path) -> dict[str, Any]:
     """Verify HDR transfer metadata, bit depth, luminance (nits), and wide-gamut usage.
 

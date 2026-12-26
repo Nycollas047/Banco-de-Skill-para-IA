@@ -161,6 +161,19 @@ def _extract_scene_identifiers(report: dict[str, Any], index: int) -> tuple[str,
 
 def _extract_metric_value(report: dict[str, Any], metric_key: str) -> float | None:
     """Resolve a dotted or flat metric name from a VIA report or flat scene dictionary."""
+    # 0. "regions.<region or entity name>.<metric>" from an analysis run with --regions
+    if metric_key.startswith("regions."):
+        parts = metric_key.split(".")
+        section = report.get("regions")
+        items = section.get("items", []) if isinstance(section, dict) else []
+        for item in items:
+            if len(parts) >= 3 and parts[1] in (item.get("name"), item.get("entity")):
+                cur: Any = item
+                for part in parts[2:]:
+                    cur = cur.get(part) if isinstance(cur, dict) else None
+                return _as_finite_float(cur)
+        return None
+
     # 1. Dotted path lookup (e.g. "tonal_and_light.crushed_blacks_pct")
     if "." in metric_key:
         cur: Any = report

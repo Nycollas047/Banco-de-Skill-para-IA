@@ -64,6 +64,7 @@ READING: dict[str, tuple[str, str]] = {
     "events.offset_ms": ("delay between paired visual and sound events", "causality, or the latency of a system"),
     "streams.audio_start_minus_video_start_ms": ("start offset the file declares", "the offset a viewer perceives"),
     "hdr.peak_nits": ("luminance encoded in the file", "what a screen shows"),
+    "hdr.state": ("identified, indicated, sdr_identified or not_verifiable, from the file alone", "how the game rendered"),
     "status": ("whether the frametime log could be read", "a result about performance"),
     "avg_fps": ("average rate of the frame times in the log", "a rate measured by VIA on the screen"),
     "fps_1_pct_low": ("99th percentile frame time, as a rate", "the same figure other tools call 1% low"),

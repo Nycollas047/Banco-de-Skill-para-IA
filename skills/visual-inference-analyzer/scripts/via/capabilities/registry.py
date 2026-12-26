@@ -21,7 +21,7 @@ from via.core import ValidationError
 INPUT_KINDS = {
     "image": "one or more image paths",
     "image_pair": "two or more images (the first is the reference)",
-    "image_set": "images plus --multiscene-targets or --multiscene-baseline",
+    "image_set": "images plus --multiscene-targets, --multiscene-baseline or --multiscene-history",
     "fps_csv": "--fps-csv",
     "radiograph": "--radiograph",
     "frame_dir": "--frames",

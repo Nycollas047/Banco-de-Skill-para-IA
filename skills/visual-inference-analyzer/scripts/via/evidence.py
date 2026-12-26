@@ -230,6 +230,14 @@ def build_report(payload: dict[str, Any], environment: dict[str, Any] | None = N
             if found:
                 add(evidence_id, value)
 
+        if metrics.get("hdr"):
+            from via.analyzers.hdr import hdr_state
+
+            add("hdr.state", hdr_state(metrics["hdr"]))
+            measured[f"{image_id}:hdr.state"].update(
+                unit="state", method="declared tags and decoding result (hdr analyzer)",
+            )
+
         for region in (metrics.get("regions") or {}).get("items", []):
             slug = "".join(c if c.isalnum() or c in "-_" else "_" for c in region["name"])
             for path, (unit, category) in _REGION_METRICS.items():

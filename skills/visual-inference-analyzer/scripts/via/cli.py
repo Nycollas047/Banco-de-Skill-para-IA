@@ -20,6 +20,8 @@ from via.core import (
     VIAError,
     ValidationError,
     atomic_write_json,
+    atomic_save_png,
+    load_and_prepare_image,
     dumps_strict_json,
     parse_analysis_width,
     parse_crop,
@@ -198,6 +200,19 @@ def _build_parser() -> _StructuredArgumentParser:
         type=Path,
         default=None,
         help="Optional prior VIA JSON report path to detect cross-scene regressions against --multiscene-targets.",
+    )
+    parser.add_argument(
+        "--multiscene-history",
+        type=Path,
+        default=None,
+        help="JSON file that accumulates the multi-scene figures of each run and reports the change since the last one.",
+    )
+    parser.add_argument(
+        "--propose-regions",
+        type=Path,
+        default=None,
+        metavar="DIR",
+        help="Write color-based region proposals (regions.json and masks) for one image, then stop. Not object detection.",
     )
     parser.add_argument(
         "--radiograph",
@@ -432,7 +447,8 @@ def _make_plan(args: argparse.Namespace, analyzers: set[str], is_default_all: bo
         has_fps_csv=args.fps_csv is not None,
         has_radiograph=args.radiograph is not None,
         has_frames=args.frames is not None,
-        has_scene_targets=args.multiscene_targets is not None or args.multiscene_baseline is not None,
+        has_scene_targets=(args.multiscene_targets is not None or args.multiscene_baseline is not None
+                           or args.multiscene_history is not None),
         has_neutral_sample=args.neutral_sample is not None,
         check_hdr=bool(args.check_hdr),
         roi_off=roi_mode == "off",
@@ -499,6 +515,8 @@ def _check_media_options(args: argparse.Namespace) -> None:
             ("--roi", args.roi != "auto"), ("--neutral-sample", args.neutral_sample is not None),
             ("--check-hdr", args.check_hdr), ("--multiscene-targets", args.multiscene_targets is not None),
             ("--multiscene-baseline", args.multiscene_baseline is not None),
+            ("--multiscene-history", args.multiscene_history is not None),
+            ("--propose-regions", args.propose_regions is not None),
         ) if used
     ]
     if unsupported:
@@ -626,16 +644,90 @@ def _run_temporal(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_propose_regions(args: argparse.Namespace) -> int:
+    import numpy as np
+    from PIL import Image
+
+    from via.analyzers.region_tools import propose_regions
+
+    if len(args.images) != 1 or args.regions is not None:
+        raise ValidationError("propose_needs_one_image", "--propose-regions takes exactly one image and no --regions.")
+    folder = args.propose_regions
+    if folder.exists() and not folder.is_dir():
+        raise ValidationError("invalid_out_dir", f"--propose-regions path is not a directory: {folder}")
+    image, _ = load_and_prepare_image(args.images[0], max_megapixels=parse_max_megapixels(args.max_megapixels))
+    folder.mkdir(parents=True, exist_ok=True)
+    items, shown = [], []
+    for index, proposal in enumerate(propose_regions(image), start=1):
+        name = f"proposal_{index}"
+        mask = Image.fromarray(proposal["mask"].astype(np.uint8) * 255)
+        mask = mask.resize((mask.width * 4, mask.height * 4), Image.Resampling.NEAREST)
+        path = atomic_save_png(mask, resolve_output_path(folder, f"{name}.png", args.overwrite))
+        items.append({"name": name, "mask": path.name})
+        shown.append({"name": name, **{k: proposal[k] for k in ("area_pct", "box_pct", "mean_rgb")}})
+    target = atomic_write_json({"regions": items}, resolve_output_path(folder, "regions.json", args.overwrite))
+    print(dumps_strict_json({
+        "version": __version__, "regions_file": str(target), "proposals": shown,
+        "note": "Connected areas of similar color, not recognised objects. Look at the masks, keep the ones "
+                "that matter and rename them before using --regions.",
+    }))
+    return 0
+
+
+def _multiscene_history(path: Path, style: str, evaluation: dict[str, Any]) -> dict[str, Any]:
+    """Append this run to ``path`` and report how each figure moved since the previous entry."""
+    entries: list[Any] = []
+    if path.exists():
+        try:
+            entries = json.loads(path.read_text(encoding="utf-8"))["entries"]
+            assert isinstance(entries, list) and all(isinstance(e, dict) and "scenes" in e for e in entries)
+        except (OSError, ValueError, KeyError, TypeError, AssertionError):
+            raise ValidationError("invalid_history", f"Not a multi-scene history file, left untouched: {path}") from None
+    entry = {
+        "version": __version__, "style": style,
+        "scenes": {s["scene"]: s["metrics_snapshot"] for s in evaluation["scenes"]},
+    }
+    previous = entries[-1] if entries else None
+    changes: dict[str, Any] = {}
+    if previous:
+        for scene, figures in entry["scenes"].items():
+            before = previous["scenes"].get(scene, {})
+            moved = {
+                k: round(v - before[k], 4)
+                for k, v in figures.items()
+                if isinstance(v, (int, float)) and isinstance(before.get(k), (int, float))
+            }
+            if moved:
+                changes[scene] = moved
+        if previous.get("style") != style:
+            evaluation["warnings"].append(
+                f"The previous history entry used style {previous.get('style')!r}, this one {style!r}: "
+                "the references may not be compatible."
+            )
+    atomic_write_json({"entries": [*entries, entry][-200:]}, path)
+    return {"entries": min(len(entries) + 1, 200), "change_since_previous": changes}
+
+
 def _run_multiscene(args: argparse.Namespace, results: list[dict[str, Any]]) -> dict[str, Any]:
     evaluate = registry.load("multiscene")
     from via.analyzers.multiscene import load_targets_json
 
     targets = load_targets_json(args.multiscene_targets) if args.multiscene_targets is not None else None
     baseline = None
+    other_style = None
     if args.multiscene_baseline is not None:
         raw = json.loads(args.multiscene_baseline.read_text(encoding="utf-8"))
         baseline = raw["results"] if isinstance(raw, dict) and isinstance(raw.get("results"), list) else raw
-    return evaluate(results, targets, baseline_reports=baseline)
+        other_style = raw.get("style") if isinstance(raw, dict) else None
+    evaluation = evaluate(results, targets, baseline_reports=baseline)
+    if other_style is not None and other_style != args.style:
+        evaluation["warnings"].append(
+            f"The baseline was analyzed with style {other_style!r} and this run with {args.style!r}: "
+            "the references may not be compatible."
+        )
+    if args.multiscene_history is not None:
+        evaluation["history"] = _multiscene_history(args.multiscene_history, args.style, evaluation)
+    return evaluation
 
 
 def _run(args: argparse.Namespace) -> int:
@@ -664,6 +756,10 @@ def _run(args: argparse.Namespace) -> int:
         return 0
 
     _check_media_options(args)
+    if args.propose_regions is not None:
+        if args.video is not None or args.audio is not None or args.frames is not None:
+            raise ValidationError("propose_needs_one_image", "--propose-regions takes exactly one image.")
+        return _run_propose_regions(args)
     if args.video is not None or args.motion:
         return _run_sequence(args)
     if args.audio is not None:
