@@ -35,7 +35,7 @@ from via.pipeline.context import RunOptions
 from via.pipeline.images import analyze_images
 from via.pipeline.output import emit, emit_media
 from via.pipeline.audio import AUDIO_MAPS, AV_MAPS, MAX_SECONDS_LIMIT
-from via.pipeline.steps import CHROMA_MAPS, EDGE_MAPS, FREQUENCY_MAPS, TONE_MAPS
+from via.pipeline.steps import CHROMA_MAPS, EDGE_MAPS, FREQUENCY_MAPS, SSIM_MAPS, TONE_MAPS
 from via.pipeline.video import MAX_FRAMES_LIMIT, TEMPORAL_MAPS
 from via.visualization.colormaps import SEQUENTIAL as SEQUENTIAL_COLORMAPS
 
@@ -70,6 +70,7 @@ ALL_MAPS = (
     "palette",
     "color_diff",
     "frame_pacing",
+    "ssim_map",
     *TEMPORAL_MAPS,
     *AUDIO_MAPS,
     *AV_MAPS,
@@ -393,9 +394,15 @@ def _build_parser() -> _StructuredArgumentParser:
     pairs = parser.add_argument_group("v4 registration and regions")
     pairs.add_argument(
         "--register",
-        choices=("similarity",),
+        choices=("similarity", "homography"),
         default=None,
-        help="Mode B: undo scale, rotation and translation before comparing (not with --auto-align).",
+        help="Mode B: undo scale, rotation and translation (homography also small perspective) before comparing.",
+    )
+    pairs.add_argument(
+        "--goals",
+        type=Path,
+        default=None,
+        help="JSON (or YAML, with PyYAML) of per-entity goals to check against --regions.",
     )
     pairs.add_argument(
         "--regions",
@@ -428,6 +435,7 @@ def _make_plan(args: argparse.Namespace, analyzers: set[str], is_default_all: bo
         roi_off=roi_mode == "off",
         has_register=args.register is not None,
         has_regions=args.regions is not None,
+        has_goals=args.goals is not None,
         has_video=args.video is not None,
         has_motion=args.motion,
         has_audio=args.audio is not None,
@@ -483,7 +491,7 @@ def _check_media_options(args: argparse.Namespace) -> None:
     unsupported = [
         flag for flag, used in (
             ("--capture-meta", args.capture_meta is not None), ("--register", args.register is not None),
-            ("--regions", args.regions is not None), ("--auto-align", args.auto_align),
+            ("--regions", args.regions is not None), ("--goals", args.goals is not None), ("--auto-align", args.auto_align),
             ("--crop", args.crop is not None), ("--exclude-rect", args.exclude_rect is not None),
             ("--roi", args.roi != "auto"), ("--neutral-sample", args.neutral_sample is not None),
             ("--check-hdr", args.check_hdr), ("--multiscene-targets", args.multiscene_targets is not None),
@@ -744,6 +752,13 @@ def _run(args: argparse.Namespace) -> int:
         from via.analyzers.semantic_roi import load_regions
 
         regions = load_regions(args.regions)
+    goals = None
+    if args.goals is not None:
+        if regions is None:
+            raise ValidationError("goals_need_regions", "--goals needs --regions: goals are checked on annotated regions.")
+        from via.analyzers.goals import load_goals
+
+        goals = load_goals(args.goals)
 
     global_warnings: list[str] = []
     if (args.extra_maps or args.maps) and args.out_dir is None:
@@ -758,6 +773,7 @@ def _run(args: argparse.Namespace) -> int:
             ("tone" in analyzers, TONE_MAPS, "the tone analyzer (--analyzers all,tone)"),
             ("chroma" in analyzers, CHROMA_MAPS, "the chroma analyzer (--analyzers all,chroma)"),
             (args.fps_csv is not None, {"frame_pacing"}, "--fps-csv"),
+            ("ssim" in analyzers, SSIM_MAPS, "the ssim analyzer (--analyzers all,ssim) and two images"),
             (regions is not None, {"regions"}, "--regions"),
             (args.register is not None, {"registration"}, "--register"),
             (False, set(TEMPORAL_MAPS), "--video, or --frames with --motion"),
@@ -772,7 +788,7 @@ def _run(args: argparse.Namespace) -> int:
         max_megapixels=max_megapixels, crop_pct=crop_pct, exclude_rects_pct=exclude_rects_pct,
         neutral_sample=neutral_sample, roi_mode=roi_mode, roi_box_pct=roi_box_pct,
         requested_maps=requested_maps, colormap=args.colormap, edge_operator=args.edge_operator,
-        edge_thresholds=edge_thresholds, register=args.register is not None, regions=regions,
+        edge_thresholds=edge_thresholds, register=args.register is not None, regions=regions, goals=goals,
     )
     results, size = analyze_images(options, global_warnings)
 

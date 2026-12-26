@@ -239,6 +239,9 @@ def _print_text_report(
                 )
             else:
                 print(f"  Frequency         : not measurable - {fq.get('reason')}")
+        for goal in (item.get("goals") or {}).get("items", []):
+            why = f" ({goal['reason']})" if goal["reason"] else f" = {goal['measured']}"
+            print(f"  Goal              : {goal['entity']}.{goal['goal']}: {goal['status']}{why}")
         for region in (item.get("regions") or {}).get("items", []):
             if not region["measurable"]:
                 print(f"  Region {region['name'][:11]:<11}: not measurable - {region.get('reason')}")

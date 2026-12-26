@@ -17,6 +17,7 @@ EDGE_MAPS = frozenset({"edges", "edge_magnitude", "edge_orientation", "edge_dens
 FREQUENCY_MAPS = frozenset({"spectrum", "radial_spectrum", "frequency_grid"})
 TONE_MAPS = frozenset({"local_contrast", "tone_histogram"})
 CHROMA_MAPS = frozenset({"saturation", "hue", "palette", "color_diff"})
+SSIM_MAPS = frozenset({"ssim_map"})
 _HDR_AUTO_SUFFIXES = frozenset({".avif", ".heif", ".heic", ".jxr", ".exr", ".hdr"})
 
 
@@ -502,25 +503,33 @@ def run_chroma(ctx: ImageContext) -> None:
     ctx.metrics["chroma"] = result
 
 
+def _comparable_pixels(ctx: ImageContext) -> tuple[np.ndarray, np.ndarray, np.ndarray | None, tuple[slice, slice]] | None:
+    """Reference and candidate RGB of the same pixels, excluded mask and their place on the reference canvas."""
+    pair = pair_verdict(ctx)
+    if not pair["per_pixel_metrics_reliable"] or ctx.reference.rgb is None:
+        return None
+    if ctx.pair is not None:
+        return ctx.pair.ref_rgb, ctx.pair.cand_rgb, ctx.pair.excluded, ctx.pair.area
+    dx, dy = pair["applied_shift_xy"]
+    height, width = ctx.arr.shape[:2]
+    ref_area = (slice(max(0, -dy), min(height, height - dy)), slice(max(0, -dx), min(width, width - dx)))
+    area = (slice(max(0, dy), min(height, height + dy)), slice(max(0, dx), min(width, width + dx)))
+    ref_rgb, cand_rgb = ctx.reference.rgb[ref_area], ctx.arr[area]
+    if ref_rgb.shape != cand_rgb.shape:
+        return None
+    excluded = None if ctx.exclude_mask is None else ctx.exclude_mask[area]
+    return ref_rgb, cand_rgb, excluded, ref_area
+
+
 def _color_difference(ctx: ImageContext) -> dict[str, Any]:
     """Per-pixel color change, only for pairs whose pixels correspond."""
     from via.analyzers.chroma import color_difference
 
-    pair = pair_verdict(ctx)
+    pixels = _comparable_pixels(ctx)
     refused = {"delta_e76_mean": None, "delta_e76_p95": None}
-    if not pair["per_pixel_metrics_reliable"]:
+    if pixels is None:
         return refused
-    if ctx.pair is not None:
-        ref_rgb, cand_rgb, excluded = ctx.pair.ref_rgb, ctx.pair.cand_rgb, ctx.pair.excluded
-    else:
-        dx, dy = pair["applied_shift_xy"]
-        height, width = ctx.arr.shape[:2]
-        ref_rgb = ctx.reference.rgb[max(0, -dy) : min(height, height - dy), max(0, -dx) : min(width, width - dx)]
-        area = (slice(max(0, dy), min(height, height + dy)), slice(max(0, dx), min(width, width + dx)))
-        cand_rgb = ctx.arr[area]
-        excluded = None if ctx.exclude_mask is None else ctx.exclude_mask[area]
-    if ref_rgb.shape != cand_rgb.shape:
-        return refused
+    ref_rgb, cand_rgb, excluded, _ = pixels
     difference = color_difference(ref_rgb, cand_rgb)
     values = difference if excluded is None else difference[~excluded]
     if values.size == 0:
@@ -531,3 +540,47 @@ def _color_difference(ctx: ImageContext) -> dict[str, Any]:
         "delta_e76_mean": round(float(values.mean()), 2),
         "delta_e76_p95": round(float(np.percentile(values, 95)), 2),
     }
+
+
+def run_ssim(ctx: ImageContext) -> None:
+    """SSIM per channel, cell and region, from the second image on, for pairs that correspond pixel by pixel."""
+    from via.analyzers import ssim
+    from via.core import to_luma
+
+    if ctx.mode != "comparison":
+        return
+    if ctx.index == 0:
+        ctx.reference.rgb = ctx.arr.copy()
+        if ctx.reference.luma is None:
+            ctx.reference.luma = ctx.cache.luma_f32.copy()
+        return
+    refusal = _distribution_refusal(ctx)
+    pixels = None if refusal else _comparable_pixels(ctx)
+    if pixels is None:
+        ctx.metrics["ssim"] = {
+            "luma_mean": None,
+            "comparison_note": refusal or "Not compared: the pixels of the two images do not correspond.",
+        }
+        return
+    ref_rgb, cand_rgb, excluded, area = pixels
+    result, values = ssim.measure_ssim(
+        ref_rgb, cand_rgb, to_luma(ref_rgb), to_luma(cand_rgb), grid=ctx.options.grid, exclude_mask=excluded
+    )
+    if ctx.region_masks and result["luma_mean"] is not None:
+        full = np.full(ctx.arr.shape[:2], np.nan, dtype=np.float32)
+        full[area] = values if excluded is None else np.where(excluded, np.nan, values)
+        result["regions"] = [
+            {"name": name, "ssim": round(float(np.nanmean(full[mask])), 4) if np.isfinite(full[mask]).any() else None}
+            for name, mask in ctx.region_masks.items()
+        ]
+    if "ssim_map" in ctx.options.requested_maps:
+        ctx.ssim_data = {"values": values, "invalid": excluded}
+    ctx.metrics["ssim"] = result
+
+
+def run_goals(ctx: ImageContext) -> None:
+    """Check the declared goals against the regions measured on this image."""
+    from via.analyzers.goals import evaluate_goals
+
+    assert ctx.options.goals is not None
+    ctx.metrics["goals"] = evaluate_goals(ctx.options.goals, (ctx.metrics.get("regions") or {}).get("items", []))

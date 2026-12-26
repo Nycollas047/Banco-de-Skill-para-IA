@@ -83,19 +83,29 @@ def _source_coordinates(
 def warp_to_reference(image: np.ndarray, transform: dict[str, Any]) -> tuple[np.ndarray, np.ndarray]:
     """Resample a candidate (gray or RGB, same size as the reference) into reference coordinates."""
     h, w = image.shape[:2]
-    params = _params(transform["scale"], transform["rotation_deg"], *transform["shift_xy"])
+    matrix = transform.get("matrix")
+    params = None if matrix else _params(transform["scale"], transform["rotation_deg"], *transform["shift_xy"])
     source = image.astype(np.float32)
     out = np.empty(image.shape, dtype=image.dtype)
     valid = np.empty((h, w), dtype=bool)
     xs = np.arange(w, dtype=np.float32)[None, :]
     for top in range(0, h, _CHUNK_ROWS):
         ys = np.arange(top, min(top + _CHUNK_ROWS, h), dtype=np.float32)[:, None]
-        sx, sy = _source_coordinates(params, (w, h), *np.broadcast_arrays(xs, ys))
+        grid = np.broadcast_arrays(xs, ys)
+        sx, sy = _project(matrix, *grid) if matrix else _source_coordinates(params, (w, h), *grid)
         values, valid[top : top + ys.shape[0]] = _sample_cubic(source, sx, sy)
         if image.dtype == np.uint8:
             values = np.clip(np.rint(values), 0, 255)
         out[top : top + ys.shape[0]] = values
     return out, valid
+
+
+def _project(matrix: Any, xs: np.ndarray, ys: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Candidate coordinates of reference pixels under a 3x3 homography."""
+    m = np.asarray(matrix, dtype=np.float64)
+    w = m[2, 0] * xs + m[2, 1] * ys + m[2, 2]
+    w = np.where(np.abs(w) < 1e-9, 1e-9, w)
+    return (m[0, 0] * xs + m[0, 1] * ys + m[0, 2]) / w, (m[1, 0] * xs + m[1, 1] * ys + m[1, 2]) / w
 
 
 def valid_rectangle(valid: np.ndarray) -> tuple[slice, slice]:
@@ -289,4 +299,112 @@ def estimate_similarity(ref_luma: np.ndarray, cand_luma: np.ndarray) -> dict[str
     )
     if abs(scale - 1.0) < 0.002 and abs(rotation) < 0.05 and np.abs(params[2:]).max() < 0.5:
         result.update(identity=True, scale=1.0, rotation_deg=0.0, shift_xy=[0.0, 0.0])
+    return result
+
+
+def _fit_homography(source: np.ndarray, target: np.ndarray) -> np.ndarray | None:
+    """Least-squares homography (normalized DLT) from four or more point pairs."""
+
+    def normalize(points: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        center = points.mean(axis=0)
+        spread = np.sqrt(((points - center) ** 2).sum(axis=1)).mean()
+        k = np.sqrt(2.0) / max(spread, 1e-9)
+        matrix = np.array([[k, 0, -k * center[0]], [0, k, -k * center[1]], [0, 0, 1.0]])
+        return (points - center) * k, matrix
+
+    a, ta = normalize(source)
+    b, tb = normalize(target)
+    rows = np.zeros((2 * len(a), 9))
+    rows[0::2, 0:2], rows[0::2, 2] = -a, -1.0
+    rows[1::2, 3:5], rows[1::2, 5] = -a, -1.0
+    rows[0::2, 6:8], rows[0::2, 8] = a * b[:, :1], b[:, 0]
+    rows[1::2, 6:8], rows[1::2, 8] = a * b[:, 1:], b[:, 1]
+    try:
+        h = np.linalg.svd(rows, full_matrices=len(rows) < 9)[2][-1].reshape(3, 3)
+        matrix = np.linalg.inv(tb) @ h @ ta
+    except np.linalg.LinAlgError:
+        return None
+    return matrix / matrix[2, 2] if abs(matrix[2, 2]) > 1e-12 else None
+
+
+def refine_homography(
+    ref_luma: np.ndarray, cand_luma: np.ndarray, similarity: dict[str, Any]
+) -> dict[str, Any]:
+    """Add perspective to an accepted similarity, only when tracked points and correlation justify it.
+
+    Point pairs come from tracking between the reference and the similarity-warped candidate, so the
+    perspective must be small enough for the similarity fit to bring the frames near each other.
+    """
+    from via.analyzers import optical_flow as flow_
+
+    result = dict(similarity, homography={"accepted": False, "reason": None})
+
+    def refuse(reason: str) -> dict[str, Any]:
+        result["homography"]["reason"] = reason
+        return result
+
+    height, width = ref_luma.shape
+    warped, valid = warp_to_reference(cand_luma, similarity)
+    warped = np.where(valid, warped, np.float32(0.5))
+    points = flow_.grid_points(width, height)[0]
+    flow, ok = flow_.track(flow_.pyramid(ref_luma), flow_.pyramid(warped), points)
+    landed = np.rint(points + flow).astype(int)
+    ok &= valid[np.clip(landed[:, 1], 0, height - 1), np.clip(landed[:, 0], 0, width - 1)]
+    if ok.sum() < 20:
+        return refuse("fewer than 20 points could be tracked")
+    ref_points = points[ok].astype(np.float64)
+    moved = (points[ok] + flow[ok]).astype(np.float64)
+    params = _params(similarity["scale"], similarity["rotation_deg"], *similarity["shift_xy"])
+    cand_points = np.stack(_source_coordinates(params, (width, height), moved[:, 0], moved[:, 1]), axis=1)
+
+    def errors(matrix: np.ndarray) -> np.ndarray:
+        x, y = _project(matrix, ref_points[:, 0], ref_points[:, 1])
+        return np.hypot(x - cand_points[:, 0], y - cand_points[:, 1])
+
+    rng = np.random.default_rng(0)
+    best: np.ndarray | None = None
+    for _ in range(400):
+        chosen = rng.choice(len(ref_points), 4, replace=False)
+        matrix = _fit_homography(ref_points[chosen], cand_points[chosen])
+        if matrix is None:
+            continue
+        inliers = errors(matrix) < 1.0
+        if best is None or inliers.sum() > best.sum():
+            best = inliers
+    if best is None or best.sum() < max(20, 0.6 * len(ref_points)):
+        return refuse("fewer than 60% of the tracked points agree on one homography")
+    matrix = _fit_homography(ref_points[best], cand_points[best])
+    if matrix is None:
+        return refuse("the fit is degenerate")
+
+    corners = np.array([[0, 0], [width - 1, 0], [0, height - 1], [width - 1, height - 1]], dtype=np.float64)
+    px, py = _project(matrix, corners[:, 0], corners[:, 1])
+    sx, sy = _source_coordinates(params, (width, height), corners[:, 0], corners[:, 1])
+    corner_change = float(np.hypot(px - sx, py - sy).max())
+    if corner_change < 1.0:
+        return refuse("no perspective beyond the similarity (corners move under 1 px)")
+
+    trial = dict(similarity, matrix=matrix.tolist())
+    warped_h, valid_h = warp_to_reference(cand_luma, trial)
+    both = valid & valid_h
+    reference = _alignment_representation(ref_luma)
+
+    def ncc(image: np.ndarray) -> float:
+        a, b = reference[both], _alignment_representation(np.where(both, image, np.float32(0.5)))[both]
+        return float(np.corrcoef(a, b)[0, 1])
+
+    before, after = ncc(warped), ncc(warped_h)
+    overlap = 100.0 * float(valid_h.mean())
+    if not after > before + 0.005 or overlap < MIN_OVERLAP_PCT:
+        return refuse(f"correlation does not improve enough ({before:.3f} to {after:.3f})")
+    result.update(
+        model="homography", matrix=[[round(float(v), 9) for v in row] for row in matrix], identity=False,
+        ncc=round(after, 4), overlap_pct=round(overlap, 2),
+        homography={
+            "accepted": True, "reason": None, "inlier_pct": round(100.0 * float(best.mean()), 1),
+            "inlier_error_px": round(float(np.sqrt((errors(matrix)[best] ** 2).mean())), 3),
+            "corner_change_px": round(corner_change, 2), "ncc_similarity_only": round(before, 4),
+        },
+        method=similarity["method"] + " + tracked points + RANSAC homography",
+    )
     return result

@@ -357,8 +357,8 @@ def check_geometric_parity(
     }
 
 
-def compute_ssim_lite(ref_luma: np.ndarray, cand_luma: np.ndarray) -> float:
-    """Pure-NumPy Wang et al. (2004) luminance SSIM using separable Gaussian window (sigma=1.5)."""
+def ssim_map(ref_luma: np.ndarray, cand_luma: np.ndarray) -> np.ndarray:
+    """Wang et al. (2004) SSIM of each pixel's Gaussian window (sigma=1.5), values 0..1 inputs."""
     c1 = np.float32(0.01 * 0.01)
     c2 = np.float32(0.03 * 0.03)
 
@@ -374,7 +374,12 @@ def compute_ssim_lite(ref_luma: np.ndarray, cand_luma: np.ndarray) -> float:
 
     num = (np.float32(2.0) * mu1_mu2 + c1) * (np.float32(2.0) * sigma12 + c2)
     den = (mu1_sq + mu2_sq + c1) * (sigma1_sq + sigma2_sq + c2)
-    ssim_val = float(np.mean(num / den, dtype=np.float64))
+    return num / den
+
+
+def compute_ssim_lite(ref_luma: np.ndarray, cand_luma: np.ndarray) -> float:
+    """Mean luminance SSIM of the whole frame."""
+    ssim_val = float(np.mean(ssim_map(ref_luma, cand_luma), dtype=np.float64))
     return round(float(max(-1.0, min(1.0, ssim_val))), 4)
 
 

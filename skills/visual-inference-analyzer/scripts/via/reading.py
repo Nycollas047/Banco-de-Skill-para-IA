@@ -36,6 +36,8 @@ READING: dict[str, tuple[str, str]] = {
     "chroma.saturation_mean": ("average color saturation", "color accuracy"),
     "chroma.palette_distance_e76": ("distance between the main colors of the two images", "the error of the same pixels"),
     "chroma.delta_e76_mean": ("average color change of corresponding pixels", "a visibility threshold that was validated here"),
+    "ssim.luma_mean": ("structural similarity of the same pixels", "a percentage of quality"),
+    "ssim.luma_p05": ("similarity of the most changed 5% of windows", "the size of the changed area"),
     "fidelity.psnr_db": ("pixel error on a log scale", "perceived quality"),
     "fidelity.ssim_lite": ("structural similarity of luma, 1 is identical", "the percentage of quality kept"),
     "edge.retained_pct": ("reference edges still found in the candidate", "the share of objects or detail that survived"),

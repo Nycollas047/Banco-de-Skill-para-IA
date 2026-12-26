@@ -85,7 +85,9 @@ def run_registration(ctx: ImageContext) -> None:
         reference.luma = ctx.cache.luma_f32.copy()
         return
 
-    from via.analyzers.registration import estimate_similarity, valid_rectangle, warp_to_reference
+    from via.analyzers.registration import (
+        estimate_similarity, refine_homography, valid_rectangle, warp_to_reference,
+    )
 
     assert reference.arr is not None and reference.luma is not None
     if not ctx.diff_allowed or reference.luma.shape != ctx.cache.luma_f32.shape:
@@ -96,6 +98,8 @@ def run_registration(ctx: ImageContext) -> None:
         return
 
     result = estimate_similarity(*masked_pair(ctx))
+    if ctx.options.args.register == "homography" and result["succeeded"]:
+        result = refine_homography(*masked_pair(ctx), result)
     result["applied"] = bool(result["succeeded"] and not result["identity"])
     ctx.metrics["registration"] = result
     if not result["succeeded"]:
@@ -119,7 +123,7 @@ def run_registration(ctx: ImageContext) -> None:
     )
     result["compared_area_pct"] = round(100.0 * cand_rgb.shape[0] * cand_rgb.shape[1] / valid.size, 2)
     ctx.warnings.append(
-        f"Registration applied (scale {result['scale']}, rotation {result['rotation_deg']} deg, "
+        f"Registration applied ({result['model']}, scale {result['scale']}, rotation {result['rotation_deg']} deg, "
         f"shift {result['shift_xy']} px): pair metrics use resampled pixels of {result['compared_area_pct']}% "
         "of the frame, so small differences include interpolation."
     )

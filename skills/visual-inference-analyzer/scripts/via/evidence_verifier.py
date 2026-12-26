@@ -619,6 +619,7 @@ def answer(report: dict[str, Any], claims: list[str] | None) -> dict[str, Any]:
         "analysis_id": report.get("analysis_id"),
         "answer_contract": checked["answer_contract"],
         "brief": reading.brief(shown, checked["claims"]),
+        **({"goals": report["goals"]} if report and report.get("goals") else {}),
         "facts": shown,
         "not_measured": reading.not_measured(report),
         "claims": [

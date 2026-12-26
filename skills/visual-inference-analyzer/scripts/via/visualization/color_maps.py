@@ -90,3 +90,12 @@ def render_color_difference(difference: dict[str, Any], out_path: Path, *, color
         notes=["Per-pixel Lab distance of the aligned pair. It does not say which image is right."],
         invalid=difference["invalid"],
     )
+
+
+def render_ssim(data: dict[str, Any], out_path: Path, *, colormap: str) -> Path:
+    return render_scalar(
+        data["values"], out_path, title="Luminance SSIM A to B", colormap=colormap, vmin=0.0, vmax=1.0,
+        low_label="0 or less", high_label="1 = same",
+        notes=["Each pixel is the SSIM of its Gaussian window. It measures difference, not which image is right."],
+        invalid=data["invalid"],
+    )

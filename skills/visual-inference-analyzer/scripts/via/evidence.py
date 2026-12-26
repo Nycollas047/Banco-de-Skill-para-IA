@@ -60,6 +60,8 @@ _REGISTRY: dict[str, tuple[str, str, str | None, str]] = {
     "chroma.palette_distance_e76": ("CIE76", "nearest-color distance between the two palettes", "Larger = more different sets of colors.", "color"),
     "chroma.saturation_delta": ("0-1", "candidate minus reference mean saturation", None, "color"),
     "chroma.delta_e76_mean": ("CIE76", "mean per-pixel Lab distance of an aligned pair", "Average color change of the same pixels.", "color"),
+    "ssim.luma_mean": ("-1..1", "mean windowed luminance SSIM of the aligned pair", "1 = same structure; small local changes barely move it.", "fidelity"),
+    "ssim.luma_p05": ("-1..1", "5th percentile of the SSIM map", "The most changed windows.", "fidelity"),
     "registration.scale": ("x", "similarity registration", "Content size in B relative to A.", "metadata"),
     "registration.rotation_deg": ("deg", "similarity registration, clockwise on screen", "Rotation of B relative to A.", "metadata"),
     "registration.applied": ("bool", "similarity registration", "True = B was resampled before comparison, which lowers fine detail.", "metadata"),
@@ -76,14 +78,14 @@ _REGION_METRICS = {
 _CATEGORY_BY_SECTION = {
     "spatial": "detail", "photometric": "tone", "sharpness": "sharpness", "color": "color",
     "roi": "detail", "fidelity": "fidelity", "hdr": "hdr", "neutral_sample": "color",
-    "camera_exif": "metadata", "tone": "tone", "chroma": "color", "edge": "detail", "frequency": "detail", "registration": "metadata", "preconditions": "metadata", "geometry": "metadata", "input": "metadata",
+    "camera_exif": "metadata", "tone": "tone", "chroma": "color", "ssim": "fidelity", "edge": "detail", "frequency": "detail", "registration": "metadata", "preconditions": "metadata", "geometry": "metadata", "input": "metadata",
 }
 
 _SECTION_SOURCE = {
     "sharpness": "oversharpening", "photometric": "tonal_and_light", "fidelity": "pixel_diff_vs_ref",
     "roi": "roi", "color": "color", "hdr": "hdr", "neutral_sample": "neutral_sample",
     "camera_exif": "camera_exif", "edge": "edges",
-    "frequency": "frequency", "registration": "registration", "tone": "tone", "chroma": "chroma",
+    "frequency": "frequency", "registration": "registration", "tone": "tone", "chroma": "chroma", "ssim": "ssim",
 }
 
 _ARTIFACTS = {
@@ -92,6 +94,7 @@ _ARTIFACTS = {
     "edge": ("edges", "edge_diff"),
     "frequency": ("spectrum", "radial_spectrum", "frequency_grid"), "registration": ("registration",),
     "tone": ("tone_histogram", "local_contrast"), "chroma": ("palette", "hue", "saturation", "color_diff"),
+    "ssim": ("ssim_map",),
 }
 
 # Ids the diagnostics use to mean "this whole analyzer".
@@ -288,6 +291,8 @@ def build_report(payload: dict[str, Any], environment: dict[str, Any] | None = N
                     "most_different_regions": diff.get("region_differences", [])[:3],
                 }
             )
+        if metrics.get("goals"):
+            report.setdefault("goals", []).append({"input": image_id, **metrics["goals"]})
         for kind, path in (metrics.get("artifacts") or {}).items():
             report["artifacts"].append({"input": image_id, "kind": kind, "path": path})
 

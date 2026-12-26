@@ -35,6 +35,7 @@ class RunOptions:
     edge_thresholds: tuple[float, float]
     register: bool
     regions: list[dict[str, Any]] | None
+    goals: dict[str, Any] | None = None
 
 
 @dataclass
@@ -80,5 +81,6 @@ class ImageContext:
     edge_data: dict[str, Any] | None = None
     region_masks: dict[str, np.ndarray] | None = None
     color_diff: dict[str, Any] | None = None
+    ssim_data: dict[str, Any] | None = None
     pair: Any = None  # pipeline.pairs.AlignedPair once a transform has been applied
     verdict: dict[str, Any] | None = None

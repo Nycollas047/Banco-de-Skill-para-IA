@@ -295,6 +295,34 @@ CAPABILITIES: tuple[Capability, ...] = (
         limitations=("No object recognition or automatic segmentation.",),
     ),
     Capability(
+        name="goals",
+        category="semantic_roi",
+        purpose="Check declared scene goals against the measured regions",
+        inputs=("image",),
+        outputs=("goals",),
+        cost_tier="low",
+        runner="via.pipeline.steps:run_goals",
+        version="4.0.0",
+        stage="post",
+        assumptions=("Entities in the goals file match the entity or name of an annotated region.",),
+        limitations=("Only numeric limits on a small set of region measurements can be checked.",),
+    ),
+    Capability(
+        name="ssim",
+        category="fidelity",
+        purpose="SSIM per channel, grid cell and annotated region, and as a map",
+        inputs=("image_pair",),
+        outputs=("ssim",),
+        cost_tier="medium",
+        runner="via.pipeline.steps:run_ssim",
+        version="4.0.0",
+        selectable=True,
+        stage="post",
+        assumptions=("The two frames correspond pixel by pixel after the reported alignment.",),
+        failure_modes=("A small shift that was not corrected lowers SSIM without any change of detail.",),
+        limitations=("Not a perceptual quality score validated against viewers.", "Validated on synthetic images only."),
+    ),
+    Capability(
         name="multiscene",
         category="comparison",
         purpose="Check several scenes against target ranges and a prior report",
@@ -419,7 +447,7 @@ def get(name: str) -> Capability:
 
 
 # Order in which --analyzers names are listed in help and error text (not the execution order).
-_LISTING_ORDER = ("spatial", "photometric", "sharpness", "fidelity", "roi", "color", "hdr", "edge", "frequency", "tone", "chroma")
+_LISTING_ORDER = ("spatial", "photometric", "sharpness", "fidelity", "roi", "color", "hdr", "edge", "frequency", "tone", "chroma", "ssim")
 
 
 def selectable_names() -> tuple[str, ...]:
@@ -499,6 +527,7 @@ def plan(
     roi_off: bool = False,
     has_register: bool = False,
     has_regions: bool = False,
+    has_goals: bool = False,
     has_video: bool = False,
     has_motion: bool = False,
     has_audio: bool = False,
@@ -542,6 +571,8 @@ def plan(
             skipped[name] = "needs --register"
         elif name == "regions" and not has_regions:
             skipped[name] = "needs --regions"
+        elif name == "goals" and not has_goals:
+            skipped[name] = "needs --goals"
         elif name == "motion" and has_video and shutil.which("ffmpeg") is None:
             skipped[name] = "unavailable, needs binary:ffmpeg"
         elif name == "roi" and roi_off:

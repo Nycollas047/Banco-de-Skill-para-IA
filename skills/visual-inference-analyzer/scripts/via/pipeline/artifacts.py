@@ -151,7 +151,7 @@ def _render_distribution_maps(ctx: ImageContext, target: Callable[[str], Path], 
     """Tone and color maps, for the results that exist."""
     wanted, colormap = ctx.options.requested_maps, ctx.options.colormap
     tone, chroma = ctx.metrics.get("tone") or {}, ctx.metrics.get("chroma") or {}
-    if not (tone.get("measurable") or chroma.get("measurable")):
+    if not (tone.get("measurable") or chroma.get("measurable") or ctx.ssim_data is not None):
         return
     from via.visualization import color_maps as draw
 
@@ -165,6 +165,8 @@ def _render_distribution_maps(ctx: ImageContext, target: Callable[[str], Path], 
         ("palette", bool(chroma.get("measurable")), lambda path: draw.render_palette(chroma, path)),
         ("color_diff", ctx.color_diff is not None,
          lambda path: draw.render_color_difference(ctx.color_diff, path, colormap=colormap)),
+        ("ssim_map", ctx.ssim_data is not None,
+         lambda path: draw.render_ssim(ctx.ssim_data, path, colormap=colormap)),
     ]
     for name, possible, write in jobs:
         if name in wanted and possible:
