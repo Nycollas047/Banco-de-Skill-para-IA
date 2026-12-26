@@ -466,6 +466,32 @@ def _distribution_refusal(ctx: ImageContext) -> str | None:
     return f"Not compared: the pair is {verdict}." if verdict in ("not_matched", "insufficient_data") else None
 
 
+INTEGRITY_MAPS: set[str] = set()
+STRUCTURE_MAPS = {"noise_map", "complexity_map", "edge_types"}
+
+
+def run_integrity(ctx: ImageContext) -> None:
+    """Checks on the native-resolution frame: resizing for analysis would erase the traces."""
+    from via.analyzers import integrity
+
+    rgb = np.asarray(ctx.viewport_img.convert("RGB"), dtype=np.uint8)
+    ctx.metrics["integrity"] = integrity.inspect(ctx.path, rgb, ctx.metrics["input_quality"])
+
+
+def run_structure(ctx: ImageContext) -> None:
+    """Noise and complexity per tile, edge kinds and gaps, at analysis resolution."""
+    from via.analyzers import edge, structure
+
+    detected = edge.detect_edges(
+        ctx.cache.luma_f32, operator=ctx.options.edge_operator, thresholds=ctx.options.edge_thresholds,
+        exclude_mask=ctx.exclude_mask,
+    )
+    result, data = structure.measure_structure(ctx.cache.luma_f32, detected["edges"])
+    ctx.metrics["structure"] = result
+    if ctx.options.requested_maps & STRUCTURE_MAPS:
+        ctx.structure_data = data
+
+
 def run_tone(ctx: ImageContext) -> None:
     """Tonal distribution and, from the second image on, how it moved against the reference."""
     from via.analyzers import tone

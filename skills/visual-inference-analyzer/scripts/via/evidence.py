@@ -54,6 +54,16 @@ _REGISTRY: dict[str, tuple[str, str, str | None, str]] = {
     "tone.median_delta": ("0-1", "candidate median luma minus reference", "Positive: B is encoded brighter.", "tone"),
     "tone.local_contrast_delta": ("0-1", "candidate minus reference local contrast", None, "tone"),
     "tone.histogram_distance": ("0-1", "Hellinger distance of luma histograms", "0 = same tonal distribution.", "tone"),
+    "integrity.resampled": ("boolean", "periodic interpolation trace or repeated pixels on both axes", "True = probably resampled at least once; false does not rule out 2x or earlier resizes.", "preconditions"),
+    "integrity.levels_used_pct": ("%", "share of the available levels used between the darkest and brightest values", "Low = posterized, quantized or flat art.", "preconditions"),
+    "integrity.hard_step_pct": ("%", "slanted strong edges that jump in one pixel", "High = no anti-aliasing: aliasing, pixel art or text.", "detail"),
+    "integrity.overlay_count": ("count", "text-like bright marks near the border", "Candidates for HUD or captions; not read, not excluded.", "preconditions"),
+    "structure.noise_median": ("0-1 luma", "median of the per-tile Immerkaer estimate", "Fine texture raises it too.", "noise"),
+    "structure.noise_p90": ("0-1 luma", "90th percentile of the per-tile estimate", None, "noise"),
+    "structure.complexity_mean": ("0-1", "mean gradient-magnitude entropy of 32 px tiles", "Variety of local structure, not quality.", "detail"),
+    "structure.isolated_pct": ("% of edge pixels", "short edges with no dense neighbourhood", "Often grain or sparks.", "detail"),
+    "structure.texture_pct": ("% of edge pixels", "short edges packed together", None, "detail"),
+    "structure.gap_count": ("count", "contour ends 2-7 px apart pointing at each other", "Can be real breaks in the content.", "detail"),
     "chroma.saturation_mean": ("0-1", "mean HSV saturation", None, "color"),
     "chroma.dominant_hue": ("category", "most frequent of 12 hue ranges among saturated pixels", None, "color"),
     "chroma.chroma_mean": ("CIE C*", "mean Lab chroma", None, "color"),
@@ -78,13 +88,13 @@ _REGION_METRICS = {
 _CATEGORY_BY_SECTION = {
     "spatial": "detail", "photometric": "tone", "sharpness": "sharpness", "color": "color",
     "roi": "detail", "fidelity": "fidelity", "hdr": "hdr", "neutral_sample": "color",
-    "camera_exif": "metadata", "tone": "tone", "chroma": "color", "ssim": "fidelity", "edge": "detail", "frequency": "detail", "registration": "metadata", "preconditions": "metadata", "geometry": "metadata", "input": "metadata",
+    "camera_exif": "metadata", "tone": "tone", "chroma": "color", "ssim": "fidelity", "integrity": "preconditions", "structure": "detail", "edge": "detail", "frequency": "detail", "registration": "metadata", "preconditions": "metadata", "geometry": "metadata", "input": "metadata",
 }
 
 _SECTION_SOURCE = {
     "sharpness": "oversharpening", "photometric": "tonal_and_light", "fidelity": "pixel_diff_vs_ref",
     "roi": "roi", "color": "color", "hdr": "hdr", "neutral_sample": "neutral_sample",
-    "camera_exif": "camera_exif", "edge": "edges",
+    "camera_exif": "camera_exif", "edge": "edges", "integrity": "integrity", "structure": "structure",
     "frequency": "frequency", "registration": "registration", "tone": "tone", "chroma": "chroma", "ssim": "ssim",
 }
 
@@ -95,6 +105,7 @@ _ARTIFACTS = {
     "frequency": ("spectrum", "radial_spectrum", "frequency_grid"), "registration": ("registration",),
     "tone": ("tone_histogram", "local_contrast"), "chroma": ("palette", "hue", "saturation", "color_diff"),
     "ssim": ("ssim_map",),
+    "structure": ("noise_map", "complexity_map", "edge_types"),
 }
 
 # Ids the diagnostics use to mean "this whole analyzer".

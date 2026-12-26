@@ -35,7 +35,7 @@ from via.pipeline.context import RunOptions
 from via.pipeline.images import analyze_images
 from via.pipeline.output import emit, emit_media
 from via.pipeline.audio import AUDIO_MAPS, AV_MAPS, MAX_SECONDS_LIMIT
-from via.pipeline.steps import CHROMA_MAPS, EDGE_MAPS, FREQUENCY_MAPS, SSIM_MAPS, TONE_MAPS
+from via.pipeline.steps import CHROMA_MAPS, EDGE_MAPS, FREQUENCY_MAPS, SSIM_MAPS, STRUCTURE_MAPS, TONE_MAPS
 from via.pipeline.video import MAX_FRAMES_LIMIT, TEMPORAL_MAPS
 from via.visualization.colormaps import SEQUENTIAL as SEQUENTIAL_COLORMAPS
 
@@ -71,6 +71,9 @@ ALL_MAPS = (
     "color_diff",
     "frame_pacing",
     "ssim_map",
+    "noise_map",
+    "complexity_map",
+    "edge_types",
     *TEMPORAL_MAPS,
     *AUDIO_MAPS,
     *AV_MAPS,
@@ -774,6 +777,7 @@ def _run(args: argparse.Namespace) -> int:
             ("chroma" in analyzers, CHROMA_MAPS, "the chroma analyzer (--analyzers all,chroma)"),
             (args.fps_csv is not None, {"frame_pacing"}, "--fps-csv"),
             ("ssim" in analyzers, SSIM_MAPS, "the ssim analyzer (--analyzers all,ssim) and two images"),
+            ("structure" in analyzers, STRUCTURE_MAPS, "the structure analyzer (--analyzers all,structure)"),
             (regions is not None, {"regions"}, "--regions"),
             (args.register is not None, {"registration"}, "--register"),
             (False, set(TEMPORAL_MAPS), "--video, or --frames with --motion"),

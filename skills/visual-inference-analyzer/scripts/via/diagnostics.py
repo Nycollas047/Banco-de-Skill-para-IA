@@ -795,14 +795,17 @@ def build_diagnostics(
         os_en = sharp["risk_level_en"]
         if os_en in ("Moderate", "High"):
             is_zoom_required_style = style in ZOOM_REQUIRED_HALO_STYLES
-            if is_zoom_required_style:
+            codec_grid = bool((metrics.get("input_quality") or {}).get("suspected_prior_compression"))
+            # An 8 px codec grid makes ringing look like sharpening halos: same downgrade as stylized art.
+            why = f"under stylized '{style}' prior" if is_zoom_required_style else "next to an 8 px compression grid"
+            if is_zoom_required_style or codec_grid:
                 # 1.2: Never emit automatic P0/P1 oversharpening defect verdict for pixel_art/cel_npr/painterly;
                 # downgrade to verification prompt requiring native 3x zoom confirmation.
                 _add_inference(
                     "INF-HALO",
                     (
                         f"Measured {os_en.lower()} edge overshoot signal ({sharp['overshoot_edge_pct']:.1f}% of strong edges) "
-                        f"under stylized '{style}' prior — requires native 3x zoom confirmation before attributing to artificial oversharpening."
+                        f"{why} — requires native 3x zoom confirmation before attributing to artificial oversharpening."
                     ),
                     _make_confidence(
                         0.50,
@@ -821,7 +824,7 @@ def build_diagnostics(
                     severity="P2",
                     category="sharpness",
                     hypothesis=(
-                        f"Elevated edge overshoot signal detected in '{style}' artwork — do NOT treat as an automatic oversharpening defect; "
+                        f"Elevated edge overshoot signal {why} — do NOT treat as an automatic oversharpening defect; "
                         "confirm visually on native 3x zoom first."
                     ),
                     evidence_ids=[
@@ -835,9 +838,10 @@ def build_diagnostics(
                         "Stylized rim lighting or cel-shaded specular transitions along silhouette borders.",
                     ],
                     base_conf=0.50,
-                    extra_caps=[(0.50, "stylized_zoom_verification_required"), (0.65, "unverified_edge_triage")],
+                    extra_caps=[(0.50, "stylized_zoom_verification_required" if is_zoom_required_style
+                                 else "compression_grid_zoom_verification_required"), (0.65, "unverified_edge_triage")],
                     extra_limits=[
-                        f"Automatic P1 oversharpening verdict suppressed for '{style}': inspect native 3x zoom_check to separate drawn/pixel edges and video compression from real sharpening halos."
+                        f"Automatic P1 oversharpening verdict suppressed {why}: inspect native 3x zoom_check to separate drawn/pixel edges and video compression from real sharpening halos."
                     ],
                     rec_domain="visual_verification",
                     rec_action=(

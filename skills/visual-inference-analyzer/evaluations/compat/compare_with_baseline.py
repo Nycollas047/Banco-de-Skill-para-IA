@@ -191,13 +191,23 @@ def main() -> int:
     parser.add_argument(
         "--added-maps", default="", help="Comma-separated maps the candidate adds on purpose; ignored in the comparison."
     )
+    parser.add_argument(
+        "--pin-version", action="store_true",
+        help="Compare a copy of the candidate that reports the baseline's version number.",
+    )
     args = parser.parse_args()
     suffixes = tuple(f"_{name}.png" for name in args.added_maps.split(",") if name)
     baseline = args.baseline.resolve()
 
     different: list[str] = []
     png_count = 0
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as copy:
+        candidate = CANDIDATE
+        if args.pin_version:
+            candidate = Path(copy) / "skill"
+            shutil.copytree(CANDIDATE / "scripts", candidate / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
+            version = (baseline / "scripts" / "via" / "__init__.py").read_text(encoding="utf-8")
+            (candidate / "scripts" / "via" / "__init__.py").write_text(version, encoding="utf-8")
         root = Path(tmp)
         inputs = root / "inputs"
         inputs.mkdir()
@@ -205,7 +215,7 @@ def main() -> int:
         for name, argv in CASES.items():
             # Same working directory name for both runs, so paths printed in outputs match.
             old = run_case(baseline, inputs, root / "work", argv, suffixes)
-            new = run_case(CANDIDATE, inputs, root / "work", argv, suffixes)
+            new = run_case(candidate, inputs, root / "work", argv, suffixes)
             png_count += sum(1 for f in new["files"] if f.endswith(".png"))
             diff = [key for key in old if old[key] != new[key]]
             print(f"{'DIFF' if diff else 'same'}  {name}  exit={new['exit']}" + (f"  -> {', '.join(diff)}" if diff else ""))

@@ -104,6 +104,7 @@ def render_artifacts(ctx: ImageContext) -> None:
 
     _render_v4_maps(ctx, target, artifacts)
     _render_distribution_maps(ctx, target, artifacts)
+    _render_structure_maps(ctx, target, artifacts)
 
     if artifacts:
         metrics["artifacts"] = artifacts
@@ -170,6 +171,27 @@ def _render_distribution_maps(ctx: ImageContext, target: Callable[[str], Path], 
     ]
     for name, possible, write in jobs:
         if name in wanted and possible:
+            path = target(name)
+            write(path)
+            artifacts[name] = str(path)
+
+
+def _render_structure_maps(ctx: ImageContext, target: Callable[[str], Path], artifacts: dict[str, str]) -> None:
+    data, wanted = ctx.structure_data, ctx.options.requested_maps
+    if not data or not data["noise"].size:
+        return
+    from via.visualization import inspection_maps as draw
+
+    colormap = ctx.options.colormap
+    jobs = [
+        ("noise_map", lambda path: draw.render_noise(data["noise"], ctx.arr.shape[:2], path, colormap=colormap)),
+        ("complexity_map",
+         lambda path: draw.render_complexity(data["complexity"], ctx.arr.shape[:2], path, colormap=colormap)),
+        ("edge_types", lambda path: draw.render_edge_kinds(
+            ctx.arr, data["kinds"], ctx.metrics["structure"]["edge_kinds"]["gaps"], path)),
+    ]
+    for name, write in jobs:
+        if name in wanted:
             path = target(name)
             write(path)
             artifacts[name] = str(path)

@@ -156,6 +156,15 @@ def _input_notes(report: dict[str, Any]) -> list[str]:
         notes.append("VIA does not read on-screen text: labels, counters and watermarks are claims, not measurements.")
     if any(i["id"].startswith("img") for i in inputs):
         notes.append("HUD, captions and overlays are measured as part of the picture unless excluded with --exclude-rect.")
+    for entry in report.get("measurements", []):
+        ident, value = entry["id"], entry["value"]
+        if ident.endswith("integrity.resampled") and value:
+            notes.append(f"{entry['input']} was probably resampled before this analysis: fine detail and sharpness "
+                         "readings describe the resampled copy, not the original render.")
+        if ident.endswith("integrity.levels_used_pct") and value is not None and value < 35.0:
+            notes.append(f"{entry['input']} uses few tonal levels (posterized, quantized or flat art).")
+        if ident.endswith("integrity.overlay_count") and value:
+            notes.append(f"{entry['input']} has text-like marks near the border that may be HUD or captions.")
     for comparison in report.get("comparisons", []):
         verdict = comparison["comparability"]["verdict"]
         if verdict != "comparable":
