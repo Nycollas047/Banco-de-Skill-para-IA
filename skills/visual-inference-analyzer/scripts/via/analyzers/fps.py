@@ -76,6 +76,24 @@ _MANGOHUD_SIGS = frozenset(
     }
 )
 
+# Unit written in a frametime header ("Frametime (s)", "frametime_us"), as a factor to milliseconds.
+_UNIT_TO_MS: dict[str, float] = {
+    "ms": 1.0, "milliseconds": 1.0,
+    "s": 1000.0, "sec": 1000.0, "secs": 1000.0, "seconds": 1000.0,
+    "us": 0.001, "usec": 0.001, "\u00b5s": 0.001, "\u03bcs": 0.001, "microseconds": 0.001,
+    "ns": 1e-6, "nanoseconds": 1e-6,
+}
+_UNIT_RE = re.compile(r"[\s_\-(\[/]+([a-z\u00b5\u03bc]+)[\s)\]]*$")
+_UNIT_NAMES = {1.0: "milliseconds", 1000.0: "seconds", 0.001: "microseconds", 1e-6: "nanoseconds"}
+
+# A median frame time outside this range (5000 FPS down to 1 FPS) means the unit was read wrong.
+_PLAUSIBLE_MEDIAN_MS = (0.2, 1000.0)
+
+# Columns that say which program and which swap chain presented each frame
+_PROGRAM_COLS = ("application", "processname", "appname")
+_PID_COLS = ("processid", "pid")
+_SWAPCHAIN_COLS = ("swapchainaddress", "swapchain")
+
 # Standard video/YouTube container frame rates (fps)
 _VIDEO_CADENCES_FPS: tuple[float, ...] = (
     23.976,
@@ -188,6 +206,77 @@ def _read_lines_safe(path: Path) -> tuple[list[str] | None, str | None]:
 def _is_comment_line(line: str) -> bool:
     s = line.strip()
     return not s or s.startswith("#") or s.startswith("//")
+
+
+def _declared_unit(header: str) -> float | None:
+    """Factor to milliseconds when the header itself names the unit, else None."""
+    low = header.strip().lower()
+    match = _UNIT_RE.search(low)
+    if match and match.group(1) in _UNIT_TO_MS:
+        return _UNIT_TO_MS[match.group(1)]
+    return 1.0 if _norm_col(header).startswith("msbetween") else None
+
+
+def _unit_from_fps(pairs: list[tuple[float, float]]) -> float | None:
+    """Factor to milliseconds that makes the frame times agree with the fps column of the same log."""
+    if not pairs:
+        return None
+    product = float(np.median([fps * value for fps, value in pairs]))  # 1000 when value is in ms
+    for factor in _UNIT_NAMES:
+        if 0.5 <= product * factor / 1000.0 <= 2.0:
+            return factor
+    return None
+
+
+def _column(headers: list[str], names: tuple[str, ...]) -> int | None:
+    normed = [_norm_col(h) for h in headers]
+    return next((normed.index(name) for name in names if name in normed), None)
+
+
+def _runs(keys: list[Any]) -> int:
+    return sum(1 for i, key in enumerate(keys) if i == 0 or key != keys[i - 1])
+
+
+def _describe_streams(rows: list[tuple[str, str, str, float]]) -> str:
+    groups: dict[tuple[str, str, str], list[float]] = {}
+    for app, pid, chain, ft_ms in rows:
+        groups.setdefault((app, pid, chain), []).append(ft_ms)
+    parts = []
+    for (app, pid, chain), values in sorted(groups.items(), key=lambda item: -len(item[1]))[:6]:
+        ids = ", ".join(x for x in (f"PID {pid}" if pid else "", f"swap chain {chain}" if chain else "") if x)
+        parts.append(f"{app or 'unnamed'} ({ids}: {len(values)} frames, ~{1000.0 / float(np.mean(values)):.0f} FPS)")
+    return "; ".join(parts)
+
+
+def _one_stream(
+    rows: list[tuple[str, str, str, float]], process: str | None
+) -> tuple[list[float], str | None, str | None]:
+    """Keep the frames of one program. Returns (frametimes, warning, error)."""
+    total = len(rows)
+    note = None
+    if process is not None:
+        wanted = process.strip().lower()
+        chosen = [row for row in rows if wanted in (row[0].lower(), row[1].lower(), row[2].lower())]
+        if not chosen:
+            found = _describe_streams(rows) if any(any(row[:3]) for row in rows) else "no program columns"
+            return [], None, f"--fps-process {process!r} matches no row. This log has: {found}."
+        if len(chosen) < total:
+            note = f"Used {len(chosen)} of {total} frames (--fps-process {process})."
+        rows = chosen
+    programs = {row[0].lower() or row[1] for row in rows}
+    streams = [(row[1], row[2].lower()) for row in rows]
+    if len(programs) > 1 or _runs(streams) > len(set(streams)):
+        return [], None, (
+            "The log mixes frames from more than one program or swap chain, so one FPS figure would be wrong. "
+            f"Found: {_describe_streams(rows)}. Choose one with --fps-process <name, PID or swap chain>."
+        )
+    if len(set(streams)) > 1:
+        chains = (
+            f"The program used {len(set(streams))} swap chains or process ids one after another "
+            "(restart, resolution or window change); they are counted together."
+        )
+        note = f"{note} {chains}" if note else chains
+    return [row[3] for row in rows], note, None
 
 
 def _select_value_column(
@@ -359,6 +448,7 @@ def analyze_fps_csv(
     *,
     source_hint: str = "auto",
     samples: list[float] | None = None,
+    process: str | None = None,
 ) -> dict[str, Any]:
     """Auto-detect and analyze frametime/FPS CSV logs from PresentMon, CapFrameX, MangoHud, or generic CSVs.
 
@@ -402,31 +492,67 @@ def analyze_fps_csv(
             "FPS columns are often window-averaged and may underreport micro-stutters and 1%/0.1% lows."
         )
 
-    frametimes: list[float] = []
     dropped_invalid = 0
-
     data_lines = [ln for ln in lines[header_idx + 1 :] if not _is_comment_line(ln)]
-    reader = csv.reader(data_lines, delimiter=delim)
-    for row in reader:
+    identity = [_column(headers, names) for names in (_PROGRAM_COLS, _PID_COLS, _SWAPCHAIN_COLS)]
+    fps_idx = _column(headers, _FPS_COLS) if mode != "fps" else None
+
+    parsed: list[tuple[str, str, str, float]] = []  # program, pid, swap chain, raw value
+    fps_pairs: list[tuple[float, float]] = []
+    for row in csv.reader(data_lines, delimiter=delim):
         if not row:
             continue
-        if col_idx >= len(row):
-            dropped_invalid += 1
-            continue
-        val = _parse_positive_float(row[col_idx], delim)
+        val = _parse_positive_float(row[col_idx], delim) if col_idx < len(row) else None
         if val is None:
             dropped_invalid += 1
             continue
-        if mode == "ms":
-            ft_ms = val
-        elif mode == "s":
-            ft_ms = val * 1000.0
-        else:
-            ft_ms = 1000.0 / val
-        if math.isfinite(ft_ms) and ft_ms > 0.0:
-            frametimes.append(ft_ms)
-        else:
-            dropped_invalid += 1
+        ids = tuple(row[i].strip() if i is not None and i < len(row) else "" for i in identity)
+        parsed.append((ids[0], ids[1], ids[2], val))
+        if fps_idx is not None and fps_idx < len(row):
+            other = _parse_positive_float(row[fps_idx], delim)
+            if other is not None:
+                fps_pairs.append((other, val))
+
+    def _refuse(message: str) -> dict[str, Any]:
+        return _unmeasurable_result(
+            status="unmeasurable",
+            error=message,
+            detected_format=detected_format,
+            warnings_list=warnings_list,
+            dropped_invalid_rows=dropped_invalid,
+        )
+
+    factor = 1.0
+    if mode != "fps":
+        declared = _declared_unit(col_name)
+        measured = _unit_from_fps(fps_pairs)
+        if declared is not None and measured is not None and declared != measured:
+            return _refuse(
+                f"The header of '{col_name}' says {_UNIT_NAMES[declared]} but the fps column of the same log "
+                f"only agrees with {_UNIT_NAMES[measured]}. Check the unit and export the log again."
+            )
+        factor = declared or measured or (1000.0 if mode == "s" else 1.0)
+        if declared is None and measured is not None and measured != (1000.0 if mode == "s" else 1.0):
+            warnings_list.append(f"'{col_name}' was read as {_UNIT_NAMES[measured]}, the unit its fps column agrees with.")
+
+    rows = [(a, p, c, v * factor if mode != "fps" else 1000.0 / v) for a, p, c, v in parsed]
+    rows = [row for row in rows if math.isfinite(row[3]) and row[3] > 0.0]
+    dropped_invalid += len(parsed) - len(rows)
+
+    frametimes: list[float] = []
+    if rows:
+        frametimes, note, problem = _one_stream(rows, process)
+        if problem:
+            return _refuse(problem)
+        if note:
+            warnings_list.append(note)
+        median = float(np.median(frametimes))
+        if not _PLAUSIBLE_MEDIAN_MS[0] <= median <= _PLAUSIBLE_MEDIAN_MS[1]:
+            return _refuse(
+                f"Column '{col_name}' gives a median frame time of {median:g} ms ({1000.0 / median:g} FPS), "
+                "which is not plausible: the unit is probably not the one assumed. Name the unit in the header "
+                "(frametime_ms, frametime_s, frametime_us or frametime_ns) after checking the tool that wrote it."
+            )
 
     if not frametimes:
         return _unmeasurable_result(

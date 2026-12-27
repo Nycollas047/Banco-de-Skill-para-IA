@@ -14,7 +14,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from via.core import ValidationError, atomic_write_json, dumps_strict_json
+from via.core import ValidationError, atomic_write_json, dumps_strict_json, ensure_not_input
 from via.evidence_verifier import load_report
 
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}
@@ -122,7 +122,7 @@ def _auto_regions(reference: Path, folder: Path) -> Path | None:
         items.append({"name": f"area{index}_{height}_rgb{rgb}", "mask": file.name})
     if not items:
         return None
-    target = folder / "regions.json"
+    target = ensure_not_input(folder / "regions.json")
     target.write_text(json.dumps({"regions": items}), encoding="utf-8")
     return target
 
@@ -329,6 +329,7 @@ def write_outputs(result: dict[str, Any], out_dir: Path | None, as_json: bool, l
     text = markdown(result, lang)
     if out_dir:
         out_dir.mkdir(parents=True, exist_ok=True)
+        ensure_not_input(out_dir / "compare.md")  # check both before writing either
         atomic_write_json(result, out_dir / "compare.json")
-        (out_dir / "compare.md").write_text(text, encoding="utf-8")
+        ensure_not_input(out_dir / "compare.md").write_text(text, encoding="utf-8")
     print(dumps_strict_json(result) if as_json else text)

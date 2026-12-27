@@ -13,6 +13,7 @@ from via.capabilities import registry
 from via.environment import load_environment
 from via.evidence import SCHEMA_VERSION
 from via.evidence_verifier import answer, list_claims, load_report, parse_claims, verify
+from via.output_guard import check_outputs, input_paths
 from via.core import (
     ALPHA_MATTE_COLORS,
     DEFAULT_ANALYSIS_WIDTH,
@@ -20,6 +21,7 @@ from via.core import (
     VIAError,
     ValidationError,
     atomic_write_json,
+    protected_inputs,
     atomic_save_png,
     load_and_prepare_image,
     dumps_strict_json,
@@ -198,6 +200,10 @@ def _build_parser() -> _StructuredArgumentParser:
         type=Path,
         default=None,
         help="Frametime/FPS CSV log (PresentMon, CapFrameX, MangoHud, generic). Works standalone or alongside images.",
+    )
+    parser.add_argument(
+        "--fps-process", action=_Once, default=None, metavar="NAME|PID|SWAPCHAIN",
+        help="With --fps-csv: use only the frames of this program, when the log mixes several.",
     )
     parser.add_argument(
         "--fps-source",
@@ -868,6 +874,8 @@ def _run(args: argparse.Namespace) -> int:
         return run_palette(args, _build_parser())
     if args.base_color is not None:
         raise ValidationError("unsupported_option", "--base-color needs --palette.")
+    if args.fps_process is not None and args.fps_csv is None:
+        raise ValidationError("unsupported_option", "--fps-process needs --fps-csv.")
     if args.compare_dirs or args.diff_reports:
         return _run_batch(args)
     if args.auto_regions:
@@ -963,7 +971,9 @@ def _run(args: argparse.Namespace) -> int:
     fps_diag: dict[str, Any] | None = None
     if args.fps_csv is not None:
         samples: list[float] = []
-        fps_result = registry.load("fps")(args.fps_csv, source_hint=args.fps_source, samples=samples)
+        fps_result = registry.load("fps")(
+            args.fps_csv, source_hint=args.fps_source, samples=samples, process=args.fps_process
+        )
         fps_diag = build_fps_diagnostics(fps_result, lang=args.lang)
         if fps_result.get("measurable"):
             _frame_pacing(args, fps_result, samples)
@@ -1104,7 +1114,9 @@ def run_cli(argv: Sequence[str] | None = None) -> int:
     try:
         args = _build_parser().parse_args(raw_argv)
         wants_json = wants_json or bool(args.json)
-        return _run(args)
+        with protected_inputs(input_paths(args)):
+            check_outputs(args)
+            return _run(args)
     except VIAError as err:
         return _print_error(err, as_json=wants_json)
     except OSError as exc:

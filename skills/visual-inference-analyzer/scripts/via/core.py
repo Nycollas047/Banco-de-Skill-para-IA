@@ -801,11 +801,44 @@ def prepare_image(
 # ---------------------------------------------------------------------------
 
 
+# Files read by this run. No writer may replace one of them, with or without --overwrite.
+_PROTECTED: set[tuple[int, int]] = set()
+
+
+def _file_key(path: Path) -> tuple[int, int] | None:
+    try:
+        status = Path(path).stat()
+    except (OSError, ValueError):
+        return None
+    return (status.st_dev, status.st_ino)
+
+
+@contextmanager
+def protected_inputs(paths: list[Path]):
+    """Refuse, while inside, to write over any of ``paths`` (compared as files, so links count)."""
+    added = {key for key in map(_file_key, paths) if key is not None} - _PROTECTED
+    _PROTECTED.update(added)
+    try:
+        yield
+    finally:
+        _PROTECTED.difference_update(added)
+
+
+def ensure_not_input(path: Path) -> Path:
+    if _PROTECTED and _file_key(path) in _PROTECTED:
+        raise ValidationError(
+            "output_is_input",
+            f"Refusing to write over a file this run reads: {path}. Choose another output name.",
+            {"path": str(path)},
+        )
+    return Path(path)
+
+
 def resolve_output_path(out_dir: Path, filename: str, overwrite: bool = False) -> Path:
     """Return a collision-safe output path inside out_dir unless overwrite=True."""
     candidate = out_dir / filename
     if overwrite or not candidate.exists():
-        return candidate
+        return ensure_not_input(candidate)
     stem = candidate.stem
     suffix = candidate.suffix
     counter = 1
@@ -818,7 +851,7 @@ def resolve_output_path(out_dir: Path, filename: str, overwrite: bool = False) -
 
 def atomic_save_png(img: Image.Image, out_path: Path) -> Path:
     """Atomically save a PIL image as PNG via a temporary file in the target directory."""
-    out_path = Path(out_path)
+    out_path = ensure_not_input(out_path)
     tmp_path: Path | None = None
     try:
         out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -860,7 +893,7 @@ def dumps_strict_json(payload: Any) -> str:
 
 def atomic_write_json(payload: Any, out_path: Path) -> Path:
     """Atomically write strict JSON (allow_nan=False) via temp file + os.replace."""
-    out_path = Path(out_path)
+    out_path = ensure_not_input(out_path)
     text = dumps_strict_json(payload)
     tmp_path: Path | None = None
     try:

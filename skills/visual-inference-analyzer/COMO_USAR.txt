@@ -1,10 +1,10 @@
 ================================================================================
-VISUAL INFERENCE ANALYZER v5.1.0 — GUIA PRATICO DE USO
+VISUAL INFERENCE ANALYZER v5.1.1 — GUIA PRATICO DE USO
 ================================================================================
 
 1. VISAO GERAL RAPIDA E REQUISITOS
 --------------------------------------------------------------------------------
-O Visual Inference Analyzer (v5.1.0) e uma ferramenta leve de diagnostico visual
+O Visual Inference Analyzer (v5.1.1) e uma ferramenta leve de diagnostico visual
 para jogos (3D realista, estilizado, pixel art, cel-shading, retro/low-poly),
 fotografias reais, ilustracoes e interfaces (UI/HUD), sem dependencia de IA
 pesada, OpenCV ou SciPy.
@@ -177,6 +177,11 @@ por "visual-inference-analyzer" caso tenha usado "pip install -e .".)
   # funciona sozinho sem precisar passar imagem):
   python3 scripts/analyze_visual_inference.py --fps-csv presentmon.csv --json
 
+  # O PresentMon grava todos os programas. Se o log tiver mais de um, a VIA
+  # recusa, lista os programas encontrados e voce escolhe o jogo:
+  python3 scripts/analyze_visual_inference.py --fps-csv presentmon.csv \
+    --fps-process jogo.exe --json
+
   # Verificar HDR real (PQ/HLG, pico em nits, >203 nits, gama ampla):
   python3 scripts/analyze_visual_inference.py captura_hdr.png --check-hdr --no-overlay
 
@@ -233,6 +238,10 @@ por "visual-inference-analyzer" caso tenha usado "pip install -e .".)
                           references/frequency_registration_regions.md
   --check-hdr             Forca verificacao HDR (PQ/HLG, nits, wide-gamut) mesmo em 8-bit.
   --fps-csv ARQUIVO       Log CSV de frametime/FPS (PresentMon/CapFrameX/MangoHud).
+  --fps-process QUAL      Com --fps-csv: nome, PID ou swap chain do programa a
+                          medir, quando o log mistura varios. A unidade do
+                          frametime vem do cabecalho (frametime_ms, _s, _us,
+                          _ns) ou da coluna fps; valor impossivel e recusado.
   --fps-source DICA       Dica opcional para --fps-csv (auto, presentmon, capframex,
                           mangohud, video).
   --roi MODO              Modo ROI: auto (padrao), thirds, off ou caixa x,y,w,h (%).
@@ -261,6 +270,9 @@ por "visual-inference-analyzer" caso tenha usado "pip install -e .".)
   --no-overlay            Nao gera nenhum PNG e nem importa o modulo de renderizacao.
   --overwrite             Sobrescreve arquivos existentes em --out-dir (sem esta
                           flag, o script adiciona sufixos seguros _1, _2, etc.).
+                          Em --report/--json-out, so um .json de resultado
+                          anterior e substituido sem ela. Um arquivo que esta
+                          sendo analisado nunca e sobrescrito, nem com ela.
   --lang pt|en            Idioma dos rotulos e etiquetas epistemicas (padrao: pt).
   --json                  Imprime somente JSON estrito no stdout (allow_nan=False).
                           Em caso de erro, retorna exit code 1 e {"error": {...}}.
@@ -341,7 +353,7 @@ Para executar categorias especificas:
   pytest -v evaluations/stress/        # 4K, banners extremos, 8x8 e streaming
   pytest -v evaluations/calibration/   # Gabarito calibrado v2.1 (ondas 1 e 2)
 
-Resultado esperado na v5.1.0: nenhum teste falha. Sem FFmpeg, alguns testes de
+Resultado esperado na v5.1.1: nenhum teste falha. Sem FFmpeg, alguns testes de
 video e audio podem ser pulados.
 
 
