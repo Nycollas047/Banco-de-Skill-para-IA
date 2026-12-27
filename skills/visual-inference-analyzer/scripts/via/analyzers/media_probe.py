@@ -97,6 +97,24 @@ def frame_timestamps_ms(path: Path, notes: list[str] | None = None) -> list[floa
     return sorted(value * 1000.0 for value in stamps)
 
 
+def packet_stamps(path: Path) -> tuple[str | None, list[tuple[float, int]]]:
+    """(time base, (seconds, integer pts) of every video packet in presentation order); [] if any is missing."""
+    url = input_url(path)
+    base = _ffprobe(["-select_streams", "v:0", "-show_entries", "stream=time_base", "-of", "csv=p=0"], url)
+    out = _ffprobe(["-select_streams", "v:0", "-show_entries", "packet=pts,pts_time", "-of", "csv=p=0"], url)
+    rows = []
+    for line in out.splitlines():
+        if not line.strip():
+            continue
+        fields = line.split(",")
+        pts, seconds = _number(fields[0], int), _number(fields[1]) if len(fields) > 1 else None
+        if pts is None or seconds is None:
+            return None, []
+        rows.append((seconds, pts))
+    name = next((part.strip().rstrip(",") for part in base.splitlines() if part.strip()), None)
+    return name, sorted(rows)
+
+
 # Streams without an index: a fast seek lands on a later key frame, up to a second after the time asked for.
 _INEXACT_SEEK = {"mpegts", "mpeg", "mpegvideo"}
 

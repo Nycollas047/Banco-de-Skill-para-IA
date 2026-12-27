@@ -19,7 +19,7 @@ execução). Toda dependência nova deve entrar aqui antes de ser usada.
 
 | Programa | Versão testada | Licença | Uso |
 |---|---|---|---|
-| FFmpeg (`ffmpeg`, `ffprobe`) | 6.1.1 | LGPL 2.1+ ou GPL, conforme a compilação (a testada usa `--enable-gpl`) | `--video`; `--audio` fora de WAV |
+| FFmpeg (`ffmpeg`, `ffprobe`) | 6.1.1 | LGPL 2.1+ ou GPL, conforme a compilação (a testada usa `--enable-gpl`) | `--video`; `--audio` fora de WAV; `--replay-render` (usa o `libx264`, GPL, da instalação; a VIA não distribui o binário) |
 
 É chamado como processo separado; a skill não o inclui nem o redistribui.
 Usado também por `--audio` para formatos que não sejam WAV PCM/float.

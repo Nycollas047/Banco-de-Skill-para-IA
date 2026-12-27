@@ -12,8 +12,10 @@ from via import __version__
 from via.capabilities import registry
 from via.environment import load_environment
 from via.evidence import SCHEMA_VERSION
+from via.evidence_media import build_media_report
 from via.evidence_verifier import answer, list_claims, load_report, parse_claims, verify
 from via.output_guard import check_outputs, input_paths
+from via.provenance import source_files
 from via.core import (
     ALPHA_MATTE_COLORS,
     DEFAULT_ANALYSIS_WIDTH,
@@ -462,6 +464,29 @@ def _build_parser() -> _StructuredArgumentParser:
         "--sync-refine", action="store_true",
         help="Refine the marked offset by the uneven pacing seen in repeated frames; refused when there is no signal.",
     )
+    replay = parser.add_argument_group("replay studio (16:9 replay from a recording and, optionally, its log)")
+    replay.add_argument(
+        "--replay-dir", action=_Once, type=Path, default=None, metavar="DIR",
+        help="With --video: write the plan and preview images of a replay there. Renders nothing.",
+    )
+    replay.add_argument(
+        "--replay-mark", action="append", default=None, metavar="SECOND[:comment]",
+        help="A moment of the video you want in the replay; repeatable.",
+    )
+    replay.add_argument("--replay-before", type=float, default=2.0, metavar="S", help="Seconds before a moment (default 2).")
+    replay.add_argument("--replay-after", type=float, default=2.0, metavar="S", help="Seconds after a moment (default 2).")
+    replay.add_argument("--replay-max", type=int, default=6, metavar="N", help="Most moments in the replay (1..20, default 6).")
+    replay.add_argument(
+        "--replay-info", action=_Once, type=Path, default=None, metavar="FILE.json",
+        help="What you tell about the machine (jogo, placa, driver, resolucao, preset, gerador_de_quadros).",
+    )
+    replay.add_argument(
+        "--replay-render", action=_Once, type=Path, default=None, metavar="PLAN.json",
+        help="Render an approved plan into replay.mp4 and manifesto.json.",
+    )
+    replay.add_argument(
+        "--approve", action="store_true", help="With --replay-render: the person saw the previews and agreed."
+    )
     audio = parser.add_argument_group("audio and audio-video")
     audio.add_argument(
         "--audio", type=Path, action="append", default=None,
@@ -531,6 +556,8 @@ def _make_plan(args: argparse.Namespace, analyzers: set[str], is_default_all: bo
         has_audio=args.audio is not None,
         has_av_sync=args.av_sync,
         has_sync_marks=args.sync_mark is not None,
+        has_replay_dir=args.replay_dir is not None,
+        has_replay_plan=args.replay_render is not None,
     )
 
 
@@ -700,7 +727,20 @@ def _run_sequence(args: argparse.Namespace) -> int:
         payload["warnings"] = warnings + payload["warnings"]
         if args.fps_csv is not None:
             _add_log(args, payload)
+        if args.replay_dir is not None:
+            return _plan_replay(args, payload)
     return _emit_media(args, payload)
+
+
+def _plan_replay(args: argparse.Namespace, payload: dict[str, Any]) -> int:
+    report = build_media_report(payload, source_files(args))
+    if args.json_out is not None:
+        atomic_write_json(payload, args.json_out)
+    if args.report is not None:
+        atomic_write_json(report, args.report)
+    result = registry.load("replay_plan")(args, payload, report)
+    print(dumps_strict_json({"version": __version__, "warnings": payload["warnings"], "replay": result}))
+    return 0
 
 
 def _check_sync(args: argparse.Namespace) -> None:
@@ -716,6 +756,32 @@ def _check_sync(args: argparse.Namespace) -> None:
     correlation.parse_marks(args.sync_mark)
     if args.sync_uncertainty is not None and not 1.0 <= args.sync_uncertainty <= 10000.0:
         raise ValidationError("bad_sync_mark", "--sync-uncertainty is between 1 and 10000 ms.")
+
+
+def _check_replay(args: argparse.Namespace) -> None:
+    """Refuse wrong replay options before any file is read."""
+    planning = (args.replay_mark, args.replay_info)
+    changed = (args.replay_before, args.replay_after, args.replay_max) != (2.0, 2.0, 6)
+    if args.replay_render is not None:
+        other = (args.images, args.video, args.frames, args.audio, args.fps_csv, args.radiograph, args.report,
+                 args.json_out, args.sync_mark, args.from_report, *planning)
+        if any(other) or changed:
+            raise ValidationError("unsupported_option", "--replay-render takes only --approve and --replay-dir.")
+        return
+    if args.approve:
+        raise ValidationError("unsupported_option", "--approve needs --replay-render.")
+    if args.replay_dir is None:
+        if any(planning) or changed:
+            raise ValidationError("unsupported_option", "The --replay options need --replay-dir.")
+        return
+    if args.video is None or args.probe_only:
+        raise ValidationError("unsupported_option", "--replay-dir needs --video.")
+    if args.summary or args.query or args.verify or args.answer:
+        raise ValidationError("unsupported_option", "--replay-dir writes its own report: ask about it with --from-report.")
+    if not (0 <= args.replay_before <= 10 and 0.5 <= args.replay_after <= 10):
+        raise ValidationError("bad_replay_option", "--replay-before is 0..10 s and --replay-after 0.5..10 s.")
+    if not 1 <= args.replay_max <= 20:
+        raise ValidationError("bad_replay_option", "--replay-max is 1..20.")
 
 
 _TWO_CLOCKS = (
@@ -992,6 +1058,11 @@ def _run(args: argparse.Namespace) -> int:
         raise ValidationError("unsupported_option", "--base-color needs --palette.")
     if args.fps_process is not None and args.fps_csv is None:
         raise ValidationError("unsupported_option", "--fps-process needs --fps-csv.")
+    _check_replay(args)
+    if args.replay_render is not None:
+        result = registry.load("replay_render")(args.replay_render, args.replay_dir, args.approve)
+        print(dumps_strict_json({"version": __version__, "replay": result}))
+        return 0
     _check_sync(args)
     if args.compare_dirs or args.diff_reports:
         return _run_batch(args)
@@ -1227,7 +1298,7 @@ def run_cli(argv: Sequence[str] | None = None) -> int:
     """Execute the Visual Inference Analyzer CLI and map every failure to a structured error."""
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     wants_json = any(a in raw_argv for a in ("--json", "--summary", "--list-capabilities", "--list-claims", "--plan")) or any(
-        a.startswith(("--verify", "--answer", "--from-report", "--query", "--frames", "--video", "--motion", "--probe-only", "--audio", "--av-sync")) for a in raw_argv
+        a.startswith(("--replay", "--approve", "--verify", "--answer", "--from-report", "--query", "--frames", "--video", "--motion", "--probe-only", "--audio", "--av-sync")) for a in raw_argv
     )
 
     try:

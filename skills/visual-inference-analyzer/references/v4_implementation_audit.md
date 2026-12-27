@@ -416,3 +416,22 @@ Uso simulado de quem desenvolve em SteamOS e grava para o YouTube. Cada item tem
 
 Conferidos sem erro: MP4, MOV, MKV, WebM, FLV, AVI, MP4 fragmentado, MKV não finalizado, HEVC, AV1, HDR10, vertical,
 celular girado, PNG 16 bits, AVIF, WebP. Formato do MangoHud lido do código dele (commit 432c828); nenhum log real testado.
+
+## Versão 5.4.0 (2026-12-27): estúdio de replay (VES, MVP)
+
+| Item | Situação |
+|---|---|
+| Escolha dos trechos por regra fixa (marca, log, imagem) | implementado, testado |
+| Plano, prévias em português e parada para aprovação (`--replay-dir`) | implementado, testado; experimental |
+| Render 1920x1080 só do aprovado (`--replay-render --approve`), sem sobrescrever | implementado, testado; experimental |
+| Manifesto: quadros e instantes de origem, transformações, evidências e origem de cada número | implementado, testado |
+| Perfis 9:16 e 1:1, comparação lado a lado, API Python | planejado (6.0) |
+
+Critério da fase ("todo número do vídeo volta a uma evidência"): conferido por teste, campo a campo contra o
+relatório. Números digitados pela pessoa (metadados e comentário) aparecem rotulados como informados.
+
+Achados durante o desenvolvimento, corrigidos antes da entrega: som se deslocando a cada trecho emendado
+(AAC por trecho; agora PCM nos trechos e AAC uma vez); pico do log inteiro escrito em trecho que não o continha.
+
+Limites: só gravações e logs sintéticos; nenhuma gravação real do OBS nem log real do MangoHud; o texto da tela
+não foi avaliado por espectadores; HDR recusado; acima de 60 FPS o replay mostra 60.

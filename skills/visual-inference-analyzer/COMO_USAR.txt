@@ -1,10 +1,10 @@
 ================================================================================
-VISUAL INFERENCE ANALYZER v5.3.1 — GUIA PRATICO DE USO
+VISUAL INFERENCE ANALYZER v5.4.0 — GUIA PRATICO DE USO
 ================================================================================
 
 1. VISAO GERAL RAPIDA E REQUISITOS
 --------------------------------------------------------------------------------
-O Visual Inference Analyzer (v5.3.1) e uma ferramenta leve de diagnostico visual
+O Visual Inference Analyzer (v5.4.0) e uma ferramenta leve de diagnostico visual
 para jogos (3D realista, estilizado, pixel art, cel-shading, retro/low-poly),
 fotografias reais, ilustracoes e interfaces (UI/HUD), sem dependencia de IA
 pesada, OpenCV ou SciPy.
@@ -353,7 +353,7 @@ Para executar categorias especificas:
   pytest -v evaluations/stress/        # 4K, banners extremos, 8x8 e streaming
   pytest -v evaluations/calibration/   # Gabarito de regressao v2.1 (ondas 1 e 2)
 
-Resultado esperado na v5.3.1: nenhum teste falha. Sem FFmpeg, alguns testes de
+Resultado esperado na v5.4.0: nenhum teste falha. Sem FFmpeg, alguns testes de
 video e audio podem ser pulados.
 
 No GitHub (.github/workflows/via.yml) os testes rodam sozinhos a cada envio:
@@ -361,6 +361,38 @@ rapidos sem FFmpeg, todos com FFmpeg na main e uma vez por semana, e uma
 comparacao de tempo e memoria com a versao anterior (falha acima de 25%).
 A mesma comparacao pode ser feita no seu computador (Linux ou macOS):
   python benchmarks/compare_performance.py --baseline PASTA_DA_VERSAO_ANTIGA
+
+
+NOVIDADES DA 5.4 - REPLAY EM VIDEO PARA O SEU CANAL (experimental)
+--------------------------------------------------------------------------------
+  Sao dois comandos, com uma parada no meio para voce aprovar.
+
+  1) Plano e previas (nao renderiza nada):
+    python3 scripts/analyze_visual_inference.py --video jogo.mp4 \
+        --fps-csv jogo.csv --sync-mark 12.5:0 --replay-dir saida \
+        --replay-mark "42:olha a sombra" --replay-info info.json
+
+    Na pasta saida: previa_1.png, previa_2.png..., previa_resumo.png e
+    plano.json. Olhe as imagens. Para mudar, edite o plano.json:
+    include (false tira o trecho), start_s, end_s, speed (0.5 = camera lenta),
+    zoom_pct [x, y, largura, altura] e comment.
+
+  2) Depois de aprovar:
+    python3 scripts/analyze_visual_inference.py \
+        --replay-render saida/plano.json --approve
+
+    Sai saida/replay.mp4 (1920x1080) e saida/manifesto.json, que diz de qual
+    quadro da gravacao e de qual medida veio cada coisa mostrada. Nenhum
+    arquivo existente e apagado: o segundo video vira replay_1.mp4.
+
+  info.json (opcional, tudo que VOCE informa e nao foi medido):
+    {"jogo": "...", "placa": "...", "driver": "...", "resolucao": "1280x800",
+     "preset": "Alto", "gerador_de_quadros": "desligado"}
+
+  Escolha dos trechos: suas marcas, depois os engasgos do log (so com
+  --sync-mark), depois cortes e mudancas de brilho da imagem. --replay-max
+  muda quantos (padrao 6); --replay-before e --replay-after, quantos segundos.
+  Gravacao HDR e recusada: exporte em SDR. So a primeira faixa de audio e usada.
 
 
 NOVIDADES DA 5.3 - ALINHAR VIDEO E LOG

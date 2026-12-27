@@ -17,7 +17,7 @@ description: >-
 
 # Visual Inference Analyzer
 
-Version 5.3.1 · Lightweight pure NumPy + Pillow perceptual QA, 5-layer diagnostics, and validated A/B fidelity
+Version 5.4.0 · Lightweight pure NumPy + Pillow perceptual QA, 5-layer diagnostics, and validated A/B fidelity
 
 Separate **objective pixel measurements** from **human perceptual inference**, execute only the analyzers and maps needed, and translate corroborated signals into concrete project decisions (`P0 / P1 / P2`). Never soften real defects with polite filler, never misread intentional art style as a bug, and never claim `High` confidence when input data or context is insufficient.
 
@@ -121,6 +121,10 @@ python3 ./scripts/analyze_visual_inference.py a.png b.png --plan         # what 
 ## Video and sequences
 
 `--video clip.mp4` (needs ffmpeg/ffprobe) or `--frames DIR --motion`: repeated frames, optical flow and camera motion, temporal outliers, luminance rhythm, probable hard cuts, edge versus flat alternation, trail (ghost) candidates, fades and dissolves, frame intervals with a histogram, and five maps. For a frametime log, `--maps frame_pacing --out-dir DIR` writes the graph with median, P95, P99 and stutter threshold. `--probe-only` reads metadata only. A cut off or damaged file is reported (`coverage.file_incomplete`): say so before any result. Read [video_and_temporal.md](./references/video_and_temporal.md) before interpreting: by default only the first 240 frames are read (`coverage` says how many of the total), an outlier is not a flicker diagnosis, a ghost candidate is not confirmed ghosting (motion blur gives the same signal), edge alternation does not identify shimmering, and video cadence is not the game's frametime.
+
+## Replay studio: a video for the person's audience
+
+When the person wants to show the findings on video (`--video`, optionally `--fps-csv` with `--sync-mark`), use `--replay-dir DIR`: it writes a plan and preview images and renders nothing. Show the previews, apply their changes to `plano.json`, and run `--replay-render DIR/plano.json --approve` **only after they agree**. Never add `--approve` on your own. On-screen text is Portuguese. Read [replay_studio.md](./references/replay_studio.md). Experimental: tested on synthetic material only.
 
 ## Audio and audio-video
 

@@ -9,7 +9,7 @@ from via.core import ValidationError, ensure_not_input
 
 _FILE_INPUTS = (
     "fps_csv", "radiograph", "video", "timestamps", "regions", "goals", "from_report", "gpu_passes",
-    "multiscene_targets", "multiscene_baseline",
+    "multiscene_targets", "multiscene_baseline", "replay_info", "replay_render",
 )
 _LIST_INPUTS = ("images", "audio", "capture_meta", "diff_reports")
 _MEDIA = {

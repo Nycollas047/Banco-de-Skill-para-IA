@@ -29,6 +29,8 @@ INPUT_KINDS = {
     "sequence": "--video, or --frames with --motion",
     "audio": "--audio, or --video with --av-sync",
     "av": "--video with --audio or --av-sync",
+    "replay_dir": "--replay-dir",
+    "replay_plan": "--replay-render",
 }
 COST_TIERS = ("low", "medium", "high", "optional_heavy")
 
@@ -444,6 +446,40 @@ CAPABILITIES: tuple[Capability, ...] = (
         ),
     ),
     Capability(
+        name="replay_plan",
+        category="replay",
+        purpose="Choose the moments of a recording and draw preview images of a replay, for the person to approve",
+        inputs=("video", "replay_dir"),
+        outputs=("replay plan", "preview images"),
+        cost_tier="medium",
+        runner="via.ves.plan:build_plan",
+        version="5.4.0",
+        maturity="experimental",
+        optional_inputs=("fps_csv",),
+        requirements=("module:numpy", "module:PIL", "binary:ffmpeg", "binary:ffprobe"),
+        limitations=(
+            "Tested on synthetic recordings and logs only.",
+            "Cuts and brightness steps are found inside the analyzed window only.",
+            "HDR recordings are refused: there is no tone mapping.",
+        ),
+    ),
+    Capability(
+        name="replay_render",
+        category="replay",
+        purpose="Render an approved plan into a 16:9 replay with a manifest of where each frame and figure came from",
+        inputs=("replay_plan",),
+        outputs=("replay.mp4", "manifesto.json"),
+        cost_tier="high",
+        runner="via.ves.render:render",
+        version="5.4.0",
+        maturity="experimental",
+        requirements=("module:numpy", "module:PIL", "binary:ffmpeg", "binary:ffprobe"),
+        limitations=(
+            "Tested on synthetic recordings and logs only.",
+            "1920x1080 only; recordings above 60 FPS are shown at 60.",
+        ),
+    ),
+    Capability(
         name="radiograph",
         category="radiography",
         purpose="Tonal, contrast, noise and blur reference for calibrating radiograph display",
@@ -634,6 +670,8 @@ def plan(
     has_audio: bool = False,
     has_av_sync: bool = False,
     has_sync_marks: bool = False,
+    has_replay_dir: bool = False,
+    has_replay_plan: bool = False,
 ) -> Plan:
     """Decide what runs from the inputs and options. Reads no file."""
     have = {
@@ -647,6 +685,8 @@ def plan(
         "sequence": has_video or (has_frames and has_motion),
         "audio": has_audio or (has_video and has_av_sync),
         "av": has_video and (has_audio or has_av_sync),
+        "replay_dir": has_replay_dir,
+        "replay_plan": has_replay_plan,
     }
     selected: dict[str, str] = {}
     conditional: dict[str, str] = {}
@@ -655,7 +695,7 @@ def plan(
     for cap in CAPABILITIES:
         name = cap.name
         absent = [kind for kind in cap.inputs if not have[kind]]
-        if has_video and name not in ("media_probe", "motion", "audio", "av_sync", "fps", "log_video_sync"):
+        if has_video and name not in ("media_probe", "motion", "audio", "av_sync", "fps", "log_video_sync", "replay_plan"):
             skipped[name] = "--video takes only a frametime log beside it"
         elif has_audio and not has_video and name != "audio":
             skipped[name] = "--audio runs alone"
