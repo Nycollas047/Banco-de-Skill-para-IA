@@ -109,6 +109,8 @@ _TIME_COLS = (
 )
 _SECONDS_PER_UNIT = (1.0, 1e-3, 1e-6, 1e-7, 1e-9)
 _LISTED_EVENTS = 20
+# One row per frame: the time between rows is the frame time. Far from it, the log holds samples.
+_ROW_PER_FRAME = (0.67, 1.5)
 
 # Standard video/YouTube container frame rates (fps)
 _VIDEO_CADENCES_FPS: tuple[float, ...] = (
@@ -278,6 +280,23 @@ def _frame_times(stamps: list[float], frametimes: np.ndarray, column: str | None
                 if 0.5 <= seconds_per_unit / factor <= 2.0:
                     return (times - times[0]) * factor, column
     return np.cumsum(frametimes / 1000.0) - frametimes[0] / 1000.0, "sum of frame times"
+
+
+def _is_summary(headers: list[str]) -> bool:
+    """MangoHud also writes ``<log>_summary.csv``: one row of averages, not frames."""
+    names = {_norm_col(h) for h in headers}
+    return "averageframetime" in names or {"averagefps", "1minfps"} <= names
+
+
+def _sampled_every_ms(stamps: list[float], frametimes: np.ndarray, column: str | None) -> float | None:
+    """Milliseconds between rows when a MangoHud log (``elapsed`` in ns) was not written on every frame."""
+    if column is None or _norm_col(column) != "elapsed" or len(stamps) < 10:
+        return None
+    steps = np.diff(np.asarray(stamps, dtype=np.float64)) * 1e-6
+    if not np.isfinite(steps).all() or (steps < 0).any():
+        return None
+    step, median = float(np.median(steps)), float(np.median(frametimes))
+    return step if step >= 1.0 and not _ROW_PER_FRAME[0] <= step / median <= _ROW_PER_FRAME[1] else None
 
 
 def _describe_streams(rows: list[tuple]) -> str:
@@ -518,6 +537,15 @@ def analyze_fps_csv(
         )
 
     header_idx, delim, headers, col_idx, col_name, mode, preamble = _detect_header_and_delimiter(lines)
+    if header_idx >= 0 and _is_summary(headers):
+        return _unmeasurable_result(
+            status="unmeasurable",
+            error=(
+                "This is a summary file (one row of averages), not a frametime log. Use the .csv of the same run "
+                "without '_summary' in its name."
+            ),
+            warnings_list=warnings_list,
+        )
     if header_idx < 0 or col_idx < 0 or mode == "none":
         return _unmeasurable_result(
             status="unmeasurable",
@@ -534,6 +562,9 @@ def analyze_fps_csv(
     identity = [_column(headers, names) for names in (_PROGRAM_COLS, _PID_COLS, _SWAPCHAIN_COLS)]
     fps_idx = _column(headers, _FPS_COLS) if mode != "fps" else None
     records = [row for row in csv.reader(data_lines, delimiter=delim) if row]
+    if len(records) > 2 and len(records[-1]) < len(records[-2]) == len(headers):
+        records.pop()  # the program was closed while it wrote this row: its last number may be cut
+        dropped_invalid += 1
 
     type_idx = _column(headers, _FRAME_TYPE_COLS)
     kinds_seen = {_norm_col(row[type_idx]) for row in records if type_idx < len(row)} if type_idx is not None else set()
@@ -618,6 +649,9 @@ def analyze_fps_csv(
         if note:
             warnings_list.append(note)
         timed = [row for row in rows if not row[4] and math.isfinite(row[3]) and row[3] > 0.0]
+        if len(timed) > 3 and timed[-1][6] < timed[-2][6] and timed[-3][6] <= timed[-2][6]:
+            timed.pop()  # the last time was cut in the middle of the number
+            dropped_invalid += 1
         frametimes = [row[3] for row in timed]
         stamps = [row[6] for row in timed]
         if technologies:
@@ -649,9 +683,16 @@ def analyze_fps_csv(
             dropped_invalid_rows=dropped_invalid,
         )
 
+    ft = np.asarray(frametimes, dtype=np.float64)
+    every = _sampled_every_ms(stamps, ft, headers[time_idx].strip() if time_idx is not None else None)
+    if every is not None:
+        return _refuse(
+            f"This log has one row every {every:.0f} ms while a frame took {float(np.median(ft)):.1f} ms: it holds "
+            "samples, not every frame, so FPS lows, stutters and times would be wrong. In MangoHud set log_interval=0 "
+            "(in GOverlay, the log interval field) and record again."
+        )
     if samples is not None:
         samples.extend(frametimes)
-    ft = np.asarray(frametimes, dtype=np.float64)
     n = int(ft.size)
     duration_s = float(ft.sum() / 1000.0)
     mean_ft = float(ft.mean())

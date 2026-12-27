@@ -109,13 +109,12 @@ def _ffmpeg_blocks(
     path: Path, rate: int, channels: int, start_s: float, max_s: float, info: dict[str, Any]
 ) -> Iterator[np.ndarray]:
     """Sample 0 of the output is ``start_s`` on the file timeline: silence fills a late or gapped stream."""
-    from via.analyzers.media_probe import INPUT_GUARD, binary
+    from via.analyzers.media_probe import INPUT_GUARD, binary, seek_options
 
-    command = [binary("ffmpeg"), "-v", "error", "-nostdin", *INPUT_GUARD]
-    if start_s > 0:
-        command += ["-ss", f"{start_s:.6f}"]
-    command += [
-        "-i", f"file:{path.resolve()}", "-map", "0:a:0", "-vn", "-sn", "-dn",
+    before, after = seek_options(path, start_s)
+    command = [
+        binary("ffmpeg"), "-v", "error", "-nostdin", *INPUT_GUARD, *before,
+        "-i", f"file:{path.resolve()}", *after, "-map", "0:a:0", "-vn", "-sn", "-dn",
         "-af", "aresample=async=1:first_pts=0", "-t", f"{max_s:.6f}", "-ar", str(rate), "-ac", str(channels),
         "-f", "f32le", "pipe:1",
     ]

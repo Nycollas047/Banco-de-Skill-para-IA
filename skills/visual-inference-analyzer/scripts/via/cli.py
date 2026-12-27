@@ -750,25 +750,46 @@ def _align_log(
 
     why = None
     if not fps.get("measurable"):
-        why = "The frametime log could not be measured."
+        why = fps.get("error") or "The frametime log could not be measured."
     elif video_times is None:
         why = "The video frames have no usable timestamps."
     if why is None:
+        from via.pipeline.video import scan_repeats
+
+        marks = correlation.parse_marks(args.sync_mark)
         rows = payload["sequence"]["transitions"]
+        duplicate, cut = [row["duplicate"] for row in rows], [row["probable_cut"] for row in rows]
+        first = marks[0][0] - marks[0][1]
+        margin = 1.0 + (args.sync_uncertainty or 0.0) / 1000.0
+        reach = (max(0.0, first - margin), first + 1.02 * float(log["end_s"][-1]) + margin)
+        if video_times[0] > reach[0] + 0.05 or video_times[-1] < reach[1]:
+            # The full analysis covers a short window; the log may run far past it.
+            scan = scan_repeats(args.video, payload["media"], args.video_width, *reach)
+            if scan is not None and len(scan["times_s"]) > len(video_times):
+                known = {round(t, 4) for t, is_cut in zip(video_times[1:], cut) if is_cut}
+                video_times, duplicate = scan["times_s"], scan["duplicate"]
+                cut = [round(t, 4) in known for t in video_times[1:]]
+                payload["sequence"]["repeat_scan"] = {
+                    "count": sum(duplicate), "frames": len(video_times),
+                    "start_s": round(video_times[0], 3), "end_s": round(video_times[-1], 3),
+                }
         sync, found = registry.load("log_video_sync")(
-            marks=correlation.parse_marks(args.sync_mark), uncertainty_ms=args.sync_uncertainty,
+            marks=marks, uncertainty_ms=args.sync_uncertainty,
             refine=args.sync_refine, log=log, stutter_threshold_ms=fps["stutter_threshold_ms"],
             generated="frame_generation" in fps, frame_type_column=log["frame_type_column"],
             video={
                 "times_s": video_times,
-                "duplicate": [row["duplicate"] for row in rows],
-                "cut": [row["probable_cut"] for row in rows],
+                "duplicate": duplicate,
+                "cut": cut,
             },
         )
     else:
         sync, found = {"status": "not_synchronized", "reason": why}, None
     payload["log_sync"] = sync
     if found is not None:
+        if "repeat_scan" in payload["sequence"]:
+            for event in found["events"]:
+                event["evidence"] = ["fps:stutter_count", "seq:repeat_scan.count"]
         payload["warnings"].extend(found.pop("warnings"))
         payload["correlations"] = found
     if sync["status"] != "synchronized":
@@ -1192,7 +1213,9 @@ def _run(args: argparse.Namespace) -> int:
 
         payload["gpu_passes"] = load_passes(args.gpu_passes)
     if args.export_lut is not None and not (results[1].get("look_change") or {}).get("lut_file"):
-        print("LUT not written: the two images could not be compared pixel by pixel.", file=sys.stderr)
+        change = results[1].get("look_change") or {}
+        why = change.get("reason") or "the two images could not be compared pixel by pixel"
+        print(f"LUT not written: {why}.", file=sys.stderr)
     if args.suggest:
         from via.pipeline.suggest import suggest
 

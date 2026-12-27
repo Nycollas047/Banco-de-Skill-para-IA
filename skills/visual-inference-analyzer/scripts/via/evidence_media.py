@@ -16,6 +16,7 @@ from via.evidence import SCHEMA_VERSION, _REGISTRY, add_fps_evidence
 _SEQUENCE = {
     "frame_count": ("frames", None),
     "duplicates.count": ("frames", "Frames nearly identical to the one before; a still scene looks the same."),
+    "repeat_scan.count": ("frames", "Repeated frames over the whole stretch the log covers, by the same rule."),
     "duplicates.unique_content_fps": ("frames/s", "New content per second of the recording, not the game frame rate."),
     "motion.flow_median_px": ("analysis px/frame", "Typical on-screen displacement between frames."),
     "motion.camera_static_transitions": ("transitions", None),
@@ -192,6 +193,10 @@ def _add_times(measurements: list[dict[str, Any]], payload: dict[str, Any]) -> N
         sounds["audio"] = (payload["audio_window_s"], payload["audio"])
     for entry in measurements:
         source, name = entry["input"], entry["name"]
+        if name == "repeat_scan.count":
+            scan = payload["sequence"]["repeat_scan"]
+            _date(entry, "video", [scan["start_s"], scan["end_s"]], None)
+            continue
         if source in ("seq", "av") and timeline:
             moments = timeline["moments"].get(name) if source == "seq" else None
             _date(entry, timeline["clock"], [timeline["start_s"], timeline["end_s"]], moments, name in timeline["partial"])

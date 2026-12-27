@@ -1,10 +1,10 @@
 ================================================================================
-VISUAL INFERENCE ANALYZER v5.3.0 — GUIA PRATICO DE USO
+VISUAL INFERENCE ANALYZER v5.3.1 — GUIA PRATICO DE USO
 ================================================================================
 
 1. VISAO GERAL RAPIDA E REQUISITOS
 --------------------------------------------------------------------------------
-O Visual Inference Analyzer (v5.3.0) e uma ferramenta leve de diagnostico visual
+O Visual Inference Analyzer (v5.3.1) e uma ferramenta leve de diagnostico visual
 para jogos (3D realista, estilizado, pixel art, cel-shading, retro/low-poly),
 fotografias reais, ilustracoes e interfaces (UI/HUD), sem dependencia de IA
 pesada, OpenCV ou SciPy.
@@ -353,7 +353,7 @@ Para executar categorias especificas:
   pytest -v evaluations/stress/        # 4K, banners extremos, 8x8 e streaming
   pytest -v evaluations/calibration/   # Gabarito de regressao v2.1 (ondas 1 e 2)
 
-Resultado esperado na v5.3.0: nenhum teste falha. Sem FFmpeg, alguns testes de
+Resultado esperado na v5.3.1: nenhum teste falha. Sem FFmpeg, alguns testes de
 video e audio podem ser pulados.
 
 No GitHub (.github/workflows/via.yml) os testes rodam sozinhos a cada envio:
@@ -384,8 +384,13 @@ NOVIDADES DA 5.3 - ALINHAR VIDEO E LOG
     --sync-uncertainty 300   sua marca e um chute: quanto ela pode errar, em ms
     --sync-refine            ajusta a marca pelo ritmo irregular dos quadros;
                              e recusado se o FPS for estavel
-  Por padrao so os primeiros 240 quadros sao analisados: use --video-start e
-  --video-max-frames (ate 3600) para alcancar os engasgos.
+  Os engasgos sao procurados ao longo de todo o log (ate 36000 quadros, 10 min
+  a 60 FPS). As outras medidas de video seguem so nos primeiros 240 quadros.
+
+  MangoHud (SteamOS): grave com log_interval=0. Com outro valor ele guarda uma
+  amostra a cada intervalo, nao cada quadro, e a VIA recusa o log. Use o .csv
+  do jogo, nao o que termina em _summary.csv. Esse log nao diz se FSR, DLSS ou
+  lsfg-vk geraram quadros: anote isso em cada teste.
 
 
 NOVIDADES DA 5.2 - QUADROS GERADOS, INSTANTES E VIDEO COM LOG

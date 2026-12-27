@@ -70,6 +70,15 @@ def _periodic(series: np.ndarray, fps: float | None) -> dict[str, Any] | None:
     }
 
 
+def is_duplicate(diff: np.ndarray) -> bool:
+    """Whether a luma difference between two frames is only what compression adds to a repeated frame."""
+    if float(np.mean(np.abs(diff), dtype=np.float64)) >= _DUPLICATE_MEAN:
+        return False
+    moved = np.abs(diff) > STEP
+    solid = moved[1:-1, 1:-1] & moved[:-2, 1:-1] & moved[2:, 1:-1] & moved[1:-1, :-2] & moved[1:-1, 2:]
+    return int(solid.sum()) < _DUPLICATE_SOLID_PX
+
+
 class SequenceAnalyzer:
     def __init__(self, *, grid: tuple[int, int] = (3, 3)) -> None:
         self.grid = grid
@@ -123,9 +132,7 @@ class SequenceAnalyzer:
         diff = current["luma"] - previous["luma"]
         mean_abs = float(np.mean(np.abs(diff), dtype=np.float64))
         changed = float(np.mean(np.abs(diff) > STEP, dtype=np.float64)) * 100.0
-        moved = np.abs(diff) > STEP
-        solid = moved[1:-1, 1:-1] & moved[:-2, 1:-1] & moved[2:, 1:-1] & moved[1:-1, :-2] & moved[1:-1, 2:]
-        duplicate = mean_abs < _DUPLICATE_MEAN and int(solid.sum()) < _DUPLICATE_SOLID_PX
+        duplicate = is_duplicate(diff)
         row: dict[str, Any] = {
             "from": previous["name"],
             "to": current["name"],

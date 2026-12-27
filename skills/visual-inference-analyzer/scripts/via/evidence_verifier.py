@@ -326,6 +326,11 @@ def _pair_gate(f: Facts, what: str) -> dict[str, Any] | None:
     cannot = f"{what} cannot be concluded."
     if len(f.images) < 2:
         return _needs("image_pair", "A comparison needs two images.", cannot)
+    if not f.verdicts and any(d["id"].endswith(":FID-001") for d in f.report.get("diagnostics", [])):
+        return _out(
+            "blocked", "The two images have different proportions, so their pixels do not correspond.",
+            cannot + " Capture both at the same resolution, or cut the same area out of both with --crop.",
+        )
     if not f.verdicts:
         return _needs("comparability_verdict", "Run the fidelity analyzer so the pair is checked.", cannot)
     bad = {k: v["verdict"] for k, v in f.verdicts.items() if v["verdict"] != "comparable"}

@@ -90,6 +90,9 @@ cada quadro longo do log ──> janela no vídeo ──> quadros repetidos ali?
 menu); achar uma sequência assim por acaso tem mais de 20% de chance; a sequência achada é menor que a esperada
 (um quadro mal lido faz isso); houve quadros gerados. `holds_without_long_frame` lista o caminho inverso.
 
+Os quadros repetidos são procurados em todo o trecho do log (até 36.000 quadros), pela mesma regra da análise completa;
+a medida é `seq:repeat_scan.count`. Referência: 3 minutos em 1080p60 levaram 48 s em duas CPUs.
+
 Medido em simulação (400 jogos sorteados, gravação a 60 FPS, 1% dos quadros lidos errado, **sem log real**):
 
 | Situação | supports | contradicts | missing |

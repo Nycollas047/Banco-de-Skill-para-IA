@@ -55,6 +55,10 @@ _NAMES: tuple[tuple[float, Text], ...] = (
 )
 
 
+_GRAY = "the picture is almost gray: give --base-color, --mood or a reference"
+_REASONS_PT = {_GRAY: "a imagem é quase cinza. Informe --base-color, --mood ou uma imagem de referência"}
+
+
 def hue_name(hue: float, lang: str = "pt") -> str:
     return next(name[1 if lang == "en" else 0] for top, name in _NAMES if hue % 360.0 < top)
 
@@ -103,7 +107,7 @@ def build_plan(
         else:
             source, hue = "mood", rule["hue"]
         if hue is None:
-            return {"status": "insufficient_data", "reason": "the picture is almost gray: give --base-color, --mood or a reference"}
+            return {"status": "insufficient_data", "reason": _GRAY}
         shadow = rule["shadow"] if rule["shadow"] is not None else _towards(hue, _COOL_POLE, _STEP)
         light = rule["light"] if rule["light"] is not None else _towards(hue, _WARM_POLE, _STEP) if hm.hue_gap(hue, _WARM_POLE) <= 90 else hue
         hues = (shadow, hue, light)
@@ -186,7 +190,7 @@ def markdown(result: dict[str, Any], *, lang: str = "pt") -> str:
     plan, mood = result["plan"], result["declared_mood"]
     lines = [f"# {t('Guia de cores', 'Color guide')}", ""]
     if plan["status"] != "ok":
-        return "\n".join(lines + [t("Não deu para montar: ", "Could not build it: ") + plan["reason"]]) + "\n"
+        return "\n".join(lines + [t("Não deu para montar: ", "Could not build it: ") + t(_REASONS_PT.get(plan["reason"], plan["reason"]), plan["reason"])]) + "\n"
     for key, title in (("current", t("Sua imagem", "Your picture")), ("reference", t("Referência", "Reference"))):
         data = result[key]
         if data:

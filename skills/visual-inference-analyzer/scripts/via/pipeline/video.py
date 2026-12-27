@@ -26,14 +26,13 @@ def _target_size(width: int, height: int, limit: int) -> tuple[int, int]:
 
 def video_frames(path: Path, info: dict[str, Any], size: tuple[int, int], start_s: float, count: int) -> Iterator[np.ndarray]:
     """RGB frames decoded by ffmpeg through a pipe, without duplicating or dropping any."""
-    from via.analyzers.media_probe import INPUT_GUARD, binary, input_url
+    from via.analyzers.media_probe import INPUT_GUARD, binary, input_url, seek_options
 
     width, height = size
-    command = [binary("ffmpeg"), "-v", "error", "-nostdin", *INPUT_GUARD]
-    if start_s > 0:
-        command += ["-ss", f"{start_s:.6f}"]
-    command += [
-        "-i", input_url(path), "-map", "0:v:0", "-an", "-sn", "-dn", "-frames:v", str(count),
+    before, after = seek_options(path, start_s)
+    command = [
+        binary("ffmpeg"), "-v", "error", "-nostdin", *INPUT_GUARD, *before,
+        "-i", input_url(path), *after, "-map", "0:v:0", "-an", "-sn", "-dn", "-frames:v", str(count),
         "-fps_mode", "passthrough", "-vf", f"scale={width}:{height}:flags=area", "-pix_fmt", "rgb24",
         "-f", "rawvideo", "pipe:1",
     ]
@@ -64,6 +63,32 @@ def video_frames(path: Path, info: dict[str, Any], size: tuple[int, int], start_
             if process.poll() is None:
                 process.kill()
                 process.wait()
+
+
+SCAN_LIMIT = 36000
+
+
+def scan_repeats(path: Path, info: dict[str, Any], width: int, start_s: float, end_s: float) -> dict[str, Any] | None:
+    """Repeated frames only, over a long stretch: far cheaper than the full analysis, by the same rule."""
+    from via.analyzers.media_probe import frame_timestamps_ms
+    from via.analyzers.motion import is_duplicate
+    from via.core import to_luma
+
+    origin = (info["container_start_time_s"] or 0.0) * 1000.0
+    stamps = [(t - origin) / 1000.0 for t in frame_timestamps_ms(path)]
+    stamps = [t for t in stamps if start_s - 0.0005 <= t <= end_s][:SCAN_LIMIT]
+    if len(stamps) < 3:
+        return None
+    duplicate, previous = [], None
+    size = _target_size(info["width"], info["height"], width)
+    for rgb in video_frames(path, info, size, start_s, len(stamps)):
+        luma = to_luma(rgb)
+        if previous is not None:
+            duplicate.append(is_duplicate(luma - previous))
+        previous = luma
+    if len(duplicate) != len(stamps) - 1:
+        return None
+    return {"times_s": stamps, "duplicate": duplicate}
 
 
 def folder_frames(paths: list[Path], limit: int) -> Iterator[tuple[str, np.ndarray]]:
@@ -109,6 +134,8 @@ def run_video(args: Any, *, grid: tuple[int, int], maps: set[str]) -> dict[str, 
         if all_stamps and analyzer.count:
             # ffmpeg counts --video-start from the start of the file, which may be before the picture starts.
             origin = zero_ms = (info["container_start_time_s"] or 0.0) * 1000.0
+            # Frames before the start are hidden by the file itself, as when an MP4 was cut without re-encoding.
+            all_stamps = [t for t in all_stamps if t >= origin - 0.5]
             first = origin + args.video_start * 1000.0
             window = [t for t in all_stamps if t >= first - 0.5][: analyzer.count]
             if len(window) == analyzer.count:
@@ -116,6 +143,10 @@ def run_video(args: Any, *, grid: tuple[int, int], maps: set[str]) -> dict[str, 
                 payload["window"] = {"start_ms": round(window[0] - origin, 3), "end_ms": round(window[-1] - origin, 3)}
             else:
                 warnings.append("Timestamps do not match the decoded frames one to one; timing is not reported.")
+        elif analyzer.count:
+            warnings.append(
+                "Some frames of this file carry no time stamp, so no time is reported. Convert it to MP4 or MKV first."
+            )
         if info["color_transfer"] in ("smpte2084", "arib-std-b67"):
             warnings.append("HDR transfer: luma values are encoded code values, not nits, and no tone mapping is applied.")
         payload["source"] = {"video": args.video.name, "start_s": args.video_start, "max_frames": count}

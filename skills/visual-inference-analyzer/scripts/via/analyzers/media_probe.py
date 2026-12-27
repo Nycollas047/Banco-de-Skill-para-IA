@@ -78,17 +78,36 @@ def incomplete_warning(message: str, info: dict[str, Any], readable: int) -> str
     declared, duration = info.get("declared_frames"), info.get("duration_s")
     claims = f", although it declares {declared}" if declared and declared > readable else ""
     length = f" Its header says {duration:g} s." if duration else ""
+    count = f" Only {readable} frames could be read{claims}." if readable else ""
     return (
-        f"The video file is incomplete or damaged (ffprobe: {message}). Only {readable} frames could be read{claims}."
+        f"The video file is incomplete or damaged (ffprobe: {message}).{count}"
         f"{length} Get a complete copy: moving the window cannot recover what is missing."
     )
 
 
 def frame_timestamps_ms(path: Path, notes: list[str] | None = None) -> list[float]:
-    """Presentation times of the video packets, sorted (packets are stored in decode order)."""
+    """Presentation times of the video packets, sorted (packets are stored in decode order).
+
+    Empty when any frame carries no time: frames and times could not be matched one to one.
+    """
     out = _ffprobe(["-select_streams", "v:0", "-show_entries", "packet=pts_time", "-of", "csv=p=0"], input_url(path), notes)
-    stamps = [_number(line.split(",")[0]) for line in out.splitlines()]
-    return sorted(value * 1000.0 for value in stamps if value is not None)
+    stamps = [_number(line.split(",")[0]) for line in out.splitlines() if line.strip()]
+    if any(value is None for value in stamps):
+        return []
+    return sorted(value * 1000.0 for value in stamps)
+
+
+# Streams without an index: a fast seek lands on a later key frame, up to a second after the time asked for.
+_INEXACT_SEEK = {"mpegts", "mpeg", "mpegvideo"}
+
+
+def seek_options(path: Path, start_s: float) -> tuple[list[str], list[str]]:
+    """ffmpeg options for before and after ``-i`` so that decoding starts exactly at ``start_s``."""
+    if start_s <= 0:
+        return [], []
+    option = ["-ss", f"{start_s:.6f}"]
+    names = _ffprobe(["-show_entries", "format=format_name", "-of", "csv=p=0"], input_url(path)).strip().split(",")
+    return ([], option) if _INEXACT_SEEK & set(names) else (option, [])
 
 
 _LOSSLESS_AUDIO = ("flac", "alac", "wavpack", "tta", "mlp", "truehd", "ape")

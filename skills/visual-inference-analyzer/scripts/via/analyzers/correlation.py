@@ -277,17 +277,17 @@ def correlate_log_video(
         warnings.append("Most long frames find no held picture: check the sync marks before concluding anything.")
     if outside:
         warnings.append(
-            f"{outside} long frame(s) fall outside the analyzed frames; move --video-start or raise --video-max-frames."
+            f"{outside} long frame(s) fall outside the analyzed frames: the recording does not cover them."
         )
     if unexplained:
         warnings.append(
             f"The recording held the picture {len(unexplained)} time(s) where the log has no long frame: the capture "
             "may have repeated frames, the scene may be still, or the alignment is off."
         )
-    if not (frame_type_column and generated):
+    if not generated:
+        which = "NVIDIA DLSS frame generation" if frame_type_column else "frame generation (DLSS, FSR, XeSS, AFMF, lsfg-vk)"
         warnings.append(
-            "The log does not show NVIDIA DLSS frame generation: with it on, the screen can keep moving during a "
-            "long frame."
+            f"The log does not show {which}: with it on, the screen can keep moving during a long frame."
         )
     shown = sorted(events, key=lambda e: -e["frametime_ms"])[:_LISTED]
     return sync, {

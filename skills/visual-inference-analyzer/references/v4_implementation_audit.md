@@ -394,3 +394,25 @@ Achado durante o desenvolvimento: a primeira versão contradizia 9,5% dos engasg
 
 Limites: só logs e gravações sintéticos; não há leitura automática da marca na tela; o DLSS Frame Generation não
 aparece no log; o ritmo de uma marca só não é medido.
+
+## Versão 5.3.1 (2026-12-27): caça aos bugs
+
+Uso simulado de quem desenvolve em SteamOS e grava para o YouTube. Cada item tem teste que falhava antes
+(`evaluations/v4/test_bug_hunt.py`).
+
+| Bug | Correção |
+|---|---|
+| MangoHud com `log_interval` lido como se tivesse todos os quadros (duração, lows, engasgos e sincronia errados) | recusa, com o ajuste a fazer |
+| `_summary.csv` do MangoHud virava FPS de "1 quadro" | recusa e aponta o arquivo certo |
+| Log cortado na última linha perdia a coluna de tempo | descarta só a última linha |
+| `.ts`/`.mpg` com `--video-start`: instante errado em até 34 quadros | busca exata nesses formatos |
+| Vídeo com quadros sem instante emparelhava errado sem avisar | não informa tempo e avisa |
+| MP4 cortado sem recodificar: mandava buscar quadros que o arquivo esconde | não conta esses quadros |
+| Sincronia limitada à janela analisada (240 quadros; no máximo 1 min) | procura repetidos em todo o log |
+| Aviso de geração de quadros citava só DLSS | cita também FSR, XeSS, AFMF e lsfg-vk |
+| "LUT not written" com motivo falso | mostra o motivo real |
+| Par de proporções diferentes: "rode o analisador" que já rodou | diz que as proporções diferem |
+| Guia de cores em português com motivo em inglês | traduzido |
+
+Conferidos sem erro: MP4, MOV, MKV, WebM, FLV, AVI, MP4 fragmentado, MKV não finalizado, HEVC, AV1, HDR10, vertical,
+celular girado, PNG 16 bits, AVIF, WebP. Formato do MangoHud lido do código dele (commit 432c828); nenhum log real testado.
