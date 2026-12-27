@@ -105,6 +105,7 @@ def render_artifacts(ctx: ImageContext) -> None:
     _render_v4_maps(ctx, target, artifacts)
     _render_distribution_maps(ctx, target, artifacts)
     _render_structure_maps(ctx, target, artifacts)
+    _render_look_maps(ctx, target, artifacts)
 
     if artifacts:
         metrics["artifacts"] = artifacts
@@ -195,6 +196,18 @@ def _render_structure_maps(ctx: ImageContext, target: Callable[[str], Path], art
             path = target(name)
             write(path)
             artifacts[name] = str(path)
+
+
+def _render_look_maps(ctx: ImageContext, target: Callable[[str], Path], artifacts: dict[str, str]) -> None:
+    look, wanted, lang = ctx.metrics.get("look") or {}, ctx.options.requested_maps, ctx.options.args.lang
+    if "value_study" in wanted and look.get("measurable"):
+        from via.visualization.look_maps import render_value_study
+
+        artifacts["value_study"] = str(render_value_study(ctx.arr, look, target("value_study"), exclude=ctx.exclude_mask, lang=lang))
+    if "look_layers" in wanted and ctx.look_layers is not None:
+        from via.visualization.look_maps import render_layers
+
+        artifacts["look_layers"] = str(render_layers(ctx.look_layers, ctx.metrics["look_change"], target("look_layers"), lang=lang))
 
 
 def _render_v4_maps(ctx: ImageContext, target: Callable[[str], Path], artifacts: dict[str, str]) -> None:

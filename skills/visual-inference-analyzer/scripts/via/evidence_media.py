@@ -257,6 +257,7 @@ def build_media_report(payload: dict[str, Any]) -> dict[str, Any]:
             "value": None, "type": "heuristic",
             "explanation": "Rule-based limits only. Sequence and audio measurements were not validated on real captures.",
         },
+        **({"coverage": payload["coverage"]} if payload.get("coverage") else {}),
         "data_status": "ok" if any(m["input"] != "media" for m in build.measurements) else "insufficient_data",
     }
     seed = json.dumps(

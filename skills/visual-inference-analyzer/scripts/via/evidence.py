@@ -57,6 +57,32 @@ _REGISTRY: dict[str, tuple[str, str, str | None, str]] = {
     "tone.histogram_distance": ("0-1", "Hellinger distance of luma histograms", "0 = same tonal distribution.", "tone"),
     "vignette.corner_to_center_ratio": ("ratio", "median luma of four corners / median luma of the centre", "Below 1 = corners darker than the centre; the content or a vignette can do it.", "tone"),
     "vignette.ratio_delta": ("ratio", "candidate minus reference corner-to-centre ratio", "Negative: corners got darker relative to the centre.", "tone"),
+    "look.key": ("0-1", "median encoded luma on a 512 px canvas", "How bright the picture is overall.", "tone"),
+    "look.black_floor": ("0-1", "5th percentile of encoded luma", "How dark the darkest areas get.", "tone"),
+    "look.light_range_stops": ("log2 ratio", "P90 - P10 of smoothed log2 pixel luminance", "Distance between bright and dark areas, small objects ignored.", "tone"),
+    "look.warmth_b": ("CIE b*", "mean Lab b*", "Positive = yellower on average, objects included.", "color"),
+    "look.tone_split_b": ("CIE b*", "b* of the brightest third minus the darkest third", "Positive = bright areas warmer than dark ones.", "color"),
+    "look.chroma_mean": ("CIE C*", "mean Lab chroma", None, "color"),
+    "look.accent_pct": ("% of pixels", "bright spots a stop or more above their surroundings", "Highlights on material, lamps, foam or snow.", "tone"),
+    "look.warm_pool_pct": ("% of pixels", "bright areas with smoothed b* above 18", "Possible fire or lamps; warm objects count too.", "color"),
+    "look.plain_tiles_pct": ("%", "16 px tiles with deviation below 6% of their mean", "Areas with little variation, on purpose or not.", "tone"),
+    "look.contrast_fine": ("ratio", "RMS of the 0.7-1.5 px band / mean luma", None, "detail"),
+    "look.contrast_medium": ("ratio", "RMS of the 2.5-6 px band / mean luma", None, "tone"),
+    "look.contrast_broad": ("ratio", "RMS of the 12-24 px band / mean luma", None, "tone"),
+    "look.mass_dark_pct": ("%", "encoded luma below 0.2", None, "tone"),
+    "look.mass_light_pct": ("%", "encoded luma at or above 0.55", None, "tone"),
+    "look.focus_x_pct": ("% of width", "peak of smoothed Lab contrast", "Place of strongest contrast, not the character.", "tone"),
+    "look.focus_y_pct": ("% of height", "peak of smoothed Lab contrast", None, "tone"),
+    "look.rival_count": ("count", "other peaks at 80% or more of the strongest", "Spots with similar contrast.", "tone"),
+    "look_change.change_e76": ("CIE76", "mean color difference of the same pixels", "Size of the change from A to B.", "tone"),
+    "look_change.grade_share_pct": ("% of the change", "one rising curve per channel, scored on blocks it was not fitted on", "Part a color grade reproduces in this scene.", "tone"),
+    "look_change.light_share_pct": ("% of the change", "smooth brightness ratio read off B", "Ceiling for what light placed by area could reproduce.", "tone"),
+    "look_change.remaining_share_pct": ("% of the change", "error left after both layers", "Material, fine shadow, reflection, motion and compression together.", "tone"),
+    "look_change.shadows_lightness": ("L*", "candidate minus reference on A's darkest third", None, "tone"),
+    "look_change.highlights_lightness": ("L*", "candidate minus reference on A's brightest third", None, "tone"),
+    "look_change.shadows_blue_yellow": ("CIE b*", "candidate minus reference on A's darkest third", "Positive = warmer.", "color"),
+    "look_change.highlights_blue_yellow": ("CIE b*", "candidate minus reference on A's brightest third", "Positive = warmer.", "color"),
+    "look_change.contrast_medium_ratio": ("B/A", "medium-band contrast of B over A", "Above 1 = more variation inside surfaces.", "tone"),
     "integrity.resampled": ("boolean", "periodic interpolation trace or repeated pixels on both axes", "True = probably resampled at least once; false does not rule out 2x or earlier resizes.", "preconditions"),
     "integrity.levels_used_pct": ("%", "share of the available levels used between the darkest and brightest values", "Low = posterized, quantized or flat art.", "preconditions"),
     "integrity.hard_step_pct": ("%", "slanted strong edges that jump in one pixel", "High = no anti-aliasing: aliasing, pixel art or text.", "detail"),
@@ -81,6 +107,11 @@ _REGISTRY: dict[str, tuple[str, str, str | None, str]] = {
     "registration.ncc": ("-1 to 1", "correlation of local contrast after alignment", "Match quality; not a probability.", "metadata"),
 }
 
+_REGISTRY.update({
+    f"look_change.zone_{row}_{col}": ("log2 ratio", "smoothed luminance of B over A in this ninth of the frame", None, "tone")
+    for row in ("top", "middle", "bottom") for col in ("left", "centre", "right")
+})
+
 _REGION_METRICS = {
     "area_pct": ("%", "tone"), "luma_mean": ("0-1", "tone"), "contrast_p95_p05": ("0-1", "tone"),
     "saturation_mean": ("0-1", "color"), "detail_gradient_mean": ("luma/px", "detail"),
@@ -91,14 +122,14 @@ _REGION_METRICS = {
 _CATEGORY_BY_SECTION = {
     "spatial": "detail", "photometric": "tone", "sharpness": "sharpness", "color": "color",
     "roi": "detail", "fidelity": "fidelity", "hdr": "hdr", "neutral_sample": "color",
-    "camera_exif": "metadata", "tone": "tone", "chroma": "color", "ssim": "fidelity", "vignette": "tone", "integrity": "preconditions", "structure": "detail", "edge": "detail", "frequency": "detail", "registration": "metadata", "preconditions": "metadata", "geometry": "metadata", "input": "metadata",
+    "camera_exif": "metadata", "tone": "tone", "chroma": "color", "ssim": "fidelity", "vignette": "tone", "look": "tone", "look_change": "tone", "integrity": "preconditions", "structure": "detail", "edge": "detail", "frequency": "detail", "registration": "metadata", "preconditions": "metadata", "geometry": "metadata", "input": "metadata",
 }
 
 _SECTION_SOURCE = {
     "sharpness": "oversharpening", "photometric": "tonal_and_light", "fidelity": "pixel_diff_vs_ref",
     "roi": "roi", "color": "color", "hdr": "hdr", "neutral_sample": "neutral_sample",
     "camera_exif": "camera_exif", "edge": "edges", "integrity": "integrity", "structure": "structure",
-    "frequency": "frequency", "registration": "registration", "tone": "tone", "chroma": "chroma", "ssim": "ssim", "vignette": "vignette",
+    "frequency": "frequency", "registration": "registration", "tone": "tone", "chroma": "chroma", "ssim": "ssim", "vignette": "vignette", "look": "look", "look_change": "look_change",
 }
 
 _ARTIFACTS = {
@@ -107,7 +138,7 @@ _ARTIFACTS = {
     "edge": ("edges", "edge_diff"),
     "frequency": ("spectrum", "radial_spectrum", "frequency_grid"), "registration": ("registration",),
     "tone": ("tone_histogram", "local_contrast"), "chroma": ("palette", "hue", "saturation", "color_diff"),
-    "ssim": ("ssim_map",),
+    "ssim": ("ssim_map",), "look": ("value_study",), "look_change": ("look_layers",),
     "structure": ("noise_map", "complexity_map", "edge_types"),
 }
 
@@ -425,6 +456,7 @@ def summarize(report: dict[str, Any]) -> dict[str, Any]:
         "schema_version": report["schema_version"],
         "analysis_id": report["analysis_id"],
         "data_status": report["data_status"],
+        **({"coverage": report["coverage"]} if report.get("coverage") else {}),
         "inputs": [
             {
                 "id": i["id"], "name": i.get("name"),

@@ -33,7 +33,7 @@ METRICS = {
 }
 _VERDICTS = {
     "comparable": ("mesma cena, pode comparar", "same shot, comparable"),
-    "not_pixel_comparable": ("mesma cena, ponto de vista diferente", "same content, different geometry"),
+    "not_pixel_comparable": ("mesma cena, mas os pixels não batem (câmera, objetos ou luz mudaram)", "same content, but pixels do not match (camera, objects or light changed)"),
     "not_matched": ("não parecem a mesma cena", "do not look like the same shot"),
     "insufficient_data": ("imagem insuficiente", "insufficient data"),
 }
@@ -88,11 +88,16 @@ def scene_row(
             delta = round(b[key] - a[key], 4) if deltas_allowed and key in a and key in b else None
             metrics[key] = {"before": a.get(key), "after": b.get(key), "delta": delta}
     old, new = _alerts(before, before_id), _alerts(after, after_id)
+    pair_notes = {k: v for k, v in new.items() if k.startswith("FID-")}  # about the comparison, not the picture
+    new = {k: v for k, v in new.items() if k not in pair_notes}
     return {
         "scene": name, "comparability": verdict, "deltas_shown": deltas_allowed, "metrics": metrics,
         "new_alerts": {k: v for k, v in new.items() if k not in old},
         "resolved_alerts": {k: v for k, v in old.items() if k not in new},
         "kept_alerts": sorted(set(old) & set(new)),
+        "changed_alerts": {k: [old[k], new[k]] for k in sorted(set(old) & set(new)) if old[k] != new[k]},
+        "pair_notes": pair_notes,
+        "camera_vouched": same_camera,
     }
 
 
@@ -147,7 +152,7 @@ def _region_rows(report: dict[str, Any]) -> list[dict[str, Any]]:
 
 def compare_dirs(
     before: Path, after: Path, *, passthrough: list[str], same_camera: bool, scene: str | None,
-    out_dir: Path | None, auto_regions: bool,
+    out_dir: Path | None, auto_regions: bool, same_camera_only: list[str] | None = None,
 ) -> dict[str, Any]:
     from via.cli import main
     from via.scene import SCENES
@@ -166,6 +171,9 @@ def compare_dirs(
     names = [n for n in a if n in b]
     if not names:
         raise ValidationError("no_matching_files", "No file name appears in both folders (extensions may differ).")
+    unknown = [n for n in same_camera_only or [] if n not in names]
+    if unknown:
+        raise ValidationError("bad_scene_names", f"--same-camera-only names no scene in both folders: {', '.join(unknown)}.")
     rows, errors = [], {}
     for name in names:
         with tempfile.TemporaryDirectory() as temp:
@@ -174,6 +182,9 @@ def compare_dirs(
             report_path = work / "report.json"
             argv = [str(a[name]), str(b[name]), "--analyzers", "all,tone,chroma,vignette", "--report", str(report_path),
                     "--summary", "--overwrite", *passthrough]
+            vouched = same_camera or name in (same_camera_only or [])
+            if vouched and "--same-camera" not in argv:
+                argv.append("--same-camera")
             chosen = scene_map.get(name, scene)
             if chosen:
                 argv += ["--scene", chosen]
@@ -199,11 +210,11 @@ def compare_dirs(
             report = load_report(report_path)
         verdicts = [c["comparability"]["verdict"] for c in report.get("comparisons", [])]
         verdict = verdicts[0] if verdicts else "insufficient_data"
-        row = scene_row(name, report, "img1", report, "img2", verdict, same_camera)
+        row = scene_row(name, report, "img1", report, "img2", verdict, vouched)
         row["declared_scene"] = chosen
         if regions_note:
             row["regions_note"] = regions_note
-        if auto_regions and (verdict == "comparable" or same_camera):
+        if auto_regions and (verdict == "comparable" or vouched):
             row["regions"] = _region_rows(report)
         rows.append(row)
     return {
@@ -249,6 +260,11 @@ def markdown(result: dict[str, Any], lang: str = "pt") -> str:
         lines.append(f"## {row['scene']}")
         if row["comparability"]:
             lines.append(("Situação do par: " if pt else "Pair: ") + _VERDICTS.get(row["comparability"], (row["comparability"],) * 2)[col])
+        if row["comparability"] == "not_matched" and row.get("camera_vouched"):
+            lines.append(
+                "> Atenção: você declarou a mesma câmera, mas as estruturas não batem. Confira se é o mesmo instante; se não for, ignore as diferenças." if pt
+                else "> Warning: you declared the same camera, but the structures do not match. Check that it is the same instant; if not, ignore the changes."
+            )
         if row.get("declared_scene"):
             lines.append(("Tipo de cena informado: " if pt else "Declared scene: ") + row["declared_scene"])
         if row["comparability"] == "insufficient_data":
@@ -268,6 +284,11 @@ def markdown(result: dict[str, Any], lang: str = "pt") -> str:
         for field, label in (("new_alerts", ("Alertas novos", "New alerts")), ("resolved_alerts", ("Alertas que sumiram", "Resolved alerts"))):
             if row[field]:
                 lines.append(f"- {label[col]}: " + ", ".join(f"{k} ({v})" for k, v in row[field].items()))
+        if row["changed_alerts"]:
+            lines.append(f"- {'Alertas que mudaram de gravidade' if pt else 'Alerts that changed severity'}: "
+                         + ", ".join(f"{k} ({x} → {y})" for k, (x, y) in row["changed_alerts"].items()))
+        if row["pair_notes"]:
+            lines.append(f"- {'Avisos sobre a comparação' if pt else 'Notes on the comparison'}: " + ", ".join(f"{k} ({v})" for k, v in row["pair_notes"].items()))
         if row.get("regions_note"):
             lines.append(
                 "- Áreas não comparadas: as duas imagens têm proporções diferentes." if pt

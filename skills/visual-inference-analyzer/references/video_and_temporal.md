@@ -28,7 +28,7 @@ python3 $via --video jogo.mp4 --json-out tudo.json               # linhas quadro
 | Opção | Padrão | Faixa |
 |---|---|---|
 | `--video-start` | 0 s | ≥ 0 |
-| `--video-max-frames` | 240 | 3 a 3600 (vale também para `--frames --motion`) |
+| `--video-max-frames` | 240 | 3 a 3600 (vale também para `--frames --motion`). `coverage`, em `--summary` e `--report`, diz quantos quadros do total foram lidos |
 | `--video-width` | 640 | 64 a 1920; nunca amplia |
 
 `--video` precisa de `ffmpeg` e `ffprobe` no sistema. Sem eles, exporte os quadros e use `--frames --motion`.

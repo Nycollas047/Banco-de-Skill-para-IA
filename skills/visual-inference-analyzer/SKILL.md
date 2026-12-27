@@ -9,12 +9,14 @@ description: >-
   validated A/B diffs (PSNR, luma/chroma MAE, SSIM-lite). Produces explicit
   5-layer evidence-linked diagnostics with rule-based (not statistically calibrated)
   confidence caps, input quality and A/B comparability checks, and concrete P0/P1/P2
-  project decisions without heavy AI dependencies.
+  project decisions without heavy AI dependencies. Also reads art direction (light,
+  color, composition, mood as a hypothesis) and suggests visual resources for a game
+  scene, such as bounce light, materials, animation and composition.
 ---
 
 # Visual Inference Analyzer
 
-Version 4.0.0 · Lightweight pure NumPy + Pillow perceptual QA, 5-layer diagnostics, and validated A/B fidelity
+Version 5.0.0 · Lightweight pure NumPy + Pillow perceptual QA, 5-layer diagnostics, and validated A/B fidelity
 
 Separate **objective pixel measurements** from **human perceptual inference**, execute only the analyzers and maps needed, and translate corroborated signals into concrete project decisions (`P0 / P1 / P2`). Never soften real defects with polite filler, never misread intentional art style as a bug, and never claim `High` confidence when input data or context is insufficient.
 
@@ -50,7 +52,28 @@ python3 ./scripts/analyze_visual_inference.py vanilla.png shader.png --same-came
 python3 ./scripts/analyze_visual_inference.py --compare-dirs v100/ v110/ --out-dir ./compare
 ```
 
-`--compare-dirs` prints a scene x measure x before x after table with new and resolved alerts (Portuguese by default, `--lang en`). Read [comparing_versions.md](./references/comparing_versions.md) before using `--same-camera`, `--scene`, `--foliage`, `--gpu-passes`, `--auto-regions` or `--diff-reports`: each rests on something the caller declares.
+`--compare-dirs` prints a scene x measure x before x after table with new and resolved alerts (Portuguese by default, `--lang en`). Read [comparing_versions.md](./references/comparing_versions.md) before using `--same-camera`, `--same-camera-only`, `--scene`, `--foliage`, `--gpu-passes`, `--auto-regions` or `--diff-reports`: each rests on something the caller declares.
+
+## Art direction: read the look and suggest visual resources
+
+Use this when someone wants to understand a visual style, get closer to a look they like (another game, a renderer, an AI feature they do not have), or asks what to add to a scene.
+
+```bash
+# One frame: art reading and options
+python3 ./scripts/analyze_visual_inference.py scene.png --suggest --mood somber --subject 30,40,20,50 --analyzers look
+# Your version first, then the look you like (same instant, same camera): what the change is made of
+python3 ./scripts/analyze_visual_inference.py mine.png target.png --suggest --analyzers look --out-dir out --maps value_study,look_layers --export-lut out/scene.cube
+```
+
+(`out` must exist for `--export-lut`.) Work like an art director and teacher:
+
+1. **Intention first.** If the person said what the scene should feel like, pass `--mood`. If not, run without it, give the mood as a hypothesis and ask one short question. Never present a studio's intention as measured.
+2. **Look before reading numbers.** Say in plain words where the light comes from, what is the main character, what the eye reaches first, what the materials are. VIA sees contrast, not objects: the "strongest contrast" spot is often a lamp or the sky.
+3. **Run `--suggest`** and check every option against the picture. Drop the ones that do not fit the place, the story or the style, and say why. Add what only you can see (direction of a light, a surface that should reflect) and mark it as your visual reading.
+4. **Offer, do not impose.** For each option kept give: why, how to do it, the expected behaviour in play, how to check, the risk. Cover light, material, animation and composition when they apply, then the three routes. A trait that supports the declared mood stays, even when an analyzer alert dislikes it.
+5. **The developer chooses.** Change nothing in the project before they pick (see the approval gate). Then apply one option at a time, capture the same shot and compare.
+
+`basis` tells how firm an option is: `difference` copies what the target did, `measured` is outside the reference captures, `option` is only an idea. A still never shows whether an animation already exists. The grade in the LUT belongs to that one scene: on real pairs it made other scenes worse. The three layers do not say how the target was produced, and most of a strong relighting or a new material stays in "what is left". Read [art_direction.md](./references/art_direction.md).
 
 ## Capabilities and plan
 
@@ -75,7 +98,7 @@ python3 ./scripts/analyze_visual_inference.py a.png b.png --plan         # what 
 
 ## Video and sequences
 
-`--video clip.mp4` (needs ffmpeg/ffprobe) or `--frames DIR --motion`: repeated frames, optical flow and camera motion, temporal outliers, luminance rhythm, probable hard cuts, edge versus flat alternation, trail (ghost) candidates, fades and dissolves, frame intervals with a histogram, and five maps. For a frametime log, `--maps frame_pacing --out-dir DIR` writes the graph with median, P95, P99 and stutter threshold. `--probe-only` reads metadata only. Read [video_and_temporal.md](./references/video_and_temporal.md) before interpreting: an outlier is not a flicker diagnosis, a ghost candidate is not confirmed ghosting (motion blur gives the same signal), edge alternation does not identify shimmering, and video cadence is not the game's frametime.
+`--video clip.mp4` (needs ffmpeg/ffprobe) or `--frames DIR --motion`: repeated frames, optical flow and camera motion, temporal outliers, luminance rhythm, probable hard cuts, edge versus flat alternation, trail (ghost) candidates, fades and dissolves, frame intervals with a histogram, and five maps. For a frametime log, `--maps frame_pacing --out-dir DIR` writes the graph with median, P95, P99 and stutter threshold. `--probe-only` reads metadata only. Read [video_and_temporal.md](./references/video_and_temporal.md) before interpreting: by default only the first 240 frames are read (`coverage` says how many of the total), an outlier is not a flicker diagnosis, a ghost candidate is not confirmed ghosting (motion blur gives the same signal), edge alternation does not identify shimmering, and video cadence is not the game's frametime.
 
 ## Audio and audio-video
 

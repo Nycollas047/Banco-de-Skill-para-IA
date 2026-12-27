@@ -551,6 +551,17 @@ def compute_relative_inference(
     return rel_pct, round(rel_pct - 100.0, 2), None
 
 
+_HALO_RISE_PP, _HALO_RISE_RATIO = 1.0, 1.15  # frames of one game version already differed by 0.8 points
+
+
+def _halo_rose(reference: dict[str, Any] | None, candidate: dict[str, Any]) -> bool:
+    """Whether the candidate overshoots clearly more than the reference; True when the reference is unknown."""
+    before, after = (reference or {}).get("overshoot_edge_pct"), candidate.get("overshoot_edge_pct")
+    if before is None or after is None:
+        return True
+    return after - before >= _HALO_RISE_PP and after >= before * _HALO_RISE_RATIO
+
+
 def evaluate_oversharpening_warnings(
     ref_metrics: dict[str, Any],
     item_metrics: dict[str, Any],
@@ -576,6 +587,12 @@ def evaluate_oversharpening_warnings(
     rel_pct = item_metrics.get("relative_inference_pct")
     beats_ref = (item_ua > ref_ua) or (rel_pct is not None and rel_pct > 100.0)
 
-    inflation_warn = bool(item_px <= ref_px and beats_ref and os_elevated)
+    # Different content also changes detail counts, so a pair known not to correspond says nothing here.
+    verdict = ((item_metrics.get("pixel_diff_vs_ref") or {}).get("comparability") or {}).get("verdict")
+    unrelated = verdict in ("not_matched", "not_pixel_comparable")
+    inflation_warn = bool(
+        item_px <= ref_px and beats_ref and os_elevated and not unrelated
+        and _halo_rose(ref_metrics.get("oversharpening"), os_info)
+    )
     upscaled_warn = bool(item_px > ref_px and os_elevated)
     return inflation_warn, upscaled_warn

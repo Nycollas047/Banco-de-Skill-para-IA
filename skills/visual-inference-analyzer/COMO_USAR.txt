@@ -1,10 +1,10 @@
 ================================================================================
-VISUAL INFERENCE ANALYZER v4.0.0 — GUIA PRATICO DE USO
+VISUAL INFERENCE ANALYZER v5.0.0 — GUIA PRATICO DE USO
 ================================================================================
 
 1. VISAO GERAL RAPIDA E REQUISITOS
 --------------------------------------------------------------------------------
-O Visual Inference Analyzer (v4.0.0) e uma ferramenta leve de diagnostico visual
+O Visual Inference Analyzer (v5.0.0) e uma ferramenta leve de diagnostico visual
 para jogos (3D realista, estilizado, pixel art, cel-shading, retro/low-poly),
 fotografias reais, ilustracoes e interfaces (UI/HUD), sem dependencia de IA
 pesada, OpenCV ou SciPy.
@@ -341,8 +341,32 @@ Para executar categorias especificas:
   pytest -v evaluations/stress/        # 4K, banners extremos, 8x8 e streaming
   pytest -v evaluations/calibration/   # Gabarito calibrado v2.1 (ondas 1 e 2)
 
-Resultado esperado na v4.0.0: nenhum teste falha. Sem FFmpeg, alguns testes de
+Resultado esperado na v5.0.0: nenhum teste falha. Sem FFmpeg, alguns testes de
 video e audio podem ser pulados.
+
+
+NOVIDADES DA 5.0 - DIRECAO DE ARTE
+--------------------------------------------------------------------------------
+  Uma imagem: leitura de luz, cor e clima, com sugestoes
+    python3 scripts/analyze_visual_inference.py cena.png --suggest --mood sombrio \
+        --subject 30,40,20,50 --analyzers look
+
+  Sua versao e a versao que voce quer imitar (mesmo instante, mesma camera)
+    mkdir -p saida
+    python3 scripts/analyze_visual_inference.py minha.png alvo.png --suggest \
+        --analyzers look --out-dir saida --maps value_study,look_layers \
+        --export-lut saida/cena.cube
+
+  --mood     clima que voce quer: sombrio frio tenso dramatico onirico
+             melancolico acolhedor aberto
+  --subject  caixa do personagem em %: x,y,largura,altura
+  --export-lut  correcao de cor pronta (.cube), so para aquela cena
+  Texto na tela: tire com --exclude-rect. Quadro de video: --source-lossy.
+  So a luz mudou e a ferramenta recusou o par: --same-camera.
+
+  Saida: saida/suggestions.md. Cada sugestao diz por que, como fazer, o
+  comportamento esperado, como conferir e o cuidado. Quem escolhe e voce.
+  Detalhes e limites: references/art_direction.md
 
 
 NOVIDADES DA 3.0

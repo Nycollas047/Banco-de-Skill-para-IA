@@ -60,6 +60,14 @@ READING: dict[str, tuple[str, str]] = {
     "ghosting.alpha_median": ("weight of the old position in that mixture", "a renderer setting"),
     "instability.compensated_edge_alternation_pct": ("edge changes that reverse after motion compensation", "shimmering; moving objects and zoom raise it too"),
     "vignette.corner_to_center_ratio": ("corner brightness over centre brightness", "proof of a vignette effect; dark content in the corners does the same"),
+    "look.key": ("typical brightness of the picture", "good or bad exposure"),
+    "look.light_range_stops": ("distance between bright and dark areas of the picture", "light ratios in the game scene"),
+    "look.focus_x_pct": ("horizontal place of the strongest contrast", "where people look, or where the character is"),
+    "look.focus_y_pct": ("vertical place of the strongest contrast", "where people look, or where the character is"),
+    "look.warm_pool_pct": ("bright warm areas", "identified fire or lamps"),
+    "look_change.grade_share_pct": ("part of the change a global color grade reproduces in this scene", "a grade that works in other scenes"),
+    "look_change.light_share_pct": ("ceiling for smooth light by area", "what lights placed by hand will reach"),
+    "look_change.remaining_share_pct": ("what neither layer explains, compression included", "the part made by materials or by AI"),
     "integrity.resampled": ("a periodic trace left by interpolation", "which upscaler or filter was used"),
     "instability.mean_outlier_pct": ("pixels unlike both motion-compensated neighbours", "a percentage of artifacts or shimmering"),
     "instability.edge_alternation_pct": ("edge pixels that change and change back while still", "confirmed shimmering"),
@@ -175,6 +183,9 @@ def default_claims(report: dict[str, Any]) -> list[str]:
 def _input_notes(report: dict[str, Any]) -> list[str]:
     notes = []
     inputs = report.get("input", [])
+    seen, total = ((report.get("coverage") or {}).get(k) for k in ("analyzed_frames", "total_frames"))
+    if seen is not None and total is not None and seen < total:
+        notes.append(f"Only {seen} of {total} frames were analyzed: say so, and conclude nothing about the rest.")
     if any(i.get("lossy_compression") or i.get("suspected_prior_compression") for i in inputs):
         notes.append("An input is or looks lossy compressed, which alters fine detail and color by itself.")
     if any(i["id"].startswith(("img", "video", "frames")) for i in inputs):

@@ -85,5 +85,6 @@ class ImageContext:
     color_diff: dict[str, Any] | None = None
     ssim_data: dict[str, Any] | None = None
     structure_data: dict[str, Any] | None = None
+    look_layers: dict[str, np.ndarray] | None = None
     pair: Any = None  # pipeline.pairs.AlignedPair once a transform has been applied
     verdict: dict[str, Any] | None = None

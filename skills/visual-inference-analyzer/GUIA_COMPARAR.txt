@@ -22,6 +22,7 @@ PASSO 2 - COMPARAR
 
 OPCOES QUE VOCE DECLARA (a ferramenta acredita em voce, nao confere)
   --same-camera     a camera nao se mexeu, so a luz/shader mudou
+  --same-camera-only cena1,cena3   o mesmo, so para as cenas citadas
   --scene cave      tipo da cena: day sunset night cave underwater rain
   --foliage         ha muitas folhas/textura de pixel: alerta de halo vira "conferir"
                     (atencao: tambem pode esconder um halo de verdade)
@@ -33,6 +34,9 @@ COMO LER
   "Antes / Depois / Diferenca"  numeros medidos na imagem.
   "—" na diferenca              as duas imagens nao parecem a mesma cena.
   "Alertas"                     suspeitas. Confira no olho antes de afirmar.
+
+QUERO CHEGAR PERTO DA VERSAO B
+  Rode as duas imagens com --suggest (veja "DIRECAO DE ARTE" no COMO_USAR.txt).
 
 NO VIDEO DO CANAL, DIGA
   "medimos que o preto total foi de X% para Y%"      pode

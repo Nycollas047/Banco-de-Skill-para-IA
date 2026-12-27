@@ -37,7 +37,7 @@ from via.pipeline.context import RunOptions
 from via.pipeline.images import analyze_images
 from via.pipeline.output import emit, emit_media
 from via.pipeline.audio import AUDIO_MAPS, AV_MAPS, MAX_SECONDS_LIMIT
-from via.pipeline.steps import CHROMA_MAPS, EDGE_MAPS, FREQUENCY_MAPS, SSIM_MAPS, STRUCTURE_MAPS, TONE_MAPS
+from via.pipeline.steps import CHROMA_MAPS, EDGE_MAPS, FREQUENCY_MAPS, LOOK_MAPS, SSIM_MAPS, STRUCTURE_MAPS, TONE_MAPS
 from via.pipeline.video import MAX_FRAMES_LIMIT, TEMPORAL_MAPS
 from via.visualization.colormaps import SEQUENTIAL as SEQUENTIAL_COLORMAPS
 
@@ -76,6 +76,8 @@ ALL_MAPS = (
     "noise_map",
     "complexity_map",
     "edge_types",
+    "value_study",
+    "look_layers",
     *TEMPORAL_MAPS,
     *AUDIO_MAPS,
     *AV_MAPS,
@@ -164,6 +166,16 @@ def parse_maps(spec: str | None, extra_maps: bool, no_overlay: bool, has_out_dir
     if extra_maps:
         selected.update(EXTRA_MAPS)
     return selected
+
+
+def parse_subject(text: str) -> tuple[float, float, float, float]:
+    try:
+        x, y, w, h = (float(part) for part in text.split(","))
+    except ValueError:
+        raise ValidationError("bad_subject", "--subject takes x,y,w,h in percent, for example 30,40,20,50.") from None
+    if not (0 <= x < 100 and 0 <= y < 100 and 0 < w <= 100 - x and 0 < h <= 100 - y):
+        raise ValidationError("bad_subject", "--subject must stay inside the picture (0 to 100 percent).")
+    return x, y, w, h
 
 
 def _build_parser() -> _StructuredArgumentParser:
@@ -408,6 +420,16 @@ def _build_parser() -> _StructuredArgumentParser:
     shots.add_argument("--auto-regions", action="store_true", help="With --compare-dirs: also report brightness and saturation per color area of the reference.")
     shots.add_argument("--diff-reports", action=_Once, nargs=2, type=Path, default=None, metavar=("OLD", "NEW"), help="Table of changes between two --report files.")
     shots.add_argument("--gpu-passes", action=_Once, type=Path, default=None, help="JSON with GPU time per pass, shown next to the comparison as declared telemetry.")
+    shots.add_argument("--same-camera-only", action=_Once, default=None, metavar="NAMES", help="With --compare-dirs: comma-separated scenes whose camera you vouch for, instead of all of them.")
+    art = parser.add_argument_group("v5 art direction")
+    art.add_argument(
+        "--suggest", action="store_true",
+        help="Art reading and visual options (light, material, animation, composition) with expected behaviour. "
+             "With two images, A is your version and B the look you like.",
+    )
+    art.add_argument("--mood", action=_Once, default=None, help="With --suggest: the mood you intend (somber, cold, tense, dramatic, dreamy, melancholic, cozy, open; Portuguese names work).")
+    art.add_argument("--subject", action=_Once, default=None, metavar="X,Y,W,H", help="With --suggest: box of the main character or object, in percent.")
+    art.add_argument("--export-lut", action=_Once, type=Path, default=None, metavar="FILE.cube", help="With two images: write the color part of the change from A to B as a 3D LUT for this scene.")
     video = parser.add_argument_group("v4 video and sequences")
     video.add_argument("--video", action=_Once, type=Path, default=None, help="Video file to analyze (needs ffmpeg and ffprobe).")
     video.add_argument(
@@ -542,7 +564,9 @@ def _check_media_options(args: argparse.Namespace) -> None:
             ("--crop", args.crop is not None), ("--exclude-rect", args.exclude_rect is not None),
             ("--roi", args.roi != "auto"), ("--neutral-sample", args.neutral_sample is not None),
             ("--check-hdr", args.check_hdr), ("--source-lossy", args.source_lossy), ("--same-camera", args.same_camera),
-            ("--scene", args.scene is not None), ("--foliage", args.foliage), ("--multiscene-targets", args.multiscene_targets is not None),
+            ("--scene", args.scene is not None), ("--foliage", args.foliage), ("--suggest", args.suggest),
+            ("--mood", args.mood is not None), ("--subject", args.subject is not None), ("--export-lut", args.export_lut is not None),
+            ("--same-camera-only", args.same_camera_only is not None), ("--multiscene-targets", args.multiscene_targets is not None),
             ("--multiscene-baseline", args.multiscene_baseline is not None),
             ("--multiscene-history", args.multiscene_history is not None),
             ("--propose-regions", args.propose_regions is not None),
@@ -772,6 +796,7 @@ def _run_multiscene(args: argparse.Namespace, results: list[dict[str, Any]]) -> 
 
 
 _BATCH_PASSTHROUGH = ("source_lossy", "foliage", "same_camera", "auto_align", "auto_trim_bars")
+_BATCH_ART = ("suggest", "mood", "subject", "export_lut")
 _BATCH_VALUES = ("crop", "style", "analysis_width", "grid", "align_mode", "max_megapixels", "lang")
 
 
@@ -794,6 +819,15 @@ def _run_batch(args: argparse.Namespace) -> int:
     ]
     if others:
         raise ValidationError("unsupported_option", "Folder and report comparison run alone; remove " + ", ".join(others) + ".")
+    if used := ["--" + n.replace("_", "-") for n in _BATCH_ART if getattr(args, n)]:
+        raise ValidationError("unsupported_option", f"{', '.join(used)} work on one pair, not on folders or saved reports.")
+    vouched = None
+    if args.same_camera_only is not None:
+        if args.diff_reports or args.same_camera:
+            raise ValidationError("unsupported_option", "--same-camera-only goes with --compare-dirs, and replaces --same-camera.")
+        vouched = [name.strip() for name in args.same_camera_only.split(",") if name.strip()]
+        if not vouched:
+            raise ValidationError("bad_scene_names", "--same-camera-only needs at least one scene name.")
     passes = load_passes(args.gpu_passes) if args.gpu_passes is not None else None
     if args.diff_reports:
         result = batch.diff_reports(*args.diff_reports, same_camera=args.same_camera)
@@ -807,7 +841,7 @@ def _run_batch(args: argparse.Namespace) -> int:
             extra += ["--exclude-rect", rect]
         result = batch.compare_dirs(
             *args.compare_dirs, passthrough=extra, same_camera=args.same_camera, scene=args.scene,
-            out_dir=args.out_dir, auto_regions=args.auto_regions,
+            out_dir=args.out_dir, auto_regions=args.auto_regions, same_camera_only=vouched,
         )
     if passes:
         result["gpu_passes"] = passes
@@ -833,6 +867,24 @@ def _run(args: argparse.Namespace) -> int:
             raise ValidationError("bad_scene", f"--scene must be one of: {', '.join(SCENES)}.")
     if args.same_camera and len(args.images) < 2:
         raise ValidationError("unsupported_option", "--same-camera needs two images.")
+    if args.same_camera_only is not None:
+        raise ValidationError("unsupported_option", "--same-camera-only needs --compare-dirs.")
+    if (args.mood is not None or args.subject is not None) and not args.suggest:
+        raise ValidationError("unsupported_option", "--mood and --subject need --suggest.")
+    if args.suggest and not args.images and args.video is None and args.audio is None and args.frames is None:
+        raise ValidationError("missing_input", "--suggest needs an image, or two (yours first, then the look you like).")
+    if args.suggest and (args.summary or args.query or args.answer or args.verify):
+        raise ValidationError("unsupported_option", "--suggest prints its own text: use it without --summary, --query, --answer or --verify.")
+    if args.export_lut is not None:
+        if len(args.images) != 2:
+            raise ValidationError("unsupported_option", "--export-lut needs exactly two images.")
+        if args.export_lut.suffix.lower() != ".cube" or not args.export_lut.parent.is_dir():
+            raise ValidationError("bad_lut_path", "--export-lut takes a .cube file in an existing folder.")
+    args.mood_name = None
+    if args.mood is not None:
+        from via.art_direction import parse_mood
+
+        args.mood_name = parse_mood(args.mood)
     if args.gpu_passes is not None and len(args.images) < 2:
         raise ValidationError("unsupported_option", "--gpu-passes needs two images or --compare-dirs.")
     args.claims = parse_claims(args.verify) if args.verify is not None else None
@@ -848,6 +900,8 @@ def _run(args: argparse.Namespace) -> int:
         analyzers, is_default_all = parse_analyzers(args.analyzers)
         if args.check_hdr:
             analyzers.add("hdr")
+        if args.suggest or args.export_lut is not None:
+            analyzers.add("look")
         roi_mode, _ = parse_roi_spec(args.roi)
         plan = _make_plan(args, analyzers, is_default_all, roi_mode)
         print(dumps_strict_json({"version": __version__, "plan": plan.to_dict()}))
@@ -886,6 +940,9 @@ def _run(args: argparse.Namespace) -> int:
     analyzers, is_default_all = parse_analyzers(args.analyzers)
     if args.check_hdr:
         analyzers.add("hdr")
+    if args.suggest or args.export_lut is not None:
+        analyzers.add("look")
+    subject_box = parse_subject(args.subject) if args.subject is not None else None
     plan = _make_plan(args, analyzers, is_default_all, roi_mode)
 
     environment = load_environment(args.capture_meta, len(args.images)) if args.capture_meta else None
@@ -971,6 +1028,7 @@ def _run(args: argparse.Namespace) -> int:
             ("chroma" in analyzers, CHROMA_MAPS, "the chroma analyzer (--analyzers all,chroma)"),
             (args.fps_csv is not None, {"frame_pacing"}, "--fps-csv"),
             ("ssim" in analyzers, SSIM_MAPS, "the ssim analyzer (--analyzers all,ssim) and two images"),
+            ("look" in analyzers, LOOK_MAPS, "the look analyzer (--suggest, or --analyzers all,look)"),
             ("structure" in analyzers, STRUCTURE_MAPS, "the structure analyzer (--analyzers all,structure)"),
             (regions is not None, {"regions"}, "--regions"),
             (args.register is not None, {"registration"}, "--register"),
@@ -1015,6 +1073,12 @@ def _run(args: argparse.Namespace) -> int:
         from via.passes import load_passes
 
         payload["gpu_passes"] = load_passes(args.gpu_passes)
+    if args.export_lut is not None and not (results[1].get("look_change") or {}).get("lut_file"):
+        print("LUT not written: the two images could not be compared pixel by pixel.", file=sys.stderr)
+    if args.suggest:
+        from via.pipeline.suggest import suggest
+
+        return suggest(payload, args, environment, subject_box)
     return emit(payload, args, environment, grid)
 
 

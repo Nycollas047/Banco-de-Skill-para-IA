@@ -300,3 +300,21 @@ Em `test_verifier.py`, duas expectativas passaram de `high_power_ratio` para `hi
 Testes: 409 aprovados. Comparação com a versão anterior (86643ce), 72 casos: as diferenças vêm só dos
 campos novos (`overshoot_in_dense_texture_pct`, `key_measurements`) e do nome `vignette`; sem eles, 0 diferenças.
 Nada validado com gabarito real.
+
+## Versão 5.0.0 (2026-12-27): direção de arte e correções do teste com vídeo real
+
+| Item | Situação |
+|---|---|
+| Leitura de arte e sugestões (`--suggest`, `look`) | implementado, testado (sintético), **experimental** |
+| Camadas da mudança A→B e LUT (`--export-lut`) | implementado; conferido em três pares reais de um jogo |
+| Clima (mood) | regras; limites ajustados e conferidos nas mesmas 14 capturas, por um modelo de IA |
+| Validação por pessoas, ou por outros jogos | não feita |
+| `FID-INFLATE` e a promoção de `SHP-HALO` a P0 | corrigido: exige halo claramente maior que o da referência e par compatível |
+| Vídeo lido só em parte | `coverage` e aviso em `--summary`, `--answer` e `--report` |
+| Tabela de pastas | gravidade alterada, avisos do par e `--same-camera-only` |
+
+Dados e limites: [art_direction.md](art_direction.md).
+
+Testes: 433 aprovados. Comparação com a versão anterior (1de15fc), 72 casos, com o número da versão fixado: 3
+diferenças intencionais (a lista de analisadores e a de mapas nas mensagens de erro, e o fim da promoção a P0
+num par que não corresponde).

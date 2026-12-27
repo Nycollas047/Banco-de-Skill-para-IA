@@ -64,9 +64,9 @@ def test_every_runner_can_be_loaded() -> None:
 def test_analyzer_names_come_from_the_registry() -> None:
     assert registry.selectable_names() == (
         "spatial", "photometric", "sharpness", "fidelity", "roi", "color", "hdr", "edge", "frequency", "tone", "chroma", "ssim",
-        "integrity", "structure", "vignette"
+        "integrity", "structure", "vignette", "look"
     )
-    assert set(registry.default_names()) == set(registry.selectable_names()) - {"hdr", "edge", "frequency", "tone", "chroma", "ssim", "integrity", "structure", "vignette"}
+    assert set(registry.default_names()) == set(registry.selectable_names()) - {"hdr", "edge", "frequency", "tone", "chroma", "ssim", "integrity", "structure", "vignette", "look"}
 
 
 def test_spatial_runs_before_photometric() -> None:

@@ -117,8 +117,14 @@ def run_video(args: Any, *, grid: tuple[int, int], maps: set[str]) -> dict[str, 
         if info["color_transfer"] in ("smpte2084", "arib-std-b67"):
             warnings.append("HDR transfer: luma values are encoded code values, not nits, and no tone mapping is applied.")
         payload["source"] = {"video": args.video.name, "start_s": args.video_start, "max_frames": count}
-        if analyzer.count == count:
-            warnings.append(f"Stopped at --video-max-frames ({count}); the rest of the video was not analyzed.")
+        total = len(all_stamps) if all_stamps else None
+        payload["coverage"] = {"analyzed_frames": analyzer.count, "total_frames": total}
+        if total is None and analyzer.count == count:
+            warnings.append(f"Stopped at --video-max-frames ({count}); the video may go on after that.")
+        elif total is not None and total > analyzer.count:
+            warnings.append(
+                f"Only {analyzer.count} of {total} frames were analyzed. Move the window with --video-start or widen it with --video-max-frames."
+            )
     else:
         from via.analyzers.temporal import _timestamps
 
@@ -132,6 +138,7 @@ def run_video(args: Any, *, grid: tuple[int, int], maps: set[str]) -> dict[str, 
         payload["source"] = {"frames": args.frames.name, "max_frames": count}
         if len(paths) > count:
             warnings.append(f"Only the first {count} of {len(paths)} frames were analyzed (--video-max-frames).")
+        payload["coverage"] = {"analyzed_frames": analyzer.count, "total_frames": len(paths)}
 
     if analyzer.count == 0:
         warnings.append("No frame was read in this window; check --video-start and the file.")

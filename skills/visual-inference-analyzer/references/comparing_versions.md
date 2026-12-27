@@ -12,6 +12,10 @@ scene, `report.json` plus the `before_after` and `diff` PNGs. `--crop`, `--exclu
 `--diff-reports OLD NEW` builds the same table from two `--report` files, matching images by position.
 It does not check that both show the same shot.
 
+Alerts whose severity changed are listed apart (`P1 → P0`), and so are notes about the comparison itself
+(`FID-*`). `--same-camera-only cena1,cena3` vouches for the camera in those scenes only; a vouched pair that is
+still `not_matched` gets a warning, because it may be another instant.
+
 A difference is left blank when the pair is `not_matched` or `insufficient_data`.
 
 ## What the caller declares

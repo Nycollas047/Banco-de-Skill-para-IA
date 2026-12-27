@@ -471,6 +471,7 @@ def _distribution_refusal(ctx: ImageContext) -> str | None:
     return f"Not compared: the pair is {verdict}." if verdict in ("not_matched", "insufficient_data") else None
 
 
+LOOK_MAPS = frozenset({"value_study", "look_layers"})
 INTEGRITY_MAPS: set[str] = set()
 STRUCTURE_MAPS = {"noise_map", "complexity_map", "edge_types"}
 
@@ -534,10 +535,15 @@ def run_chroma(ctx: ImageContext) -> None:
     ctx.metrics["chroma"] = result
 
 
-def _comparable_pixels(ctx: ImageContext) -> tuple[np.ndarray, np.ndarray, np.ndarray | None, tuple[slice, slice]] | None:
-    """Reference and candidate RGB of the same pixels, excluded mask and their place on the reference canvas."""
+def _comparable_pixels(
+    ctx: ImageContext, *, trusted: bool = False
+) -> tuple[np.ndarray, np.ndarray, np.ndarray | None, tuple[slice, slice]] | None:
+    """Reference and candidate RGB of the same pixels, excluded mask and their place on the reference canvas.
+
+    ``trusted``: the caller of this function already decided that the pixels correspond.
+    """
     pair = pair_verdict(ctx)
-    if not pair["per_pixel_metrics_reliable"] or ctx.reference.rgb is None:
+    if not (pair["per_pixel_metrics_reliable"] or trusted) or ctx.reference.rgb is None:
         return None
     if ctx.pair is not None:
         return ctx.pair.ref_rgb, ctx.pair.cand_rgb, ctx.pair.excluded, ctx.pair.area
@@ -632,3 +638,43 @@ def run_vignette(ctx: ImageContext) -> None:
         else:
             result = {**result, **vignette.compare_vignette(ctx.reference.vignette, result)}
     ctx.metrics["vignette"] = result
+
+
+def run_look(ctx: ImageContext) -> None:
+    """Look of this image and, from the second image on, what the change from the reference is made of."""
+    from via.analyzers import look
+
+    ctx.metrics["look"] = look.measure_look(ctx.arr, exclude_mask=ctx.exclude_mask)
+    if ctx.mode != "comparison":
+        return
+    if ctx.index == 0:
+        ctx.reference.rgb = ctx.arr.copy()
+        if ctx.reference.luma is None:
+            ctx.reference.luma = ctx.cache.luma_f32.copy()
+        return
+    refusal = "aspect_ratio" if not ctx.diff_allowed else None
+    pixels = None
+    if refusal is None:
+        verdict = pair_verdict(ctx)["verdict"]
+        # Strong relighting alone can break the match, so the caller may vouch for it; other content cannot pass.
+        declared = verdict == "not_pixel_comparable" and ctx.options.args.same_camera
+        if verdict == "comparable" or declared:
+            pixels = _comparable_pixels(ctx, trusted=declared)
+        refusal = None if pixels is not None else verdict
+    if pixels is None:
+        ctx.metrics["look_change"] = {"measurable": False, "refused": refusal}
+        return
+    ref_rgb, cand_rgb, excluded, _ = pixels
+    change, ctx.look_layers = look.decompose_change(ref_rgb, cand_rgb, exclude_mask=excluded)
+    if change.get("measurable"):
+        for name, moved in change["tones"].items():
+            change.update({f"{name}_{axis}": value for axis, value in moved.items()})
+        change.update({f"zone_{name}": value for name, value in change["zone_stops"].items()})
+        change.update({f"contrast_{name}_ratio": value for name, value in change["contrast_ratio"].items()})
+    ctx.metrics["look_change"] = change
+    if ctx.options.args.export_lut is not None and ctx.look_layers is not None:
+        from via.core import resolve_output_path
+
+        path = resolve_output_path(ctx.options.args.export_lut.parent, ctx.options.args.export_lut.name, ctx.options.args.overwrite)
+        path.write_text(look.cube_text(look.build_lut(ctx.look_layers), "VIA scene grade"), encoding="utf-8")
+        change["lut_file"] = str(path)
