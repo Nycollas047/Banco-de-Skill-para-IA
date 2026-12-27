@@ -428,6 +428,22 @@ CAPABILITIES: tuple[Capability, ...] = (
         limitations=("A log does not explain why frames were slow and is not visual evidence.",),
     ),
     Capability(
+        name="log_video_sync",
+        category="performance",
+        purpose="Align a frametime log with a video from marks and check each long frame against the picture",
+        inputs=("video", "fps_csv"),
+        outputs=("log_sync", "correlations"),
+        cost_tier="low",
+        runner="via.analyzers.correlation:correlate_log_video",
+        version="5.3.0",
+        maturity="experimental",
+        assumptions=("The person's marks name the same instant in both clocks.",),
+        limitations=(
+            "Tested on synthetic logs and recordings only.",
+            "Happening at the same time is not cause.",
+        ),
+    ),
+    Capability(
         name="radiograph",
         category="radiography",
         purpose="Tonal, contrast, noise and blur reference for calibrating radiograph display",
@@ -617,6 +633,7 @@ def plan(
     has_motion: bool = False,
     has_audio: bool = False,
     has_av_sync: bool = False,
+    has_sync_marks: bool = False,
 ) -> Plan:
     """Decide what runs from the inputs and options. Reads no file."""
     have = {
@@ -638,7 +655,7 @@ def plan(
     for cap in CAPABILITIES:
         name = cap.name
         absent = [kind for kind in cap.inputs if not have[kind]]
-        if has_video and name not in ("media_probe", "motion", "audio", "av_sync", "fps"):
+        if has_video and name not in ("media_probe", "motion", "audio", "av_sync", "fps", "log_video_sync"):
             skipped[name] = "--video takes only a frametime log beside it"
         elif has_audio and not has_video and name != "audio":
             skipped[name] = "--audio runs alone"
@@ -650,6 +667,8 @@ def plan(
             skipped[name] = "--frames runs alone"
         elif absent:
             skipped[name] = "needs " + "; ".join(INPUT_KINDS[kind] for kind in absent)
+        elif name == "log_video_sync" and not has_sync_marks:
+            skipped[name] = "needs --sync-mark"
         elif name == "palette":
             skipped[name] = "runs alone, with --palette"
         elif name == "neutral_sample" and not has_neutral_sample:

@@ -70,6 +70,37 @@ Com mais de 60 transições, o terminal mostra os 10 quadros com mais outliers; 
 | Stutter | log de frametime (`--fps-csv`); o vídeo mostra a cadência da gravação |
 | Compressão como causa | repetir com bitrate maior ou sem perdas |
 
+## Alinhar o vídeo com o log (`--sync-mark`)
+
+```
+marca (segundo do vídeo : segundo do log) ──> desvio (e ritmo, com duas marcas) ──> margem de erro
+                                                      │ --sync-refine (opcional)
+                                                      v
+cada quadro longo do log ──> janela no vídeo ──> quadros repetidos ali? ──> supports | contradicts | missing
+```
+
+| Regra | Motivo |
+|---|---|
+| Sem marca não há sincronia | o alinhamento nunca é inventado |
+| Duas marcas só medem o ritmo se estiverem longe o bastante; ritmo fora de 0,98–1,02 é recusado | marca errada não vira "deriva" |
+| Os engasgos não votam no ajuste fino | senão o alinhamento seria feito com o que depois "confirma" |
+| Sequência repetida de `n` quadros exigida: `floor(duração/T − 0,05) − 1`, com `T` = intervalo da gravação | é o mínimo que a gravação tem de mostrar |
+
+`missing` quando: o quadro longo é curto demais para a gravação; a imagem ficou parada muito mais (cena parada,
+menu); achar uma sequência assim por acaso tem mais de 20% de chance; a sequência achada é menor que a esperada
+(um quadro mal lido faz isso); houve quadros gerados. `holds_without_long_frame` lista o caminho inverso.
+
+Medido em simulação (400 jogos sorteados, gravação a 60 FPS, 1% dos quadros lidos errado, **sem log real**):
+
+| Situação | supports | contradicts | missing |
+|---|---|---|---|
+| engasgo na tela, alinhado | 91,2% | 0,2% | 8,6% |
+| engasgo que não apareceu na tela | 0,5% | 96,2% | 3,2% |
+| marca errada em 2 s | 6,1% | 90,9% | 3,0% |
+
+Uma confirmação isolada não prova o alinhamento: olhe o conjunto. O ajuste fino foi recusado em 31% de 150
+sorteios e, nos usados, o erro ficou sempre dentro da margem declarada.
+
 ## Som
 
 `--av-sync` ou `--audio` junto do vídeo: ver [audio_analysis.md](audio_analysis.md).

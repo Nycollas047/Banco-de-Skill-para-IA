@@ -40,7 +40,15 @@ Same shape and flags (`--report`, `--summary`, `--query`), built by `evidence_me
 
 Per-frame rows are not measurements; they are in `--json-out`.
 
-`--video clip.mp4 --fps-csv log.csv` puts both sources in one report. They are **not synchronized**.
+`--video clip.mp4 --fps-csv log.csv` puts both sources in one report. Without `--sync-mark` they are **not
+synchronized**.
+
+With `--sync-mark`, two optional blocks appear (see `video_and_temporal.md`):
+
+| Block | Content |
+|---|---|
+| `log_sync` | `status`, `method`, `marks`, `offset_s`, `rate`, `uncertainty_ms` (video = offset + rate x log); `reason` when refused; `refine` when asked |
+| `correlations` | `statement`, `counts`, `events[]` (`verdict` = supports, contradicts or missing, `reason`, times, `margin_ms`, `chance_pct`, `evidence` = measurement ids), `holds_without_long_frame[]` |
 
 ### `time` of a measurement (schema 3.1, optional)
 
@@ -51,7 +59,7 @@ Per-frame rows are not measurements; they are in `--json-out`.
 | `at_s` | moments behind the value (repeated frames, cuts, peaks, stutters, clipping, onsets), when known |
 | `only_some_listed`, `only_the_slowest_listed` | `at_s` is not the complete list |
 
-Times in different clocks cannot be compared: a video and a log may start at different moments and drift. A
+Times in different clocks compare only through `log_sync`: a video and a log may start at different moments and drift. A
 measurement of a still image, or of the container, has no `time`. Log times have the resolution of one frame.
 
 `not_measured[]` (media reports) lists what could not be measured as `{id, value: null, not_measured_because}`.

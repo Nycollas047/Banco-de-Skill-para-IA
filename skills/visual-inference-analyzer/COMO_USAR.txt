@@ -1,10 +1,10 @@
 ================================================================================
-VISUAL INFERENCE ANALYZER v5.2.0 — GUIA PRATICO DE USO
+VISUAL INFERENCE ANALYZER v5.3.0 — GUIA PRATICO DE USO
 ================================================================================
 
 1. VISAO GERAL RAPIDA E REQUISITOS
 --------------------------------------------------------------------------------
-O Visual Inference Analyzer (v5.2.0) e uma ferramenta leve de diagnostico visual
+O Visual Inference Analyzer (v5.3.0) e uma ferramenta leve de diagnostico visual
 para jogos (3D realista, estilizado, pixel art, cel-shading, retro/low-poly),
 fotografias reais, ilustracoes e interfaces (UI/HUD), sem dependencia de IA
 pesada, OpenCV ou SciPy.
@@ -353,7 +353,7 @@ Para executar categorias especificas:
   pytest -v evaluations/stress/        # 4K, banners extremos, 8x8 e streaming
   pytest -v evaluations/calibration/   # Gabarito de regressao v2.1 (ondas 1 e 2)
 
-Resultado esperado na v5.2.0: nenhum teste falha. Sem FFmpeg, alguns testes de
+Resultado esperado na v5.3.0: nenhum teste falha. Sem FFmpeg, alguns testes de
 video e audio podem ser pulados.
 
 No GitHub (.github/workflows/via.yml) os testes rodam sozinhos a cada envio:
@@ -361,6 +361,31 @@ rapidos sem FFmpeg, todos com FFmpeg na main e uma vez por semana, e uma
 comparacao de tempo e memoria com a versao anterior (falha acima de 25%).
 A mesma comparacao pode ser feita no seu computador (Linux ou macOS):
   python benchmarks/compare_performance.py --baseline PASTA_DA_VERSAO_ANTIGA
+
+
+NOVIDADES DA 5.3 - ALINHAR VIDEO E LOG
+--------------------------------------------------------------------------------
+  1. Marque um instante que apareca no video e no log. O jeito mais facil: a
+     mesma tecla que comeca o log pisca a tela ou mostra um aviso.
+  2. Veja em que segundo do video a marca aparece (por exemplo, 12.5). No log,
+     o comeco e o segundo 0. A marca fica 12.5:0.
+
+    python3 scripts/analyze_visual_inference.py --video jogo.mp4 \
+        --fps-csv presentmon.csv --sync-mark 12.5:0 --report relatorio.json
+
+  Para cada engasgo do log, o resultado diz:
+    supports     o video segurou a mesma imagem no mesmo momento
+    contradicts  o video nao mostra imagem parada ali
+    missing      o video nao permite decidir (o motivo vem escrito)
+  "Aconteceu junto" NAO quer dizer "uma coisa causou a outra".
+
+  Opcoes:
+    --sync-mark duas vezes   (comeco e fim) mede tambem a diferenca de relogio
+    --sync-uncertainty 300   sua marca e um chute: quanto ela pode errar, em ms
+    --sync-refine            ajusta a marca pelo ritmo irregular dos quadros;
+                             e recusado se o FPS for estavel
+  Por padrao so os primeiros 240 quadros sao analisados: use --video-start e
+  --video-max-frames (ate 3600) para alcancar os engasgos.
 
 
 NOVIDADES DA 5.2 - QUADROS GERADOS, INSTANTES E VIDEO COM LOG
@@ -376,8 +401,8 @@ NOVIDADES DA 5.2 - QUADROS GERADOS, INSTANTES E VIDEO COM LOG
   Video e log juntos:
     python3 scripts/analyze_visual_inference.py --video jogo.mp4 \
         --fps-csv presentmon.csv --report relatorio.json
-  Os dois NAO sao sincronizados: o segundo 12 do log pode nao ser o segundo 12
-  do video.
+  Sem --sync-mark os dois NAO sao sincronizados: o segundo 12 do log pode nao
+  ser o segundo 12 do video.
 
 
 NOVIDADES DA 5.1 - GUIA DE CORES PARA SHADER

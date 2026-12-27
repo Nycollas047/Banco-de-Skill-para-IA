@@ -154,7 +154,10 @@ def run_video(args: Any, *, grid: tuple[int, int], maps: set[str]) -> dict[str, 
     payload["warnings"] = warnings
     if stamps is not None and len(stamps) == analyzer.count and result["status"] == "ok":
         clock = "video" if args.video is not None else "frames"
-        payload["timeline"] = _timeline(result, [(t - zero_ms) / 1000.0 for t in stamps], clock)
+        seconds = [(t - zero_ms) / 1000.0 for t in stamps]
+        payload["timeline"] = _timeline(result, seconds, clock)
+        if getattr(args, "sync_mark", None):
+            payload["_frame_times_s"] = seconds  # for the alignment with the log; removed before output
     if maps and args.out_dir is not None and result["status"] == "ok":
         payload["artifacts"] = _write_maps(args, analyzer, result, maps)
     if args.video is not None and (args.audio or args.av_sync):

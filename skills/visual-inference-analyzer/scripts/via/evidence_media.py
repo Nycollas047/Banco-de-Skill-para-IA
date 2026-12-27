@@ -317,10 +317,15 @@ def build_media_report(payload: dict[str, Any], sources: dict[str, dict[str, Any
             "explanation": "Rule-based limits only. Sequence and audio measurements were not validated on real captures.",
         },
         **({"coverage": payload["coverage"]} if payload.get("coverage") else {}),
+        **{key: payload[key] for key in ("log_sync", "correlations") if key in payload},
         "data_status": "ok" if any(m["input"] != "media" for m in build.measurements) else "insufficient_data",
     }
+    known = {m["id"] for m in report["measurements"]}
+    cited = [i for entry in (payload.get("correlations") or {}).get("events", []) for i in entry["evidence"]]
+    report["unresolved_evidence"] = sorted(set(report["unresolved_evidence"]) | (set(cited) - known))
     seed = json.dumps(
-        [payload.get("version"), [(i["id"], i["name"], i.get("sha256")) for i in inputs], [(m["id"], m["value"]) for m in report["measurements"]]],
+        [payload.get("version"), [(i["id"], i["name"], i.get("sha256")) for i in inputs], [(m["id"], m["value"]) for m in report["measurements"]]]
+        + ([payload["log_sync"]] if "log_sync" in payload else []),
         sort_keys=True, default=str,
     )
     report["analysis_id"] = hashlib.sha256(seed.encode("utf-8")).hexdigest()[:16]

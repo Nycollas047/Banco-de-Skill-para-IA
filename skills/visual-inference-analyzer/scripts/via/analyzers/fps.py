@@ -492,6 +492,7 @@ def analyze_fps_csv(
     source_hint: str = "auto",
     samples: list[float] | None = None,
     process: str | None = None,
+    timeline: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Auto-detect and analyze frametime/FPS CSV logs from PresentMon, CapFrameX, MangoHud, or generic CSVs.
 
@@ -674,6 +675,12 @@ def analyze_fps_csv(
     low_mean_01 = 1000.0 / float(slowest[: max(1, n // 1000)].mean())
 
     times, time_source = _frame_times(stamps, ft, headers[time_idx].strip() if time_idx is not None else None)
+    if timeline is not None:
+        # CPUStartTime dates the start of a frame; present times and added-up frame times date its end.
+        ends = times + ft / 1000.0 if _norm_col(time_source).startswith("cpustart") else times
+        timeline.update(
+            begin_s=ends - ft / 1000.0, end_s=ends, frametimes_ms=ft, frame_type_column=type_idx is not None,
+        )
 
     # Stutter detection: frames exceeding max(1.95 * median, median + 10 ms)
     # Catches both 2x VSync frame drops (e.g. 33.3ms at 60fps) and large hitches at high FPS.

@@ -453,6 +453,15 @@ def _build_parser() -> _StructuredArgumentParser:
         "--video-max-frames", type=int, default=240, help=f"Frames in the window (3..{MAX_FRAMES_LIMIT}, default 240)."
     )
     video.add_argument("--video-width", type=int, default=640, help="Analysis width, never upscales (64..1920).")
+    video.add_argument(
+        "--sync-mark", action="append", default=None, metavar="VIDEO_S:LOG_S",
+        help="With --video and --fps-csv: the same instant in both clocks. Twice (start and end) also measures drift.",
+    )
+    video.add_argument("--sync-uncertainty", type=float, default=None, metavar="MS", help="How far off the marks may be.")
+    video.add_argument(
+        "--sync-refine", action="store_true",
+        help="Refine the marked offset by the uneven pacing seen in repeated frames; refused when there is no signal.",
+    )
     audio = parser.add_argument_group("audio and audio-video")
     audio.add_argument(
         "--audio", type=Path, action="append", default=None,
@@ -521,6 +530,7 @@ def _make_plan(args: argparse.Namespace, analyzers: set[str], is_default_all: bo
         has_motion=args.motion,
         has_audio=args.audio is not None,
         has_av_sync=args.av_sync,
+        has_sync_marks=args.sync_mark is not None,
     )
 
 
@@ -693,6 +703,21 @@ def _run_sequence(args: argparse.Namespace) -> int:
     return _emit_media(args, payload)
 
 
+def _check_sync(args: argparse.Namespace) -> None:
+    """Refuse wrong alignment options before any file is read."""
+    if args.sync_mark is None:
+        if args.sync_refine or args.sync_uncertainty is not None:
+            raise ValidationError("unsupported_option", "--sync-refine and --sync-uncertainty need --sync-mark.")
+        return
+    from via.analyzers import correlation
+
+    if args.video is None or args.fps_csv is None or args.probe_only:
+        raise ValidationError("unsupported_option", "--sync-mark aligns --video with --fps-csv: give both.")
+    correlation.parse_marks(args.sync_mark)
+    if args.sync_uncertainty is not None and not 1.0 <= args.sync_uncertainty <= 10000.0:
+        raise ValidationError("bad_sync_mark", "--sync-uncertainty is between 1 and 10000 ms.")
+
+
 _TWO_CLOCKS = (
     "The log and the video use different clocks and were not synchronized: do not match a time in one "
     "to a moment in the other."
@@ -700,14 +725,58 @@ _TWO_CLOCKS = (
 
 
 def _add_log(args: argparse.Namespace, payload: dict[str, Any]) -> None:
-    """Measure the frametime log given with a video. The two stay side by side, each on its own clock."""
+    """Measure the frametime log given with a video. Without marks the two stay apart, each on its own clock."""
     samples: list[float] = []
-    result = registry.load("fps")(args.fps_csv, source_hint=args.fps_source, samples=samples, process=args.fps_process)
+    log: dict[str, Any] = {}
+    video_times = payload.pop("_frame_times_s", None)
+    result = registry.load("fps")(
+        args.fps_csv, source_hint=args.fps_source, samples=samples, process=args.fps_process, timeline=log
+    )
     payload["fps"] = result
     payload["fps_diagnostics"] = build_fps_diagnostics(result, lang=args.lang)
     if result.get("measurable"):
         _frame_pacing(args, result, samples)
-    payload["warnings"].append(_TWO_CLOCKS)
+    if args.sync_mark is not None:
+        _align_log(args, payload, result, log, video_times)
+    if payload.get("log_sync", {}).get("status") != "synchronized":
+        payload["warnings"].append(_TWO_CLOCKS)
+
+
+def _align_log(
+    args: argparse.Namespace, payload: dict[str, Any], fps: dict[str, Any], log: dict[str, Any],
+    video_times: list[float] | None,
+) -> None:
+    from via.analyzers import correlation
+
+    why = None
+    if not fps.get("measurable"):
+        why = "The frametime log could not be measured."
+    elif video_times is None:
+        why = "The video frames have no usable timestamps."
+    if why is None:
+        rows = payload["sequence"]["transitions"]
+        sync, found = registry.load("log_video_sync")(
+            marks=correlation.parse_marks(args.sync_mark), uncertainty_ms=args.sync_uncertainty,
+            refine=args.sync_refine, log=log, stutter_threshold_ms=fps["stutter_threshold_ms"],
+            generated="frame_generation" in fps, frame_type_column=log["frame_type_column"],
+            video={
+                "times_s": video_times,
+                "duplicate": [row["duplicate"] for row in rows],
+                "cut": [row["probable_cut"] for row in rows],
+            },
+        )
+    else:
+        sync, found = {"status": "not_synchronized", "reason": why}, None
+    payload["log_sync"] = sync
+    if found is not None:
+        payload["warnings"].extend(found.pop("warnings"))
+        payload["correlations"] = found
+    if sync["status"] != "synchronized":
+        payload["warnings"].append(f"--sync-mark was not used: {sync['reason']}")
+    elif sync.get("refine", {}).get("status") == "refused":
+        payload["warnings"].append(f"--sync-refine was not applied: {sync['refine']['reason']}")
+    if args.sync_mark is not None and len(args.sync_mark) == 1 and sync["status"] == "synchronized":
+        payload["warnings"].append("One mark gives the offset only: a drift between the two clocks was not measured.")
 
 
 def _run_audio(args: argparse.Namespace) -> int:
@@ -902,6 +971,7 @@ def _run(args: argparse.Namespace) -> int:
         raise ValidationError("unsupported_option", "--base-color needs --palette.")
     if args.fps_process is not None and args.fps_csv is None:
         raise ValidationError("unsupported_option", "--fps-process needs --fps-csv.")
+    _check_sync(args)
     if args.compare_dirs or args.diff_reports:
         return _run_batch(args)
     if args.auto_regions:

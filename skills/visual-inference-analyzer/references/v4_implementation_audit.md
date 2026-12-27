@@ -379,3 +379,18 @@ A tolerância de 25% é ponto de partida: revisar depois de dez execuções.
 
 Limites: nenhum log real com geração de quadros foi testado; o PresentMon não marca o DLSS Frame Generation;
 o corpus sintético com manifesto, previsto no plano da auditoria para esta fase, não foi feito.
+
+## Versão 5.3.0 (2026-12-27): sincronia e correlação mínima (ECE)
+
+| Item | Situação |
+|---|---|
+| `--sync-mark` (uma ou duas marcas), margem declarada, recusa de marcas impossíveis | implementado, testado |
+| `--sync-refine` por quadros repetidos, sem usar os engasgos; recusa em FPS estável | implementado, testado; experimental |
+| Veredito `supports`/`contradicts`/`missing` por quadro longo, chance de coincidência, pausas sem quadro longo | implementado, testado; experimental |
+| Capability `log_video_sync`; relatório, verificador e `--answer` | implementado, testado |
+
+Achado durante o desenvolvimento: a primeira versão contradizia 9,5% dos engasgos que estavam na tela
+(arredondamento otimista e um quadro mal lido partindo a sequência). Corrigido: 0,2% na mesma simulação.
+
+Limites: só logs e gravações sintéticos; não há leitura automática da marca na tela; o DLSS Frame Generation não
+aparece no log; o ritmo de uma marca só não é medido.

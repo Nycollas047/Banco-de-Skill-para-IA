@@ -259,10 +259,19 @@ def _stutter(f: Facts) -> dict[str, Any]:
                 evidence=[i for i in ("fps:status", "fps:recording_cadence", "fps:sample_count") if f.value(i) is not None],
             )
         averaged = f.value("fps:derived_from_fps")
-        apart = (
-            ["The log and the video were not synchronized: a spike in the log is not tied to a moment of the video."]
-            if "frame_sequence" in found else []
-        )
+        sync = f.report.get("log_sync") or {}
+        counts = (f.report.get("correlations") or {}).get("counts")
+        if sync.get("status") == "synchronized" and counts:
+            apart = [
+                f"The log was aligned with the video from the marks given (+/-{sync['uncertainty_ms']:g} ms). Long "
+                f"frames: {counts['supports']} seen in the recording, {counts['contradicts']} not seen, "
+                f"{counts['missing']} undecided. Happening at the same time is not cause."
+            ]
+        else:
+            apart = (
+                ["The log and the video were not synchronized: a spike in the log is not tied to a moment of the video."]
+                if "frame_sequence" in found else []
+            )
         return _out(
             "evidence_available", "A frametime log was analyzed.",
             "Report the spikes and pacing figures of the log; the log does not give their cause.",
@@ -716,6 +725,8 @@ def answer(report: dict[str, Any], claims: list[str] | None) -> dict[str, Any]:
         "answer_contract": checked["answer_contract"],
         "brief": reading.brief(shown, checked["claims"]),
         **({"goals": report["goals"]} if report and report.get("goals") else {}),
+        **({"log_video": {"log_sync": report.get("log_sync"), **report["correlations"]}}
+           if report and report.get("correlations") else {}),
         "facts": shown,
         "not_measured": reading.not_measured(report),
         "claims": [
