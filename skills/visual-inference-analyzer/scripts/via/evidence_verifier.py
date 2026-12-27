@@ -259,11 +259,17 @@ def _stutter(f: Facts) -> dict[str, Any]:
                 evidence=[i for i in ("fps:status", "fps:recording_cadence", "fps:sample_count") if f.value(i) is not None],
             )
         averaged = f.value("fps:derived_from_fps")
+        apart = (
+            ["The log and the video were not synchronized: a spike in the log is not tied to a moment of the video."]
+            if "frame_sequence" in found else []
+        )
         return _out(
             "evidence_available", "A frametime log was analyzed.",
             "Report the spikes and pacing figures of the log; the log does not give their cause.",
             evidence=f.ids("fps:"),
-            caveats=["The log stores FPS values, not frame times; short stutters may be averaged away."] if averaged else (),
+            caveats=apart + (
+                ["The log stores FPS values, not frame times; short stutters may be averaged away."] if averaged else []
+            ),
         )
     if "video_timestamps" in found:
         return _out(
@@ -282,6 +288,15 @@ def _frame_rate(f: Facts) -> dict[str, Any]:
             out["allowed_conclusion"] += " The recording's frame rate and unique-content rate can."
     else:
         out["allowed_conclusion"] = "State the frame rate of the log and which low-percentile definition is quoted."
+        if f.value("fps:generated_frame_count"):
+            shown = f.value("fps:displayed_fps")
+            rate = f"the displayed rate was {shown:g} FPS" if shown is not None else "the displayed rate is unknown"
+            out["caveats"].append(
+                f"Frames were generated: the figures count application frames and {rate}. Say which one is quoted, "
+                "and do not compare a displayed rate with a run without frame generation."
+            )
+        else:
+            out["caveats"].append("The log does not show whether frame generation was on; check the game and driver.")
     return out
 
 

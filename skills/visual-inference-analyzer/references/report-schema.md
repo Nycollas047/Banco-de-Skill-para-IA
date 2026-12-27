@@ -10,9 +10,9 @@ Agents should read `--summary` first and `--query` what they need.
 
 | Field | Content |
 |---|---|
-| `schema_version`, `analysis_id` | "3.0"; hash of inputs, options and values (same input, same id) |
+| `schema_version`, `analysis_id` | "3.1" (3.0 reports are still read by `--from-report`); hash of inputs, options and values (same input, same id) |
 | `input[]` | `id` (img1...), format, compression flags, resolutions, bit depth, colour space, sha256, limitations. A frametime log is listed as `fps` with its sha256 |
-| `measurements[]` (L1) | `id` = `img1:section.metric`, value, unit, method, region, parameters, reliability, artifact |
+| `measurements[]` (L1) | `id` = `img1:section.metric`, value, unit, method, region, parameters, reliability, artifact, and `time` where it applies (see below) |
 | `interpretations[]` (L2) | what a measurement means; `evidence` = measurement ids |
 | `inferences[]` (L3) | probable perceptual reading; `evidence` |
 | `diagnostics[]` (L4) | hypothesis, severity, `evidence`, alternatives, `applied_limits`, `heuristic_score` |
@@ -39,6 +39,20 @@ Same shape and flags (`--report`, `--summary`, `--query`), built by `evidence_me
 | `reliability` | `reduced` on lossy input for metrics that compression can change |
 
 Per-frame rows are not measurements; they are in `--json-out`.
+
+`--video clip.mp4 --fps-csv log.csv` puts both sources in one report. They are **not synchronized**.
+
+### `time` of a measurement (schema 3.1, optional)
+
+| Key | Content |
+|---|---|
+| `clock` | `video` (seconds of the file), `frames` (the given timestamps), `audio` (seconds of the audio file or track), `log` (seconds from the first frame of the log) |
+| `start_s`, `end_s` | window the value was measured on |
+| `at_s` | moments behind the value (repeated frames, cuts, peaks, stutters, clipping, onsets), when known |
+| `only_some_listed`, `only_the_slowest_listed` | `at_s` is not the complete list |
+
+Times in different clocks cannot be compared: a video and a log may start at different moments and drift. A
+measurement of a still image, or of the container, has no `time`. Log times have the resolution of one frame.
 
 `not_measured[]` (media reports) lists what could not be measured as `{id, value: null, not_measured_because}`.
 

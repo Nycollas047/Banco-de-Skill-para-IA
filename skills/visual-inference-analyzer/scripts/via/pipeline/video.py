@@ -94,6 +94,7 @@ def run_video(args: Any, *, grid: tuple[int, int], maps: set[str]) -> dict[str, 
     payload: dict[str, Any] = {}
     warnings: list[str] = []
     stamps: list[float] | None = None
+    zero_ms = 0.0  # the stamp that counts as second 0 of the file
 
     if args.video is not None:
         from via.analyzers.media_probe import frame_timestamps_ms, incomplete_warning, probe_video
@@ -107,7 +108,7 @@ def run_video(args: Any, *, grid: tuple[int, int], maps: set[str]) -> dict[str, 
             analyzer.add(f"frame_{index:05d}", rgb)
         if all_stamps and analyzer.count:
             # ffmpeg counts --video-start from the start of the file, which may be before the picture starts.
-            origin = (info["container_start_time_s"] or 0.0) * 1000.0
+            origin = zero_ms = (info["container_start_time_s"] or 0.0) * 1000.0
             first = origin + args.video_start * 1000.0
             window = [t for t in all_stamps if t >= first - 0.5][: analyzer.count]
             if len(window) == analyzer.count:
@@ -151,6 +152,9 @@ def run_video(args: Any, *, grid: tuple[int, int], maps: set[str]) -> dict[str, 
     result = analyzer.result(stamps)
     payload["sequence"] = result
     payload["warnings"] = warnings
+    if stamps is not None and len(stamps) == analyzer.count and result["status"] == "ok":
+        clock = "video" if args.video is not None else "frames"
+        payload["timeline"] = _timeline(result, [(t - zero_ms) / 1000.0 for t in stamps], clock)
     if maps and args.out_dir is not None and result["status"] == "ok":
         payload["artifacts"] = _write_maps(args, analyzer, result, maps)
     if args.video is not None and (args.audio or args.av_sync):
@@ -158,6 +162,39 @@ def run_video(args: Any, *, grid: tuple[int, int], maps: set[str]) -> dict[str, 
 
         run_av(args, payload, analyzer, stamps, maps)
     return payload
+
+
+_LISTED_MOMENTS = 20
+
+
+def _timeline(result: dict[str, Any], seconds: list[float], clock: str) -> dict[str, Any]:
+    """The analyzed window and the moments behind the figures that count particular frames."""
+    transitions = result["transitions"]
+    names = [transitions[0]["from"], *(row["to"] for row in transitions)]
+    at = dict(zip(names, (round(t, 3) for t in seconds)))
+    median = (result.get("timing") or {}).get("median_ms")
+    found = {
+        "duplicates.count": [row["to"] for row in transitions if row["duplicate"]],
+        "cuts.count": [row["to"] for row in transitions if row["probable_cut"]],
+        "instability.max_outlier_pct": [result["instability"].get("peak_frame")],
+        "ghosting.frames_with_candidate": [(result.get("ghosting") or {}).get("peak_frame")],
+        "luminance.step_count": [step["frame"] for step in (result.get("luminance") or {}).get("steps", [])],
+        "timing.long_gaps": [
+            row["to"] for row in transitions if median and row.get("interval_ms", 0.0) > 1.5 * median
+        ],
+    }
+    moments = {key: [at[name] for name in rows if name in at] for key, rows in found.items()}
+    return {
+        "clock": clock,
+        "start_s": round(seconds[0], 3),
+        "end_s": round(seconds[-1], 3),
+        "moments": {key: rows[:_LISTED_MOMENTS] for key, rows in moments.items() if rows},
+        # the ghosting peak is one frame out of the candidates, not all of them
+        "partial": sorted(
+            {key for key, rows in moments.items() if len(rows) > _LISTED_MOMENTS}
+            | ({"ghosting.frames_with_candidate"} if moments["ghosting.frames_with_candidate"] else set())
+        ),
+    }
 
 
 def _write_maps(args: Any, analyzer: Any, result: dict[str, Any], maps: set[str]) -> dict[str, str]:

@@ -12,7 +12,7 @@ import hashlib
 import json
 from typing import Any
 
-SCHEMA_VERSION = "3.0"
+SCHEMA_VERSION = "3.1"
 
 # key: (unit/scale, method, meaning used for L2 or None, category)
 _REGISTRY: dict[str, tuple[str, str, str | None, str]] = {
@@ -231,6 +231,83 @@ def _measurement(
     }
 
 
+_TIME_ONLY_KEYS = ("time_source", "log_span_s", "slowest_frame_at_s")
+
+
+def add_fps_evidence(
+    report: dict[str, Any], measured: dict[str, dict[str, Any]], limitations: list[str], payload: dict[str, Any],
+    sources: dict[str, dict[str, Any]] | None,
+) -> None:
+    """Measurements and diagnoses of a frametime log, for the image report and for the media report."""
+    fps = payload.get("fps")
+    if not fps:
+        return
+    if (sources or {}).get("fps"):
+        report["input"].append({"id": "fps", "kind": "frametime_log", **sources["fps"]})
+    for kind, path in (fps.get("artifacts") or {}).items():
+        report["artifacts"].append({"input": "fps", "kind": kind, "path": path})
+    fps_diag = payload.get("fps_diagnostics") or {}
+    window = None
+    if fps.get("log_span_s") is not None:
+        window = {"clock": "log", "start_s": 0.0, "end_s": fps["log_span_s"]}
+    for key, value in fps.items():
+        if key in _TIME_ONLY_KEYS or not (isinstance(value, (int, float, str)) or value is None):
+            continue
+        entry = {
+            "id": f"fps:{key}", "level": "L1", "name": key, "value": value,
+            "unit": "ms" if key.endswith("_ms") else "fps" if "fps" in key else "see method",
+            "method": "frametime CSV statistics (references/metrics.md)", "region": "capture log",
+            "parameters": {}, "input": "fps",
+            "reliability": {"level": "insufficient" if value is None else "normal", "reasons": []},
+            "limitations": fps.get("warnings", []), "artifact": None,
+        }
+        if window and key != "status":
+            entry["time"] = dict(window)
+            if key == "stutter_count":
+                entry["time"]["at_s"] = [event["at_s"] for event in fps.get("stutter_events", [])]
+                if value and value > len(entry["time"]["at_s"]):
+                    entry["time"]["only_the_slowest_listed"] = True
+            elif key == "max_frametime_ms":
+                entry["time"]["at_s"] = [fps["slowest_frame_at_s"]]
+        measured[entry["id"]] = entry
+    from via.analyzers.fps import recording_cadence  # lazy: only reports with a log load it
+
+    cadence = recording_cadence(fps.get("warnings") or [])
+    if cadence:
+        measured["fps:recording_cadence"] = {
+            "id": "fps:recording_cadence", "level": "L1", "name": "recording_cadence", "value": cadence,
+            "unit": "category", "method": "declared source or constant cadence (references/evidence_model.md)",
+            "region": "capture log", "parameters": {}, "input": "fps",
+            "reliability": {"level": "normal", "reasons": []}, "limitations": [], "artifact": None,
+        }
+    limitations.append("A frametime log is not visual temporal evidence.")
+    by_diag = {}
+    for diag in fps_diag.get("probable_diagnoses", []):
+        evidence = []
+        for evidence_id in diag.get("supporting_evidence", []):
+            full = "fps:" + evidence_id.split(".", 1)[-1]
+            if full in measured:
+                evidence.append(full)
+            else:
+                report["unresolved_evidence"].append(f"fps:{evidence_id}")
+        by_diag[diag["id"]] = evidence
+        report["diagnostics"].append(
+            {
+                "id": f"fps:{diag['id']}", "level": "L4", "severity": diag.get("severity"),
+                "category": diag.get("category"), "hypothesis": diag.get("hypothesis"), "evidence": evidence,
+                "alternatives": diag.get("alternative_explanations", []), "status": diag.get("epistemic_status"),
+                "heuristic_score": diag.get("confidence", {}).get("score"), "applied_limits": [],
+            }
+        )
+    for rec in fps_diag.get("correction_recommendations", []):
+        report["recommendations"].append(
+            {
+                "diagnosis_id": f"fps:{rec['diagnosis_id']}", "level": "L5", "action": rec.get("action"),
+                "verification": rec.get("verification_step"), "evidence": by_diag.get(rec["diagnosis_id"], []),
+            }
+        )
+
+
 def build_report(
     payload: dict[str, Any], environment: dict[str, Any] | None = None,
     sources: dict[str, dict[str, Any]] | None = None,
@@ -367,59 +444,7 @@ def build_report(
         for kind, path in (metrics.get("artifacts") or {}).items():
             report["artifacts"].append({"input": image_id, "kind": kind, "path": path})
 
-    fps = payload.get("fps")
-    if fps:
-        if (sources or {}).get("fps"):
-            report["input"].append({"id": "fps", "kind": "frametime_log", **sources["fps"]})
-        for kind, path in (fps.get("artifacts") or {}).items():
-            report["artifacts"].append({"input": "fps", "kind": kind, "path": path})
-        fps_diag = payload.get("fps_diagnostics") or {}
-        for key, value in fps.items():
-            if isinstance(value, (int, float, str)) or value is None:
-                measured[f"fps:{key}"] = {
-                    "id": f"fps:{key}", "level": "L1", "name": key, "value": value,
-                    "unit": "ms" if key.endswith("_ms") else "fps" if "fps" in key else "see method",
-                    "method": "frametime CSV statistics (references/metrics.md)", "region": "capture log",
-                    "parameters": {}, "input": "fps",
-                    "reliability": {"level": "insufficient" if value is None else "normal", "reasons": []},
-                    "limitations": fps.get("warnings", []), "artifact": None,
-                }
-        from via.analyzers.fps import recording_cadence  # lazy: only reports with a log load it
-
-        cadence = recording_cadence(fps.get("warnings") or [])
-        if cadence:
-            measured["fps:recording_cadence"] = {
-                "id": "fps:recording_cadence", "level": "L1", "name": "recording_cadence", "value": cadence,
-                "unit": "category", "method": "declared source or constant cadence (references/evidence_model.md)",
-                "region": "capture log", "parameters": {}, "input": "fps",
-                "reliability": {"level": "normal", "reasons": []}, "limitations": [], "artifact": None,
-            }
-        limitations.append("A frametime log is not visual temporal evidence.")
-        by_diag = {}
-        for diag in fps_diag.get("probable_diagnoses", []):
-            evidence = []
-            for evidence_id in diag.get("supporting_evidence", []):
-                full = "fps:" + evidence_id.split(".", 1)[-1]
-                if full in measured:
-                    evidence.append(full)
-                else:
-                    report["unresolved_evidence"].append(f"fps:{evidence_id}")
-            by_diag[diag["id"]] = evidence
-            report["diagnostics"].append(
-                {
-                    "id": f"fps:{diag['id']}", "level": "L4", "severity": diag.get("severity"),
-                    "category": diag.get("category"), "hypothesis": diag.get("hypothesis"), "evidence": evidence,
-                    "alternatives": diag.get("alternative_explanations", []), "status": diag.get("epistemic_status"),
-                    "heuristic_score": diag.get("confidence", {}).get("score"), "applied_limits": [],
-                }
-            )
-        for rec in fps_diag.get("correction_recommendations", []):
-            report["recommendations"].append(
-                {
-                    "diagnosis_id": f"fps:{rec['diagnosis_id']}", "level": "L5", "action": rec.get("action"),
-                    "verification": rec.get("verification_step"), "evidence": by_diag.get(rec["diagnosis_id"], []),
-                }
-            )
+    add_fps_evidence(report, measured, limitations, payload, sources)
     for key in ("radiograph", "multiscene", "gpu_passes"):
         if key in payload:
             report[key] = payload[key]

@@ -255,6 +255,9 @@ def facts(report: dict[str, Any]) -> list[dict[str, Any]]:
         resolution = (entry.get("parameters") or {}).get("analysis_resolution")
         if resolution:
             scope["analysis_resolution"] = resolution
+        moment = entry.get("time") or {}
+        if moment.get("at_s"):
+            scope["clock"], scope["at_s"] = moment["clock"], moment["at_s"]
         if entry["input"] == "seq" and frames is not None:
             scope["frames"] = frames
         out.append(

@@ -88,6 +88,10 @@ def run_audio(args: Any, *, maps: set[str]) -> dict[str, Any]:
         info, acc = accumulate(path, args.audio_start, args.audio_max_seconds)
         result = acc.result()
         entries.append({"media": info, "audio": result})
+        if result["status"] == "ok":
+            entries[-1]["window_s"] = [
+                round(args.audio_start, 3), round(args.audio_start + result["duration_analyzed_s"], 3)
+            ]
         items.append((path, acc, result))
         warnings += _input_warnings(path.name, info)
         if info.get("truncated_file"):

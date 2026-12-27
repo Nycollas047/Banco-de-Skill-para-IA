@@ -21,6 +21,14 @@ def _print_fps_section(fps: dict[str, Any], fps_diag: dict[str, Any] | None = No
             f"  Framerate         : avg {fps['avg_fps']:.1f} FPS | median {fps['median_fps']:.1f} FPS | "
             f"1% low {fps['fps_1_pct_low']:.1f} FPS | 0.1% low {fps['fps_0_1_pct_low']:.1f} FPS"
         )
+        generation = fps.get("frame_generation")
+        if generation:
+            shown = generation["displayed_fps"]
+            print(
+                f"  Displayed         : {'unknown' if shown is None else format(shown, '.1f') + ' FPS'} with "
+                f"{generation['generated_frames']} generated frames ({', '.join(generation['technologies'])}); "
+                "the figures here are application frames"
+            )
         print(
             f"  Worst-frame mean  : 1% low {fps['fps_1_pct_low_mean_worst']:.1f} FPS | "
             f"0.1% low {fps['fps_0_1_pct_low_mean_worst']:.1f} FPS"

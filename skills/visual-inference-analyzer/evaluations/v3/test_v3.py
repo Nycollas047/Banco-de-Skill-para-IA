@@ -160,7 +160,7 @@ def test_every_conclusion_points_to_a_measurement(tmp_path: Path, case: str) -> 
     _run(*images, "--report", out, "--json")
     report = json.loads(out.read_text())
     ids = _all_ids(report)
-    assert report["schema_version"] == "3.0"
+    assert report["schema_version"] == "3.1"
     assert report["unresolved_evidence"] == []
     for key in ("interpretations", "inferences", "diagnostics", "recommendations"):
         for entry in report[key]:

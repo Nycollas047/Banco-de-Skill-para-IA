@@ -17,7 +17,7 @@ description: >-
 
 # Visual Inference Analyzer
 
-Version 5.1.4 · Lightweight pure NumPy + Pillow perceptual QA, 5-layer diagnostics, and validated A/B fidelity
+Version 5.2.0 · Lightweight pure NumPy + Pillow perceptual QA, 5-layer diagnostics, and validated A/B fidelity
 
 Separate **objective pixel measurements** from **human perceptual inference**, execute only the analyzers and maps needed, and translate corroborated signals into concrete project decisions (`P0 / P1 / P2`). Never soften real defects with polite filler, never misread intentional art style as a bug, and never claim `High` confidence when input data or context is insufficient.
 
@@ -27,7 +27,7 @@ Read [visual-inference-theory.md](./references/visual-inference-theory.md) for m
 
 - **Mode A — Single image audit:** Spatial density grid (`detail_gini`, `center_periphery_ratio`, Harris `IP/MP`), lightweight ROI & border HUD check, photometric/Otsu bimodality/clipping, directional oversharpening + noise-vs-detail separation, and 5-layer diagnostics (`P0/P1/P2`).
 - **Mode B — A/B comparison (2+ images):** First image is the `100%` reference. Enforces a **Geometric Parity Guard** (`> 2%` aspect-ratio delta refuses silent stretched pixel diff under default `--align-mode error`), supports optional translational auto-alignment (`--auto-align`, refusing SSIM if alignment fails), computes relative interest-point retention (`%`), strictly monotonic `float64` `PSNR` (`null` + `psnr_infinite=true` when bit-identical), luma/chroma `MAE`, `SSIM-lite`, `% changed`, and both `oversharpening_inflation_warning` (`<= ref` pixels) and `upscaled_oversharpening_warning` (`> ref` pixels).
-- **Mode C — Temporal / FPS CSV Telemetry (`--fps-csv`):** Parses real frametime CSV logs (**PresentMon**, **CapFrameX**, **MangoHud**, or generic CSVs) standalone or alongside images. A log that mixes programs or swap chains is refused until one is chosen with `--fps-process`; a frametime unit is taken from the header or the log's fps column, and an implausible one is refused (`avg/median/1%/0.1% low FPS`, `p99/p99.9 ms`, stutter spikes, pacing CV, video-container caveat). Video and frame sequences have their own experimental path (see *Video and sequences* below). Never infer runtime FPS, temporal shimmer, TAA smearing, or stutter from a single static image (`temporal confidence = 0.0 / Low`).
+- **Mode C — Temporal / FPS CSV Telemetry (`--fps-csv`):** Parses real frametime CSV logs (**PresentMon**, **CapFrameX**, **MangoHud**, or generic CSVs) standalone or alongside images. A log that mixes programs or swap chains is refused until one is chosen with `--fps-process`; a frametime unit is taken from the header or the log's fps column, and an implausible one is refused (`avg/median/1%/0.1% low FPS`, `p99/p99.9 ms`, stutter spikes, pacing CV, video-container caveat). When `FrameType` marks generated frames, the figures count application frames and `displayed_fps` is given apart; PresentMon has no mark for NVIDIA DLSS frame generation, so never say generation was off. `--video` takes a log beside it: one report, two clocks, **not synchronized**. Video and frame sequences have their own experimental path (see *Video and sequences* below). Never infer runtime FPS, temporal shimmer, TAA smearing, or stutter from a single static image (`temporal confidence = 0.0 / Low`).
 
 ## Read this first
 

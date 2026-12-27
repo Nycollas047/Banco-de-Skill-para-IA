@@ -94,6 +94,22 @@ _PROGRAM_COLS = ("application", "processname", "appname")
 _PID_COLS = ("processid", "pid")
 _SWAPCHAIN_COLS = ("swapchainaddress", "swapchain")
 
+# FrameType values PresentMon writes for frames a generator created (PresentMon/CsvOutput.cpp). It has no value
+# for NVIDIA DLSS frame generation, so their absence does not show that generation was off.
+_GENERATED_TYPES = {"intelxessfg": "Intel XeSS-FG", "amdafmf": "AMD AFMF", "amdfsrfg": "AMD FSR-FG"}
+_FRAME_TYPE_COLS = ("frametype",)
+# Interval from one application frame to the next (0 or NA on a generated row)
+_APPLICATION_COLS = ("msbetweenappstart", "frametime")
+# Time each displayed frame stayed on screen or came after the previous one
+_DISPLAY_COLS = ("msbetweendisplaychange", "displayedtime")
+# Columns that date each frame; the unit is read from the data
+_TIME_COLS = (
+    "timeinseconds", "cpustarttimeinseconds", "cpustarttime", "cpustarttimeinms", "timeinms", "timeinqpc",
+    "cpustartqpctime", "cpustartqpctimeinms", "timestampms", "elapsed", "times", "time",
+)
+_SECONDS_PER_UNIT = (1.0, 1e-3, 1e-6, 1e-7, 1e-9)
+_LISTED_EVENTS = 20
+
 # Standard video/YouTube container frame rates (fps)
 _VIDEO_CADENCES_FPS: tuple[float, ...] = (
     23.976,
@@ -237,21 +253,48 @@ def _runs(keys: list[Any]) -> int:
     return sum(1 for i, key in enumerate(keys) if i == 0 or key != keys[i - 1])
 
 
-def _describe_streams(rows: list[tuple[str, str, str, float]]) -> str:
+def _number_or_nan(row: list[str], index: int | None, delimiter: str) -> float:
+    """Any finite number, zero included; NaN when the cell is absent or not a number."""
+    if index is None or index >= len(row):
+        return math.nan
+    text = row[index].strip()
+    if delimiter == ";" and "," in text and "." not in text:
+        text = text.replace(",", ".")
+    try:
+        value = float(text)
+    except ValueError:
+        return math.nan
+    return value if math.isfinite(value) else math.nan
+
+
+def _frame_times(stamps: list[float], frametimes: np.ndarray, column: str | None) -> tuple[np.ndarray, str]:
+    """Seconds from the first frame, from the time column when it agrees with the frame times."""
+    if column is not None and len(stamps) > 2:
+        times = np.asarray(stamps, dtype=np.float64)
+        steps = np.diff(times)
+        if np.isfinite(times).all() and (steps >= 0).all() and (steps > 0).any():
+            seconds_per_unit = float(np.median(frametimes)) / 1000.0 / float(np.median(steps[steps > 0]))
+            for factor in _SECONDS_PER_UNIT:
+                if 0.5 <= seconds_per_unit / factor <= 2.0:
+                    return (times - times[0]) * factor, column
+    return np.cumsum(frametimes / 1000.0) - frametimes[0] / 1000.0, "sum of frame times"
+
+
+def _describe_streams(rows: list[tuple]) -> str:
     groups: dict[tuple[str, str, str], list[float]] = {}
-    for app, pid, chain, ft_ms in rows:
+    for app, pid, chain, ft_ms, *_ in rows:
         groups.setdefault((app, pid, chain), []).append(ft_ms)
     parts = []
     for (app, pid, chain), values in sorted(groups.items(), key=lambda item: -len(item[1]))[:6]:
         ids = ", ".join(x for x in (f"PID {pid}" if pid else "", f"swap chain {chain}" if chain else "") if x)
-        parts.append(f"{app or 'unnamed'} ({ids}: {len(values)} frames, ~{1000.0 / float(np.mean(values)):.0f} FPS)")
+        known = [v for v in values if math.isfinite(v) and v > 0]
+        rate = f", ~{1000.0 / float(np.mean(known)):.0f} FPS" if known else ""
+        parts.append(f"{app or 'unnamed'} ({ids}: {len(values)} frames{rate})")
     return "; ".join(parts)
 
 
-def _one_stream(
-    rows: list[tuple[str, str, str, float]], process: str | None
-) -> tuple[list[float], str | None, str | None]:
-    """Keep the frames of one program. Returns (frametimes, warning, error)."""
+def _one_stream(rows: list[tuple], process: str | None) -> tuple[list[tuple], str | None, str | None]:
+    """Keep the frames of one program. Returns (rows, warning, error)."""
     total = len(rows)
     note = None
     if process is not None:
@@ -276,7 +319,7 @@ def _one_stream(
             "(restart, resolution or window change); they are counted together."
         )
         note = f"{note} {chains}" if note else chains
-    return [row[3] for row in rows], note, None
+    return rows, note, None
 
 
 def _select_value_column(
@@ -485,6 +528,33 @@ def analyze_fps_csv(
         )
 
     detected_format = _classify_format(headers, preamble, source_hint)
+    dropped_invalid = 0
+    data_lines = [ln for ln in lines[header_idx + 1 :] if not _is_comment_line(ln)]
+    identity = [_column(headers, names) for names in (_PROGRAM_COLS, _PID_COLS, _SWAPCHAIN_COLS)]
+    fps_idx = _column(headers, _FPS_COLS) if mode != "fps" else None
+    records = [row for row in csv.reader(data_lines, delimiter=delim) if row]
+
+    type_idx = _column(headers, _FRAME_TYPE_COLS)
+    kinds_seen = {_norm_col(row[type_idx]) for row in records if type_idx < len(row)} if type_idx is not None else set()
+    technologies = sorted(_GENERATED_TYPES[kind] for kind in kinds_seen & set(_GENERATED_TYPES))
+    display_idx = _column(headers, _DISPLAY_COLS)
+    time_idx = _column(headers, _TIME_COLS)
+    if technologies:
+        # Only the application interval says how often the program rendered a frame.
+        app_idx = _column(headers, _APPLICATION_COLS)
+        if app_idx is None:
+            return _unmeasurable_result(
+                status="unmeasurable",
+                error=(
+                    f"The log holds frames generated by {', '.join(technologies)} but no application interval "
+                    "(MsBetweenAppStart, or FrameTime of the PresentMon 2 metrics), so application frames cannot be "
+                    "timed apart from generated ones. Capture again with that column."
+                ),
+                detected_format=detected_format,
+                warnings_list=warnings_list,
+            )
+        col_idx, col_name, mode, fps_idx = app_idx, headers[app_idx].strip(), "ms", None
+
     derived_from_fps = mode == "fps"
     if derived_from_fps:
         warnings_list.append(
@@ -492,22 +562,18 @@ def analyze_fps_csv(
             "FPS columns are often window-averaged and may underreport micro-stutters and 1%/0.1% lows."
         )
 
-    dropped_invalid = 0
-    data_lines = [ln for ln in lines[header_idx + 1 :] if not _is_comment_line(ln)]
-    identity = [_column(headers, names) for names in (_PROGRAM_COLS, _PID_COLS, _SWAPCHAIN_COLS)]
-    fps_idx = _column(headers, _FPS_COLS) if mode != "fps" else None
-
-    parsed: list[tuple[str, str, str, float]] = []  # program, pid, swap chain, raw value
+    parsed: list[tuple] = []  # program, pid, swap chain, raw value, generated, display ms, time stamp
     fps_pairs: list[tuple[float, float]] = []
-    for row in csv.reader(data_lines, delimiter=delim):
-        if not row:
-            continue
+    for row in records:
+        generated = bool(technologies) and type_idx < len(row) and _norm_col(row[type_idx]) in _GENERATED_TYPES
         val = _parse_positive_float(row[col_idx], delim) if col_idx < len(row) else None
-        if val is None:
+        if val is None and not technologies:
             dropped_invalid += 1
             continue
         ids = tuple(row[i].strip() if i is not None and i < len(row) else "" for i in identity)
-        parsed.append((ids[0], ids[1], ids[2], val))
+        shown = _number_or_nan(row, display_idx, delim)
+        stamp = _number_or_nan(row, time_idx, delim)
+        parsed.append((ids[0], ids[1], ids[2], math.nan if val is None or generated else val, generated, shown, stamp))
         if fps_idx is not None and fps_idx < len(row):
             other = _parse_positive_float(row[fps_idx], delim)
             if other is not None:
@@ -535,19 +601,38 @@ def analyze_fps_csv(
         if declared is None and measured is not None and measured != (1000.0 if mode == "s" else 1.0):
             warnings_list.append(f"'{col_name}' was read as {_UNIT_NAMES[measured]}, the unit its fps column agrees with.")
 
-    rows = [(a, p, c, v * factor if mode != "fps" else 1000.0 / v) for a, p, c, v in parsed]
-    rows = [row for row in rows if math.isfinite(row[3]) and row[3] > 0.0]
-    dropped_invalid += len(parsed) - len(rows)
+    rows = [(a, p, c, v * factor if mode != "fps" else 1000.0 / v, *rest) for a, p, c, v, *rest in parsed]
+    if not technologies:
+        finite = [row for row in rows if math.isfinite(row[3]) and row[3] > 0.0]
+        dropped_invalid += len(rows) - len(finite)
+        rows = finite
 
     frametimes: list[float] = []
+    generation: dict[str, Any] | None = None
+    stamps: list[float] = []
     if rows:
-        frametimes, note, problem = _one_stream(rows, process)
+        rows, note, problem = _one_stream(rows, process)
         if problem:
             return _refuse(problem)
         if note:
             warnings_list.append(note)
-        median = float(np.median(frametimes))
-        if not _PLAUSIBLE_MEDIAN_MS[0] <= median <= _PLAUSIBLE_MEDIAN_MS[1]:
+        timed = [row for row in rows if not row[4] and math.isfinite(row[3]) and row[3] > 0.0]
+        frametimes = [row[3] for row in timed]
+        stamps = [row[6] for row in timed]
+        if technologies:
+            made = sum(1 for row in rows if row[4])
+            dropped_invalid += len(rows) - made - len(timed)
+            shown = [row[5] for row in rows if math.isfinite(row[5]) and row[5] > 0.0]
+            generation = {
+                "technologies": technologies,
+                "application_frames": len(timed),
+                "generated_frames": made,
+                "application_column": col_name,
+                "display_column": headers[display_idx].strip() if display_idx is not None else None,
+                "displayed_fps": _safe_float(1000.0 / float(np.mean(shown)), ndigits=2) if shown else None,
+            }
+        median = float(np.median(frametimes)) if frametimes else None
+        if median is not None and not _PLAUSIBLE_MEDIAN_MS[0] <= median <= _PLAUSIBLE_MEDIAN_MS[1]:
             return _refuse(
                 f"Column '{col_name}' gives a median frame time of {median:g} ms ({1000.0 / median:g} FPS), "
                 "which is not plausible: the unit is probably not the one assumed. Name the unit in the header "
@@ -588,11 +673,29 @@ def analyze_fps_csv(
     low_mean_1 = 1000.0 / float(slowest[: max(1, n // 100)].mean())
     low_mean_01 = 1000.0 / float(slowest[: max(1, n // 1000)].mean())
 
+    times, time_source = _frame_times(stamps, ft, headers[time_idx].strip() if time_idx is not None else None)
+
     # Stutter detection: frames exceeding max(1.95 * median, median + 10 ms)
     # Catches both 2x VSync frame drops (e.g. 33.3ms at 60fps) and large hitches at high FPS.
     stutter_threshold_ms = max(1.95 * med_ft, med_ft + 10.0)
     stutter_count = int(np.sum(ft > stutter_threshold_ms))
     stutter_pct = 100.0 * float(stutter_count) / float(n)
+
+    slow = np.flatnonzero(ft > stutter_threshold_ms)
+    listed = sorted(slow[np.argsort(-ft[slow], kind="stable")][:_LISTED_EVENTS].tolist())
+
+    if generation is not None:
+        shown = generation["displayed_fps"]
+        rate = f"{shown:g} FPS were displayed" if shown is not None else "the log has no column that gives the displayed rate"
+        warnings_list.append(
+            f"{generation['generated_frames']} frames were generated by {', '.join(technologies)}. The FPS, low "
+            f"percentiles and stutter figures count application frames only ({avg_fps:.2f} FPS); {rate}."
+        )
+    elif type_idx is not None:
+        warnings_list.append(
+            "FrameType marks no generated frame. PresentMon marks Intel XeSS-FG, AMD AFMF and AMD FSR-FG when they "
+            "report it and has no value for NVIDIA DLSS frame generation, so this does not show that it was off."
+        )
 
     if dropped_invalid > 0:
         warnings_list.append(
@@ -649,6 +752,18 @@ def analyze_fps_csv(
         "min_frametime_ms": _safe_float(min_ft, ndigits=3),
         "max_frametime_ms": _safe_float(max_ft, ndigits=3),
         "frame_pacing_cv": _safe_float(cv, ndigits=5),
+        **({
+            "displayed_fps": generation["displayed_fps"],
+            "generated_frame_count": generation["generated_frames"],
+            "frame_generation": generation,
+        } if generation is not None else {}),
+        "time_source": time_source,
+        "log_span_s": _safe_float(float(times[-1]), ndigits=3),
+        "slowest_frame_at_s": _safe_float(float(times[int(np.argmax(ft))]), ndigits=3),
+        "stutter_events": [
+            {"at_s": _safe_float(float(times[i]), ndigits=3), "frametime_ms": _safe_float(float(ft[i]), ndigits=3)}
+            for i in listed
+        ],
         "warnings": warnings_list,
         "error": None,
     }

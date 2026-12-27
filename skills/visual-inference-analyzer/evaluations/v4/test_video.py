@@ -183,7 +183,7 @@ def test_long_tables_are_shortened_on_stdout_and_complete_in_the_file(tmp_path):
     [
         (["--motion"], "motion_needs_sequence"),
         (["--video-start", "1"], "video_required"),
-        (["--video", "x.mp4", "--fps-csv", "f.csv"], "video_exclusive"),
+        (["--video", "x.mp4", "--radiograph", "r.png"], "video_exclusive"),
         (["--video", "x.mp4", "--probe-only", "--summary"], "video_exclusive"),
         (["--video", "x.mp4", "--exclude-rect", "0,0,10,10"], "unsupported_option"),
         (["--video", "x.mp4", "--video-max-frames", "2"], "bad_video_option"),
@@ -199,7 +199,7 @@ def test_option_mixes_that_would_be_ignored_are_refused(extra, code):
 def test_plan_for_video_and_for_frames_with_motion():
     video = run_cli(["--plan", "--video", "x.mp4"], expect_json=True).payload["plan"]
     assert set(video["selected"]) <= {"media_probe", "motion"}
-    assert video["skipped"]["spatial"] == "--video runs alone"
+    assert video["skipped"]["spatial"] == "--video takes only a frametime log beside it"
     folder = run_cli(["--plan", "--frames", "x", "--motion"], expect_json=True).payload["plan"]
     assert set(folder["selected"]) == {"motion"}
     plain = run_cli(["--plan", "--frames", "x"], expect_json=True).payload["plan"]

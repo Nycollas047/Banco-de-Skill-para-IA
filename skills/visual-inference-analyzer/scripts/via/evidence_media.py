@@ -10,7 +10,7 @@ import hashlib
 import json
 from typing import Any
 
-from via.evidence import SCHEMA_VERSION
+from via.evidence import SCHEMA_VERSION, _REGISTRY, add_fps_evidence
 
 # metric: (unit, meaning used for L2 or None)
 _SEQUENCE = {
@@ -161,6 +161,45 @@ def _conclusions(measurements: list[dict[str, Any]]) -> tuple[list, list, list]:
     return inferences, diagnostics, recommendations
 
 
+def _date(entry: dict[str, Any], clock: str, window: list[float], at_s: list[float] | None, partial: bool = False) -> None:
+    entry["time"] = {"clock": clock, "start_s": window[0], "end_s": window[1]}
+    if at_s:
+        entry["time"]["at_s"] = at_s
+        if partial:
+            entry["time"]["only_some_listed"] = True
+
+
+def _audio_moments(audio: dict[str, Any], start: float) -> dict[str, list[float]]:
+    """Times of the audio events, moved to the clock of the file the window was cut from."""
+    found = {
+        "clipping.runs": (audio.get("clipping") or {}).get("first_times_s", []),
+        "silence.total_s": [part["start_s"] for part in (audio.get("silence") or {}).get("segments", [])],
+        "onsets.count": [onset["t_s"] for onset in (audio.get("onsets") or {}).get("first", [])],
+    }
+    return {key: [round(start + t, 3) for t in times] for key, times in found.items()}
+
+
+def _add_times(measurements: list[dict[str, Any]], payload: dict[str, Any]) -> None:
+    """Say when each measurement applies. Container facts describe the whole file and stay undated."""
+    timeline = payload.get("timeline")
+    sounds: dict[str, tuple[list[float], dict[str, Any]]] = {}
+    if payload.get("mode") == "audio":
+        entries = payload.get("files") or [payload]
+        for index, entry in enumerate(entries, start=1):
+            if entry.get("window_s"):
+                sounds["audio" if len(entries) == 1 else f"audio{index}"] = (entry["window_s"], entry["audio"])
+    elif payload.get("audio") and payload.get("audio_window_s"):
+        sounds["audio"] = (payload["audio_window_s"], payload["audio"])
+    for entry in measurements:
+        source, name = entry["input"], entry["name"]
+        if source in ("seq", "av") and timeline:
+            moments = timeline["moments"].get(name) if source == "seq" else None
+            _date(entry, timeline["clock"], [timeline["start_s"], timeline["end_s"]], moments, name in timeline["partial"])
+        elif source in sounds:
+            window, audio = sounds[source]
+            _date(entry, "audio", window, _audio_moments(audio, window[0]).get(name))
+
+
 def build_media_report(payload: dict[str, Any], sources: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
     """Pure function of a ``sequence`` or ``audio`` mode payload and the facts of its files."""
     build = _Builder()
@@ -234,6 +273,7 @@ def build_media_report(payload: dict[str, Any], sources: dict[str, dict[str, Any
                     continue
                 build.add("av", metric, _get(sync, metric), unit, "audio-video relation (references/audio_analysis.md)", "analyzed window", lossy=False)
 
+    _add_times(build.measurements, payload)
     meanings = {**_SEQUENCE, **_AUDIO, **_AV}
     interpretations = [
         {"id": f"L2-{m['id']}", "level": "L2", "statement": meanings[m["name"]][1], "evidence": [m["id"]]}
@@ -244,18 +284,33 @@ def build_media_report(payload: dict[str, Any], sources: dict[str, dict[str, Any
         digest = (sources or {}).get(entry["id"], {}).get("sha256")
         if digest:
             entry["sha256"] = digest
+    inferences, diagnostics, recommendations = _conclusions(build.measurements)
+    # A log given with the video is measured by the same code as a log alone, on its own clock.
+    logged: dict[str, dict[str, Any]] = {}
+    extra: dict[str, Any] = {
+        "input": inputs, "artifacts": artifacts, "diagnostics": diagnostics, "recommendations": recommendations,
+        "unresolved_evidence": [],
+    }
+    add_fps_evidence(extra, logged, limitations, payload, sources)
+    interpretations += [
+        {"id": f"L2-{m['id']}", "level": "L2", "statement": _REGISTRY[m["name"]][2], "evidence": [m["id"]]}
+        for m in logged.values()
+        if _REGISTRY.get(m["name"], (None, None, None))[2] and m["reliability"]["level"] != "insufficient"
+    ]
     report: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
         "analysis_id": "",
         "generator": {"version": payload.get("version"), "algorithms": {"sequence": 1, "audio": 1, "av_sync": 1, "evidence": 1}},
         "input": inputs,
-        "measurements": build.measurements,
+        "measurements": build.measurements + list(logged.values()),
         "interpretations": interpretations,
-        **dict(zip(("inferences", "diagnostics", "recommendations"), _conclusions(build.measurements))),
+        "inferences": inferences,
+        "diagnostics": diagnostics,
+        "recommendations": recommendations,
         "comparisons": comparisons,
         "limitations": list(dict.fromkeys(limitations)),
         "artifacts": artifacts,
-        "unresolved_evidence": [],
+        "unresolved_evidence": extra["unresolved_evidence"],
         "not_measured": build.absent,
         "confidence": {
             "value": None, "type": "heuristic",
@@ -265,7 +320,7 @@ def build_media_report(payload: dict[str, Any], sources: dict[str, dict[str, Any
         "data_status": "ok" if any(m["input"] != "media" for m in build.measurements) else "insufficient_data",
     }
     seed = json.dumps(
-        [payload.get("version"), [(i["id"], i["name"], i.get("sha256")) for i in inputs], [(m["id"], m["value"]) for m in build.measurements]],
+        [payload.get("version"), [(i["id"], i["name"], i.get("sha256")) for i in inputs], [(m["id"], m["value"]) for m in report["measurements"]]],
         sort_keys=True, default=str,
     )
     report["analysis_id"] = hashlib.sha256(seed.encode("utf-8")).hexdigest()[:16]

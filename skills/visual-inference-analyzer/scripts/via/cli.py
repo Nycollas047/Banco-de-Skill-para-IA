@@ -550,14 +550,13 @@ def _check_media_options(args: argparse.Namespace) -> None:
             raise ValidationError("bad_video_option", "With --video the audio window follows the video window.")
         if args.probe_only and (args.audio is not None or args.av_sync):
             raise ValidationError("video_exclusive", "--probe-only reads metadata only: drop --audio and --av-sync.")
-        if (
-            args.images or args.frames is not None or args.timestamps is not None
-            or args.fps_csv is not None or args.radiograph is not None
-        ):
+        if args.images or args.frames is not None or args.timestamps is not None or args.radiograph is not None:
             raise ValidationError(
                 "video_exclusive",
-                "--video runs alone: do not mix it with images, frames, timestamps, FPS or radiograph.",
+                "--video takes only a frametime log beside it: do not mix it with images, frames, timestamps or radiograph.",
             )
+        if args.probe_only and args.fps_csv is not None:
+            raise ValidationError("video_exclusive", "--probe-only reads metadata only: drop --fps-csv.")
     elif args.audio is not None:
         if (
             args.images or args.frames is not None or args.timestamps is not None
@@ -684,10 +683,31 @@ def _run_sequence(args: argparse.Namespace) -> int:
         warnings: list[str] = []
         with_audio = args.audio is not None or args.av_sync
         available = TEMPORAL_MAPS + (AUDIO_MAPS[:-1] + AV_MAPS if with_audio else ())
+        if args.fps_csv is not None:
+            available += ("frame_pacing",)
         maps = _media_maps(args, available, warnings)
-        payload.update(registry.load("motion")(args, grid=parse_grid(args.grid), maps=maps))
+        payload.update(registry.load("motion")(args, grid=parse_grid(args.grid), maps=maps - {"frame_pacing"}))
         payload["warnings"] = warnings + payload["warnings"]
+        if args.fps_csv is not None:
+            _add_log(args, payload)
     return _emit_media(args, payload)
+
+
+_TWO_CLOCKS = (
+    "The log and the video use different clocks and were not synchronized: do not match a time in one "
+    "to a moment in the other."
+)
+
+
+def _add_log(args: argparse.Namespace, payload: dict[str, Any]) -> None:
+    """Measure the frametime log given with a video. The two stay side by side, each on its own clock."""
+    samples: list[float] = []
+    result = registry.load("fps")(args.fps_csv, source_hint=args.fps_source, samples=samples, process=args.fps_process)
+    payload["fps"] = result
+    payload["fps_diagnostics"] = build_fps_diagnostics(result, lang=args.lang)
+    if result.get("measurable"):
+        _frame_pacing(args, result, samples)
+    payload["warnings"].append(_TWO_CLOCKS)
 
 
 def _run_audio(args: argparse.Namespace) -> int:

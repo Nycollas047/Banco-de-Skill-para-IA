@@ -362,9 +362,20 @@ analisados.
 
 | Item | Situação |
 |---|---|
-| `.github/workflows/via.yml`: grupo rápido sem FFmpeg (Python 3.10 e 3.13), completo com FFmpeg, semanal | implementado, conferido com `actionlint`; a primeira execução no GitHub ainda precisa ser vista |
+| `.github/workflows/via.yml`: grupo rápido sem FFmpeg (Python 3.10 e 3.13), completo com FFmpeg, semanal | implementado; primeira execução no GitHub passou (run 52165539095) |
 | `benchmarks/compare_performance.py`: tempo e memória contra o commit anterior, falha acima de 1,25x | implementado; testado com uma lentidão proposital |
 | Limite de tempo do teste de desempenho cresce em máquina lenta (nunca diminui) | implementado |
 | Sem FFmpeg, um teste do registro falhava | corrigido |
 
 A tolerância de 25% é ponto de partida: revisar depois de dez execuções.
+
+## Versão 5.2.0 (2026-12-27): quadros gerados e tempo nas evidências (D3, D5)
+
+| Item | Situação |
+|---|---|
+| `FrameType` com quadros gerados: FPS da aplicação e taxa exibida separados; sem intervalo de aplicação, recusa | implementado; testado com logs sintéticos no formato de `PresentMon/CsvOutput.cpp` |
+| `time` nas medidas de vídeo, quadros, áudio e log; instantes de engasgos, repetidos, cortes, picos e sons | implementado, testado; relatório passa a ser 3.1 e o 3.0 continua aceito |
+| `--video` junto com `--fps-csv` num relatório | implementado, testado; **sem sincronização** (fase 5.3) |
+
+Limites: nenhum log real com geração de quadros foi testado; o PresentMon não marca o DLSS Frame Generation;
+o corpus sintético com manifesto, previsto no plano da auditoria para esta fase, não foi feito.

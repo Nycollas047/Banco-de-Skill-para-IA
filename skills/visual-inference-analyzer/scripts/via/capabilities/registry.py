@@ -638,8 +638,8 @@ def plan(
     for cap in CAPABILITIES:
         name = cap.name
         absent = [kind for kind in cap.inputs if not have[kind]]
-        if has_video and name not in ("media_probe", "motion", "audio", "av_sync"):
-            skipped[name] = "--video runs alone"
+        if has_video and name not in ("media_probe", "motion", "audio", "av_sync", "fps"):
+            skipped[name] = "--video takes only a frametime log beside it"
         elif has_audio and not has_video and name != "audio":
             skipped[name] = "--audio runs alone"
         elif has_frames and has_motion and name == "temporal":
