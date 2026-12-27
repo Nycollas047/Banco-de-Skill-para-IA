@@ -9,6 +9,8 @@ import time
 import tracemalloc
 from pathlib import Path
 
+import numpy as np
+
 from fixtures.synthetic_generators import make_rich_scene
 from fixtures.test_helpers import PROJECT_ROOT, SCRIPTS_DIR, run_cli
 
@@ -75,6 +77,19 @@ def test_selective_analyzer_skips_unused_modules(tmp_path: Path) -> None:
     )
 
 
+# Seconds the fixed workload below takes on the machine where the limits were set, rounded up
+_REFERENCE_S = 0.30
+
+
+def _machine_factor() -> float:
+    """How much slower this machine is than the reference one (never below 1). Uses no VIA code."""
+    data = np.random.default_rng(0).random((1080, 1920), dtype=np.float32)
+    start = time.perf_counter()
+    for _ in range(30):
+        np.sort(data, axis=1)
+    return max(1.0, (time.perf_counter() - start) / _REFERENCE_S)
+
+
 def test_runtime_and_memory_budget_720p_and_1080p(tmp_path: Path) -> None:
     """720p & 1080p default analysis must run quickly and well within tight Python memory budgets."""
     p_720 = tmp_path / "scene_720p.png"
@@ -82,18 +97,19 @@ def test_runtime_and_memory_budget_720p_and_1080p(tmp_path: Path) -> None:
     make_rich_scene(1280, 720, seed=42).save(p_720)
     make_rich_scene(1920, 1080, seed=42).save(p_1080)
 
+    factor = _machine_factor()  # a slow or busy machine gets a longer limit, not a false failure
     # End-to-end wall-time budget (baseline was ~0.93s @720p, ~1.05s @1080p; v2.0 should stay well under 4.0s even on loaded CI)
     t0 = time.perf_counter()
     res_720 = run_cli([p_720, "--no-overlay", "--json"])
     elapsed_720 = time.perf_counter() - t0
     assert res_720.returncode == 0, res_720.stderr
-    assert elapsed_720 < 4.0, f"720p single analysis too slow: {elapsed_720:.2f}s"
+    assert elapsed_720 < 4.0 * factor, f"720p single analysis too slow: {elapsed_720:.2f}s (machine factor {factor:.2f})"
 
     t1 = time.perf_counter()
     res_1080 = run_cli([p_1080, "--no-overlay", "--json"])
     elapsed_1080 = time.perf_counter() - t1
     assert res_1080.returncode == 0, res_1080.stderr
-    assert elapsed_1080 < 5.0, f"1080p single analysis too slow: {elapsed_1080:.2f}s"
+    assert elapsed_1080 < 5.0 * factor, f"1080p single analysis too slow: {elapsed_1080:.2f}s (machine factor {factor:.2f})"
 
     # Measure in-process tracemalloc peak for 1080p default analysis (baseline was 79.2 MB; v2.0 budget < 90 MB)
     probe = "\n".join(

@@ -357,3 +357,14 @@ Testes: 498 aprovados. Comparação com a 5.1.1: diferenças só dos dois campos
 Limite conhecido: o aviso de corte depende da mensagem do `ffprobe`. Um arquivo cortado exatamente entre
 dois quadros, sem mensagem, continua sem aviso. Para pasta de quadros, o SHA-256 é um resumo dos arquivos
 analisados.
+
+## Versão 5.1.4 (2026-12-27): testes automáticos (D8)
+
+| Item | Situação |
+|---|---|
+| `.github/workflows/via.yml`: grupo rápido sem FFmpeg (Python 3.10 e 3.13), completo com FFmpeg, semanal | implementado, conferido com `actionlint`; a primeira execução no GitHub ainda precisa ser vista |
+| `benchmarks/compare_performance.py`: tempo e memória contra o commit anterior, falha acima de 1,25x | implementado; testado com uma lentidão proposital |
+| Limite de tempo do teste de desempenho cresce em máquina lenta (nunca diminui) | implementado |
+| Sem FFmpeg, um teste do registro falhava | corrigido |
+
+A tolerância de 25% é ponto de partida: revisar depois de dez execuções.

@@ -17,7 +17,7 @@ description: >-
 
 # Visual Inference Analyzer
 
-Version 5.1.3 · Lightweight pure NumPy + Pillow perceptual QA, 5-layer diagnostics, and validated A/B fidelity
+Version 5.1.4 · Lightweight pure NumPy + Pillow perceptual QA, 5-layer diagnostics, and validated A/B fidelity
 
 Separate **objective pixel measurements** from **human perceptual inference**, execute only the analyzers and maps needed, and translate corroborated signals into concrete project decisions (`P0 / P1 / P2`). Never soften real defects with polite filler, never misread intentional art style as a bug, and never claim `High` confidence when input data or context is insufficient.
 

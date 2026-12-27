@@ -1,10 +1,10 @@
 ================================================================================
-VISUAL INFERENCE ANALYZER v5.1.3 — GUIA PRATICO DE USO
+VISUAL INFERENCE ANALYZER v5.1.4 — GUIA PRATICO DE USO
 ================================================================================
 
 1. VISAO GERAL RAPIDA E REQUISITOS
 --------------------------------------------------------------------------------
-O Visual Inference Analyzer (v5.1.3) e uma ferramenta leve de diagnostico visual
+O Visual Inference Analyzer (v5.1.4) e uma ferramenta leve de diagnostico visual
 para jogos (3D realista, estilizado, pixel art, cel-shading, retro/low-poly),
 fotografias reais, ilustracoes e interfaces (UI/HUD), sem dependencia de IA
 pesada, OpenCV ou SciPy.
@@ -353,8 +353,14 @@ Para executar categorias especificas:
   pytest -v evaluations/stress/        # 4K, banners extremos, 8x8 e streaming
   pytest -v evaluations/calibration/   # Gabarito de regressao v2.1 (ondas 1 e 2)
 
-Resultado esperado na v5.1.3: nenhum teste falha. Sem FFmpeg, alguns testes de
+Resultado esperado na v5.1.4: nenhum teste falha. Sem FFmpeg, alguns testes de
 video e audio podem ser pulados.
+
+No GitHub (.github/workflows/via.yml) os testes rodam sozinhos a cada envio:
+rapidos sem FFmpeg, todos com FFmpeg na main e uma vez por semana, e uma
+comparacao de tempo e memoria com a versao anterior (falha acima de 25%).
+A mesma comparacao pode ser feita no seu computador (Linux ou macOS):
+  python benchmarks/compare_performance.py --baseline PASTA_DA_VERSAO_ANTIGA
 
 
 NOVIDADES DA 5.1 - GUIA DE CORES PARA SHADER

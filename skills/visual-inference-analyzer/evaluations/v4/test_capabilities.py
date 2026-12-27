@@ -58,7 +58,13 @@ def test_every_capability_matches_the_schema() -> None:
 
 def test_every_runner_can_be_loaded() -> None:
     for cap in registry.CAPABILITIES:
-        assert callable(registry.load(cap.name)), cap.name
+        if registry.missing_requirements(cap):
+            # FFmpeg is optional: without it the capability must refuse, not break.
+            with pytest.raises(ValidationError) as error:
+                registry.load(cap.name)
+            assert error.value.code == "capability_unavailable", cap.name
+        else:
+            assert callable(registry.load(cap.name)), cap.name
 
 
 def test_analyzer_names_come_from_the_registry() -> None:
