@@ -55,6 +55,8 @@ _REGISTRY: dict[str, tuple[str, str, str | None, str]] = {
     "tone.median_delta": ("0-1", "candidate median luma minus reference", "Positive: B is encoded brighter.", "tone"),
     "tone.local_contrast_delta": ("0-1", "candidate minus reference local contrast", None, "tone"),
     "tone.histogram_distance": ("0-1", "Hellinger distance of luma histograms", "0 = same tonal distribution.", "tone"),
+    "vignette.corner_to_center_ratio": ("ratio", "median luma of four corners / median luma of the centre", "Below 1 = corners darker than the centre; the content or a vignette can do it.", "tone"),
+    "vignette.ratio_delta": ("ratio", "candidate minus reference corner-to-centre ratio", "Negative: corners got darker relative to the centre.", "tone"),
     "integrity.resampled": ("boolean", "periodic interpolation trace or repeated pixels on both axes", "True = probably resampled at least once; false does not rule out 2x or earlier resizes.", "preconditions"),
     "integrity.levels_used_pct": ("%", "share of the available levels used between the darkest and brightest values", "Low = posterized, quantized or flat art.", "preconditions"),
     "integrity.hard_step_pct": ("%", "slanted strong edges that jump in one pixel", "High = no anti-aliasing: aliasing, pixel art or text.", "detail"),
@@ -89,14 +91,14 @@ _REGION_METRICS = {
 _CATEGORY_BY_SECTION = {
     "spatial": "detail", "photometric": "tone", "sharpness": "sharpness", "color": "color",
     "roi": "detail", "fidelity": "fidelity", "hdr": "hdr", "neutral_sample": "color",
-    "camera_exif": "metadata", "tone": "tone", "chroma": "color", "ssim": "fidelity", "integrity": "preconditions", "structure": "detail", "edge": "detail", "frequency": "detail", "registration": "metadata", "preconditions": "metadata", "geometry": "metadata", "input": "metadata",
+    "camera_exif": "metadata", "tone": "tone", "chroma": "color", "ssim": "fidelity", "vignette": "tone", "integrity": "preconditions", "structure": "detail", "edge": "detail", "frequency": "detail", "registration": "metadata", "preconditions": "metadata", "geometry": "metadata", "input": "metadata",
 }
 
 _SECTION_SOURCE = {
     "sharpness": "oversharpening", "photometric": "tonal_and_light", "fidelity": "pixel_diff_vs_ref",
     "roi": "roi", "color": "color", "hdr": "hdr", "neutral_sample": "neutral_sample",
     "camera_exif": "camera_exif", "edge": "edges", "integrity": "integrity", "structure": "structure",
-    "frequency": "frequency", "registration": "registration", "tone": "tone", "chroma": "chroma", "ssim": "ssim",
+    "frequency": "frequency", "registration": "registration", "tone": "tone", "chroma": "chroma", "ssim": "ssim", "vignette": "vignette",
 }
 
 _ARTIFACTS = {
@@ -321,8 +323,11 @@ def build_report(payload: dict[str, Any], environment: dict[str, Any] | None = N
                 {
                     "reference": "img1", "candidate": image_id, "comparability": diff["comparability"],
                     "most_different_regions": diff.get("region_differences", [])[:3],
+                    **({"same_camera_declared": True} if payload.get("same_camera") else {}),
                 }
             )
+        if metrics.get("scene"):
+            report["input"][-1]["declared_scene"] = metrics["scene"]
         if metrics.get("goals"):
             report.setdefault("goals", []).append({"input": image_id, **metrics["goals"]})
         for kind, path in (metrics.get("artifacts") or {}).items():
@@ -379,7 +384,7 @@ def build_report(payload: dict[str, Any], environment: dict[str, Any] | None = N
                     "verification": rec.get("verification_step"), "evidence": by_diag.get(rec["diagnosis_id"], []),
                 }
             )
-    for key in ("radiograph", "multiscene"):
+    for key in ("radiograph", "multiscene", "gpu_passes"):
         if key in payload:
             report[key] = payload[key]
 
@@ -407,6 +412,13 @@ def build_report(payload: dict[str, Any], environment: dict[str, Any] | None = N
     return report
 
 
+KEY_MEASUREMENTS = (
+    "photometric.crushed_blacks_pct", "photometric.blown_highlights_pct", "photometric.effective_contrast_p99_p01",
+    "photometric.mean_saturation", "photometric.normalized_warmth_index", "photometric.entropy_bits",
+    "sharpness.blur_score", "color.banding_region_pct",
+)
+
+
 def summarize(report: dict[str, Any]) -> dict[str, Any]:
     """Small view for agents: verdicts and diagnoses without the measurement list."""
     return {
@@ -427,6 +439,13 @@ def summarize(report: dict[str, Any]) -> dict[str, Any]:
         "diagnostics": [
             {k: d[k] for k in ("id", "severity", "status", "heuristic_score", "hypothesis")} for d in report["diagnostics"]
         ],
+        "key_measurements": {
+            i["id"]: {
+                m["name"]: m["value"] for m in report["measurements"]
+                if m["input"] == i["id"] and m["id"].split(":", 1)[1] in KEY_MEASUREMENTS
+            }
+            for i in report["input"]
+        },
         "measurement_count": len(report["measurements"]),
     }
 

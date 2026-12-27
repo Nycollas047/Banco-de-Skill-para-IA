@@ -466,6 +466,8 @@ def _distribution_refusal(ctx: ImageContext) -> str | None:
     if not ctx.diff_allowed:
         return "Not compared: the images have different aspect ratios."
     verdict = pair_verdict(ctx)["verdict"]
+    if ctx.options.args.same_camera and verdict == "not_matched":
+        return None  # the caller vouches for the camera; only whole-frame distributions are subtracted
     return f"Not compared: the pair is {verdict}." if verdict in ("not_matched", "insufficient_data") else None
 
 
@@ -613,3 +615,20 @@ def run_goals(ctx: ImageContext) -> None:
 
     assert ctx.options.goals is not None
     ctx.metrics["goals"] = evaluate_goals(ctx.options.goals, (ctx.metrics.get("regions") or {}).get("items", []))
+
+
+def run_vignette(ctx: ImageContext) -> None:
+    """Corner-to-centre brightness and, from the second image on, how it moved."""
+    from via.analyzers import vignette
+
+    result = vignette.measure_vignette(ctx.cache.luma_f32, exclude_mask=ctx.exclude_mask)
+    if ctx.mode == "comparison":
+        if ctx.index == 0:
+            ctx.reference.vignette = result
+            if ctx.reference.luma is None:
+                ctx.reference.luma = ctx.cache.luma_f32.copy()
+        elif refusal := _distribution_refusal(ctx):
+            result = {**result, "ratio_delta": None, "comparison_note": refusal}
+        else:
+            result = {**result, **vignette.compare_vignette(ctx.reference.vignette, result)}
+    ctx.metrics["vignette"] = result

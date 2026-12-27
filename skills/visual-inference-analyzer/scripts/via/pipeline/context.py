@@ -52,6 +52,7 @@ class Reference:
     tone: dict[str, Any] | None = None
     chroma: dict[str, Any] | None = None
     rgb: np.ndarray | None = None
+    vignette: dict[str, Any] | None = None
     metrics: dict[str, Any] | None = None
 
 

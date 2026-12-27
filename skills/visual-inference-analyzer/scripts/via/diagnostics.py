@@ -798,7 +798,15 @@ def build_diagnostics(
             codec_grid = bool((metrics.get("input_quality") or {}).get("suspected_prior_compression"))
             # An 8 px codec grid makes ringing look like sharpening halos: same downgrade as stylized art.
             why = f"under stylized '{style}' prior" if is_zoom_required_style else "next to an 8 px compression grid"
-            if is_zoom_required_style or codec_grid:
+            mostly_dense = (sharp.get("overshoot_in_dense_texture_pct") or 0.0) >= 60.0
+            # One frame cannot tell leaf cutouts from sharpening, so only the caller's declaration lowers it.
+            dense = (
+                mostly_dense and bool(metrics.get("declared_foliage"))
+                and not metrics.get("oversharpening_inflation_warning")
+            )
+            if dense and not (is_zoom_required_style or codec_grid):
+                why = "concentrated in dense fine texture (foliage cutouts, pixel textures)"
+            if is_zoom_required_style or codec_grid or dense:
                 # 1.2: Never emit automatic P0/P1 oversharpening defect verdict for pixel_art/cel_npr/painterly;
                 # downgrade to verification prompt requiring native 3x zoom confirmation.
                 _add_inference(
@@ -839,7 +847,8 @@ def build_diagnostics(
                     ],
                     base_conf=0.50,
                     extra_caps=[(0.50, "stylized_zoom_verification_required" if is_zoom_required_style
-                                 else "compression_grid_zoom_verification_required"), (0.65, "unverified_edge_triage")],
+                                 else "compression_grid_zoom_verification_required" if codec_grid
+                                 else "dense_texture_zoom_verification_required"), (0.65, "unverified_edge_triage")],
                     extra_limits=[
                         f"Automatic P1 oversharpening verdict suppressed {why}: inspect native 3x zoom_check to separate drawn/pixel edges and video compression from real sharpening halos."
                     ],
@@ -882,7 +891,9 @@ def build_diagnostics(
                         "sharpness.edge_clip_pct",
                         "sharpness.hf_gradient_ratio",
                     ],
-                    alternatives=[
+                    alternatives=(["Most of the signal sits in dense fine texture (foliage cutouts, pixel textures): "
+                                   "compare with sharpening off, or declare --foliage if that is what the frame shows."]
+                                  if mostly_dense else []) + [
                         "Bright rim lighting or specular highlights aligned with silhouette edges.",
                         "Pre-existing sharpening or video compression ringing baked into compressed source.",
                     ],

@@ -282,3 +282,21 @@ com material real continua pendente. O `schema_version` do relatório segue "3.0
 Compatibilidade com a 3.0.0: 72 casos, 12 diferenças intencionais. As 6 novas vêm de
 `color.banding_region_pct` no relatório, do banding rebaixado em JPEG e do rodapé do antes/depois.
 Em `test_verifier.py`, duas expectativas passaram de `high_power_ratio` para `high_share_pct`.
+
+## Pedidos da issue 2 (comparar versões de jogo ou shader)
+
+| Pedido | Situação |
+|---|---|
+| Mesma câmera, outra luz (`--same-camera`) | implementado, testado (sintético) |
+| Comparar pastas (`--compare-dirs`) e relatórios (`--diff-reports`) | implementado, testado (sintético) |
+| Tempo por passe da GPU (`--gpu-passes`) | implementado; é telemetria declarada |
+| Tipo de cena (`--scene`) | implementado; regras sem calibração |
+| Áreas automáticas (`--auto-regions`) | parcial: áreas por cor, não reconhece céu, água ou vegetação |
+| Halo em folhagem (`--foliage`) | parcial: só rebaixa quando declarado; uma imagem não separa recorte de nitidez |
+| Vinheta (`--analyzers vignette`) | implementado, testado (sintético) |
+| Valores no `--summary`, checklist de captura, receitas | implementado |
+| Itens só do anexo do Gemini | não feitos: `banding_map`, `--zoom-at`, `color_outlier_tail`, `--answer-out`, `summary` no `report.json`, alerta de tela de carregamento |
+
+Testes: 409 aprovados. Comparação com a versão anterior (86643ce), 72 casos: as diferenças vêm só dos
+campos novos (`overshoot_in_dense_texture_pct`, `key_measurements`) e do nome `vignette`; sem eles, 0 diferenças.
+Nada validado com gabarito real.

@@ -183,7 +183,14 @@ def _analyze_one(
         reference.arr = ctx.arr.copy()
 
     ctx.metrics["validation_warnings"] = ctx.warnings
+    if args.foliage:
+        ctx.metrics["declared_foliage"] = True
     ctx.metrics["diagnostics"] = build_diagnostics(ctx.metrics, style=args.style, mode=mode, lang=args.lang)
+
+    if args.scene:
+        from via.scene import apply_scene
+
+        apply_scene(ctx.metrics, args.scene)
 
     if maps and args.out_dir is not None:
         from via.pipeline.artifacts import render_artifacts

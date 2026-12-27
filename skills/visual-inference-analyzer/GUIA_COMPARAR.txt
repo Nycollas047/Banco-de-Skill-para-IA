@@ -1,0 +1,40 @@
+COMPARAR DUAS VERSOES DE UM JOGO OU SHADER  (guia rapido)
+
+PRECISA TER
+  Python 3 com numpy e Pillow. Para tirar quadros de video: ffmpeg.
+
+PASSO 1 - TIRAR OS QUADROS DO VIDEO
+  Crie as pastas "antes" e "depois". Escolha o mesmo momento nos dois videos
+  e use o MESMO NOME nas duas pastas.
+
+    mkdir -p antes depois
+    ffmpeg -ss 00:01:23 -i videoA.mp4 -frames:v 1 antes/caverna.png
+    ffmpeg -ss 00:02:10 -i videoB.mp4 -frames:v 1 depois/caverna.png
+
+  Abra as imagens e confira: e o mesmo lugar, mesmo angulo, sem legenda?
+
+PASSO 2 - COMPARAR
+    python3 scripts/analyze_visual_inference.py --compare-dirs antes depois \
+        --source-lossy --out-dir resultado
+
+  Abra resultado/compare.md (tabela em portugues).
+  Imagens lado a lado: resultado/<cena>/...before_after.png
+
+OPCOES QUE VOCE DECLARA (a ferramenta acredita em voce, nao confere)
+  --same-camera     a camera nao se mexeu, so a luz/shader mudou
+  --scene cave      tipo da cena: day sunset night cave underwater rain
+  --foliage         ha muitas folhas/textura de pixel: alerta de halo vira "conferir"
+                    (atencao: tambem pode esconder um halo de verdade)
+  --gpu-passes f.json   tempo de GPU por passe, mostrado ao lado
+
+  Para HUD ou legenda fixa: --exclude-rect x,y,largura,altura  (em %)
+
+COMO LER
+  "Antes / Depois / Diferenca"  numeros medidos na imagem.
+  "—" na diferenca              as duas imagens nao parecem a mesma cena.
+  "Alertas"                     suspeitas. Confira no olho antes de afirmar.
+
+NO VIDEO DO CANAL, DIGA
+  "medimos que o preto total foi de X% para Y%"      pode
+  "a versao B e melhor" / "isso custa FPS"           a ferramenta nao mede
+  Video baixado e comprimido: compare tendencias, nao casas decimais.

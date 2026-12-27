@@ -440,6 +440,11 @@ def _distribution_change(what: str, names: tuple[str, ...], allowed: str) -> Cal
                 f"{what} cannot be concluded. Describe each image on its own.",
             )
         caveats = _pair_caveats(f)
+        if any(c.get("same_camera_declared") for c in f.report.get("comparisons", [])):
+            caveats.append(
+                "Same camera was declared by the caller, not verified: these are whole-frame figures, "
+                "and no per-pixel conclusion follows."
+            )
         if any(f.compressed(i) for i in f.images):
             caveats.append("Compression changes color and tone by itself.")
         wording = allowed

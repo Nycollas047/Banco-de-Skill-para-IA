@@ -37,6 +37,21 @@ Read [visual-inference-theory.md](./references/visual-inference-theory.md) for m
 
 Formulas, ranges and failure cases for each metric: [metrics.md](./references/metrics.md).
 
+## Comparing versions of a game or shader
+
+Ready-made commands (add `--source-lossy` for frames taken from a video):
+
+```bash
+# 1. One capture, HUD left out
+python3 ./scripts/analyze_visual_inference.py shot.png --exclude-rect 0,0,100,10 --summary
+# 2. Without and with the shader, camera not moved
+python3 ./scripts/analyze_visual_inference.py vanilla.png shader.png --same-camera --analyzers all,tone,chroma,vignette --answer
+# 3. Many scenes: two folders with the same file names
+python3 ./scripts/analyze_visual_inference.py --compare-dirs v100/ v110/ --out-dir ./compare
+```
+
+`--compare-dirs` prints a scene x measure x before x after table with new and resolved alerts (Portuguese by default, `--lang en`). Read [comparing_versions.md](./references/comparing_versions.md) before using `--same-camera`, `--scene`, `--foliage`, `--gpu-passes`, `--auto-regions` or `--diff-reports`: each rests on something the caller declares.
+
 ## Capabilities and plan
 
 VIA runs only what the request selects ([v4_architecture.md](./references/v4_architecture.md)).

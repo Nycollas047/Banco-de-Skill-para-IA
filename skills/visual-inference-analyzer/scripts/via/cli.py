@@ -393,6 +393,21 @@ def _build_parser() -> _StructuredArgumentParser:
     v4 = parser.add_argument_group("v4 capabilities")
     v4.add_argument("--list-capabilities", action="store_true", help="Print every capability and its contract as JSON.")
     v4.add_argument("--plan", action="store_true", help="Print what would run and why, without opening any file.")
+    shots = parser.add_argument_group("v4 versions of a game or shader")
+    shots.add_argument(
+        "--same-camera", action="store_true",
+        help="Mode B: you vouch that the camera did not move. Whole-frame color, tone and contrast changes are "
+             "computed even if the lighting makes the pair look unmatched; per-pixel metrics stay refused.",
+    )
+    shots.add_argument(
+        "--foliage", action="store_true",
+        help="You say the frame has leaf cutouts or pixel textures: a halo alert concentrated there becomes a check (P2).",
+    )
+    shots.add_argument("--scene", default=None, help="day|sunset|night|cave|underwater|rain: how to read alerts (with --compare-dirs, also a JSON file of name to scene).")
+    shots.add_argument("--compare-dirs", action=_Once, nargs=2, type=Path, default=None, metavar=("BEFORE", "AFTER"), help="Compare two folders, files matched by name.")
+    shots.add_argument("--auto-regions", action="store_true", help="With --compare-dirs: also report brightness and saturation per color area of the reference.")
+    shots.add_argument("--diff-reports", action=_Once, nargs=2, type=Path, default=None, metavar=("OLD", "NEW"), help="Table of changes between two --report files.")
+    shots.add_argument("--gpu-passes", action=_Once, type=Path, default=None, help="JSON with GPU time per pass, shown next to the comparison as declared telemetry.")
     video = parser.add_argument_group("v4 video and sequences")
     video.add_argument("--video", action=_Once, type=Path, default=None, help="Video file to analyze (needs ffmpeg and ffprobe).")
     video.add_argument(
@@ -526,7 +541,8 @@ def _check_media_options(args: argparse.Namespace) -> None:
             ("--regions", args.regions is not None), ("--goals", args.goals is not None), ("--auto-align", args.auto_align),
             ("--crop", args.crop is not None), ("--exclude-rect", args.exclude_rect is not None),
             ("--roi", args.roi != "auto"), ("--neutral-sample", args.neutral_sample is not None),
-            ("--check-hdr", args.check_hdr), ("--source-lossy", args.source_lossy), ("--multiscene-targets", args.multiscene_targets is not None),
+            ("--check-hdr", args.check_hdr), ("--source-lossy", args.source_lossy), ("--same-camera", args.same_camera),
+            ("--scene", args.scene is not None), ("--foliage", args.foliage), ("--multiscene-targets", args.multiscene_targets is not None),
             ("--multiscene-baseline", args.multiscene_baseline is not None),
             ("--multiscene-history", args.multiscene_history is not None),
             ("--propose-regions", args.propose_regions is not None),
@@ -755,6 +771,50 @@ def _run_multiscene(args: argparse.Namespace, results: list[dict[str, Any]]) -> 
     return evaluation
 
 
+_BATCH_PASSTHROUGH = ("source_lossy", "foliage", "same_camera", "auto_align", "auto_trim_bars")
+_BATCH_VALUES = ("crop", "style", "analysis_width", "grid", "align_mode", "max_megapixels", "lang")
+
+
+def _run_batch(args: argparse.Namespace) -> int:
+    """--compare-dirs and --diff-reports run on their own: nothing else is read."""
+    from via import batch
+    from via.passes import load_passes
+
+    if args.compare_dirs and args.diff_reports:
+        raise ValidationError("conflicting_modes", "Use --compare-dirs or --diff-reports, not both.")
+    others = [
+        flag for flag, used in (
+            ("image paths", bool(args.images)), ("--video", args.video is not None), ("--audio", args.audio is not None),
+            ("--frames", args.frames is not None), ("--fps-csv", args.fps_csv is not None),
+            ("--radiograph", args.radiograph is not None), ("--report", args.report is not None),
+            ("--verify", args.verify is not None), ("--answer", args.answer), ("--json-out", args.json_out is not None),
+            ("--capture-meta", args.capture_meta is not None), ("--regions", args.regions is not None),
+            ("--analyzers", args.analyzers != "all"), ("--maps", args.maps is not None),
+        ) if used
+    ]
+    if others:
+        raise ValidationError("unsupported_option", "Folder and report comparison run alone; remove " + ", ".join(others) + ".")
+    passes = load_passes(args.gpu_passes) if args.gpu_passes is not None else None
+    if args.diff_reports:
+        result = batch.diff_reports(*args.diff_reports, same_camera=args.same_camera)
+    else:
+        defaults = _build_parser().parse_args([])
+        extra = ["--" + n.replace("_", "-") for n in _BATCH_PASSTHROUGH if getattr(args, n)]
+        for name in _BATCH_VALUES:
+            if getattr(args, name) != getattr(defaults, name):
+                extra += ["--" + name.replace("_", "-"), str(getattr(args, name))]
+        for rect in args.exclude_rect or []:
+            extra += ["--exclude-rect", rect]
+        result = batch.compare_dirs(
+            *args.compare_dirs, passthrough=extra, same_camera=args.same_camera, scene=args.scene,
+            out_dir=args.out_dir, auto_regions=args.auto_regions,
+        )
+    if passes:
+        result["gpu_passes"] = passes
+    batch.write_outputs(result, args.out_dir, args.json, args.lang)
+    return 1 if result["errors"] and not result["scenes"] else 0
+
+
 def _run(args: argparse.Namespace) -> int:
     if args.list_capabilities:
         print(dumps_strict_json({"version": __version__, "capabilities": registry.describe()}))
@@ -762,6 +822,19 @@ def _run(args: argparse.Namespace) -> int:
     if args.list_claims:
         print(dumps_strict_json({"version": __version__, "claims": list_claims()}))
         return 0
+    if args.compare_dirs or args.diff_reports:
+        return _run_batch(args)
+    if args.auto_regions:
+        raise ValidationError("unsupported_option", "--auto-regions needs --compare-dirs.")
+    if args.scene is not None:
+        from via.scene import SCENES
+
+        if args.scene not in SCENES:
+            raise ValidationError("bad_scene", f"--scene must be one of: {', '.join(SCENES)}.")
+    if args.same_camera and len(args.images) < 2:
+        raise ValidationError("unsupported_option", "--same-camera needs two images.")
+    if args.gpu_passes is not None and len(args.images) < 2:
+        raise ValidationError("unsupported_option", "--gpu-passes needs two images or --compare-dirs.")
     args.claims = parse_claims(args.verify) if args.verify is not None else None
     if args.from_report is not None:
         return _run_from_report(args)
@@ -936,6 +1009,12 @@ def _run(args: argparse.Namespace) -> int:
         payload["multiscene"] = _run_multiscene(args, results)
     if environment is not None:
         payload["environment"] = environment
+    if args.same_camera:
+        payload["same_camera"] = True
+    if args.gpu_passes is not None:
+        from via.passes import load_passes
+
+        payload["gpu_passes"] = load_passes(args.gpu_passes)
     return emit(payload, args, environment, grid)
 
 

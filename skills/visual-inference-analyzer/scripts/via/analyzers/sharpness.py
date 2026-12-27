@@ -513,6 +513,9 @@ def _classify_noise(
     }
 
 
+_DENSE_TILE_EDGE_FRACTION = 0.30
+
+
 def compute_oversharpening(
     luma: np.ndarray,
     grad_mag: np.ndarray,
@@ -789,6 +792,19 @@ def compute_oversharpening(
         risk_pt, risk_en = "Baixo", "Low"
     risk_label = risk_en if lang == "en" else risk_pt
 
+    # Where the overshoot sits: leaf cutouts and pixel textures pack strong edges tightly.
+    dense_share = None
+    if is_overshoot.any():
+        tile = 16
+        rows_n, cols_n = -(-h // tile), -(-w // tile)
+        counts = np.zeros((rows_n, cols_n), dtype=np.int64)
+        np.add.at(counts, (ey // tile, ex // tile), 1)
+        area = np.outer(
+            np.minimum(tile, h - np.arange(rows_n) * tile), np.minimum(tile, w - np.arange(cols_n) * tile)
+        )
+        dense = counts >= _DENSE_TILE_EDGE_FRACTION * area
+        dense_share = round(float(100.0 * dense[ey[is_overshoot] // tile, ex[is_overshoot] // tile].mean()), 2)
+
     # Build heat map and locate optimal hotspot via O(H*W) 2D integral image
     heat = np.zeros((h, w), dtype=np.float32)
     heat[ey, ex] = abs_lap_e * (np.float32(1.0) + np.float32(3.0) * is_overshoot.astype(np.float32))
@@ -831,6 +847,7 @@ def compute_oversharpening(
         "overshoot_edge_pct": round(overshoot_pct, 2),
         "edge_clip_pct": round(edge_clip_pct, 2),
         "strong_edge_count": edge_count,
+        "overshoot_in_dense_texture_pct": dense_share,
         "estimated_noise_sigma": round(noise_sigma, 4),
         "estimated_noise_sigma_255": round(noise_sigma_255, 2),
         "edge_coherence": round(edge_coherence, 3),

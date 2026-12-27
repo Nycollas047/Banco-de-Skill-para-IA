@@ -59,6 +59,7 @@ READING: dict[str, tuple[str, str]] = {
     "ghosting.frames_with_candidate": ("frames holding a trail-like mixture", "confirmed ghosting"),
     "ghosting.alpha_median": ("weight of the old position in that mixture", "a renderer setting"),
     "instability.compensated_edge_alternation_pct": ("edge changes that reverse after motion compensation", "shimmering; moving objects and zoom raise it too"),
+    "vignette.corner_to_center_ratio": ("corner brightness over centre brightness", "proof of a vignette effect; dark content in the corners does the same"),
     "integrity.resampled": ("a periodic trace left by interpolation", "which upscaler or filter was used"),
     "instability.mean_outlier_pct": ("pixels unlike both motion-compensated neighbours", "a percentage of artifacts or shimmering"),
     "instability.edge_alternation_pct": ("edge pixels that change and change back while still", "confirmed shimmering"),
@@ -117,7 +118,7 @@ REASONS = {
 
 # diagnosis id: what commonly produces it besides the hypothesis, and how to check
 CHECK_FIRST = {
-    "SHP-HALO": "text, HUD and overlays can raise it: look at the zoom_check crop and rerun with --exclude-rect",
+    "SHP-HALO": "text, HUD, overlays and leaf cutouts can raise it: look at the zoom_check crop and rerun with --exclude-rect",
     "SHP-BLUR": (
         "depth of field, fog, motion blur, art style, a lower render resolution scaled up and strong noise "
         "reduction all soften a picture; these measurements cannot tell the last two apart"
