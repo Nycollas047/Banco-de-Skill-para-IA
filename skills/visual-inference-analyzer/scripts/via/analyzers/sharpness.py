@@ -270,6 +270,25 @@ BLUR_BORDERLINE_MIN = 15.0
 BLUR_DETECT_MIN = 22.0
 
 
+def _two_tone_share(luma: np.ndarray, ys: np.ndarray, xs: np.ndarray, tile: int = 16) -> float:
+    """Percent of the given pixels that sit in tiles made of two flat tones far apart.
+
+    Letters on a panel look like this, and so do thin branches against a plain sky: one frame
+    cannot tell them apart, so the figure lowers how strongly an alert speaks and never removes it.
+    """
+    h, w = luma.shape
+    rows, cols = -(-h // tile), -(-w // tile)
+    padded = np.pad(luma, ((0, rows * tile - h), (0, cols * tile - w)), mode="edge")
+    tiles = padded.reshape(rows, tile, cols, tile).swapaxes(1, 2).reshape(rows * cols, tile * tile)
+    ids, counts = np.unique((ys // tile) * cols + (xs // tile), return_counts=True)
+    picked = tiles[ids]
+    low, high = np.percentile(picked, (3.0, 97.0), axis=1, keepdims=True)
+    span = high - low
+    near = (np.abs(picked - low) < 0.12 * span) | (np.abs(picked - high) < 0.12 * span)
+    two_tone = (span[:, 0] > 0.3) & (near.mean(axis=1) >= 0.6)
+    return round(float(100.0 * counts[two_tone].sum() / counts.sum()), 2)
+
+
 def classify_blur(score: float) -> tuple[str, bool]:
     """Return (blur_level, borderline). Scores in [15, 22) are inconclusive.
 
@@ -793,7 +812,7 @@ def compute_oversharpening(
     risk_label = risk_en if lang == "en" else risk_pt
 
     # Where the overshoot sits: leaf cutouts and pixel textures pack strong edges tightly.
-    dense_share = None
+    dense_share = two_tone_share = None
     if is_overshoot.any():
         tile = 16
         rows_n, cols_n = -(-h // tile), -(-w // tile)
@@ -804,6 +823,7 @@ def compute_oversharpening(
         )
         dense = counts >= _DENSE_TILE_EDGE_FRACTION * area
         dense_share = round(float(100.0 * dense[ey[is_overshoot] // tile, ex[is_overshoot] // tile].mean()), 2)
+        two_tone_share = _two_tone_share(luma, ey[is_overshoot], ex[is_overshoot])
 
     # Build heat map and locate optimal hotspot via O(H*W) 2D integral image
     heat = np.zeros((h, w), dtype=np.float32)
@@ -848,6 +868,7 @@ def compute_oversharpening(
         "edge_clip_pct": round(edge_clip_pct, 2),
         "strong_edge_count": edge_count,
         "overshoot_in_dense_texture_pct": dense_share,
+        "overshoot_in_two_tone_areas_pct": two_tone_share,
         "estimated_noise_sigma": round(noise_sigma, 4),
         "estimated_noise_sigma_255": round(noise_sigma_255, 2),
         "edge_coherence": round(edge_coherence, 3),

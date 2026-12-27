@@ -562,6 +562,16 @@ def _halo_rose(reference: dict[str, Any] | None, candidate: dict[str, Any]) -> b
     return after - before >= _HALO_RISE_PP and after >= before * _HALO_RISE_RATIO
 
 
+def halo_rose_against(reference: dict[str, Any], item: dict[str, Any]) -> bool:
+    """A clear rise in overshoot measured against a reference that shows the same content."""
+    verdict = ((item.get("pixel_diff_vs_ref") or {}).get("comparability") or {}).get("verdict")
+    before = reference.get("oversharpening")
+    return bool(
+        before and item.get("oversharpening") and verdict not in (None, "not_matched", "not_pixel_comparable")
+        and _halo_rose(before, item["oversharpening"])
+    )
+
+
 def evaluate_oversharpening_warnings(
     ref_metrics: dict[str, Any],
     item_metrics: dict[str, Any],
@@ -594,5 +604,7 @@ def evaluate_oversharpening_warnings(
         item_px <= ref_px and beats_ref and os_elevated and not unrelated
         and _halo_rose(ref_metrics.get("oversharpening"), os_info)
     )
-    upscaled_warn = bool(item_px > ref_px and os_elevated)
+    upscaled_warn = bool(
+        item_px > ref_px and os_elevated and _halo_rose(ref_metrics.get("oversharpening"), os_info)
+    )
     return inflation_warn, upscaled_warn

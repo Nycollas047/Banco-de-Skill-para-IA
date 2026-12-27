@@ -19,6 +19,10 @@ SUPPORTED_STYLES = (
 # and must ALWAYS require native 3x zoom confirmation before attributing to oversharpening.
 ZOOM_REQUIRED_HALO_STYLES = frozenset({"pixel_art", "cel_npr", "painterly"})
 
+# Share of the overshoot on two-tone areas from which a single frame only asks for a zoom check.
+# Text art measured 41-100, game frames 0-17 (sharpened or not); thin bare branches also pass it.
+HALO_TWO_TONE_PCT = 30.0
+
 EPISTEMIC_LABELS: dict[str, dict[str, str]] = {
     "measured": {"pt": "medido", "en": "measured"},
     "probable": {"pt": "provável", "en": "probable"},
@@ -806,7 +810,16 @@ def build_diagnostics(
             )
             if dense and not (is_zoom_required_style or codec_grid):
                 why = "concentrated in dense fine texture (foliage cutouts, pixel textures)"
-            if is_zoom_required_style or codec_grid or dense:
+            # Letters and panel edges raise the measure with no sharpening. A rise against a reference is
+            # evidence of its own, so it keeps the full severity.
+            two_tone = (
+                (sharp.get("overshoot_in_two_tone_areas_pct") or 0.0) >= HALO_TWO_TONE_PCT
+                and not metrics.get("oversharpening_inflation_warning")
+                and not metrics.get("halo_rose_vs_reference")
+            )
+            if two_tone and not (is_zoom_required_style or codec_grid or dense):
+                why = "mostly on flat two-tone areas (text, HUD, panels, or thin shapes against a plain background)"
+            if is_zoom_required_style or codec_grid or dense or two_tone:
                 # 1.2: Never emit automatic P0/P1 oversharpening defect verdict for pixel_art/cel_npr/painterly;
                 # downgrade to verification prompt requiring native 3x zoom confirmation.
                 _add_inference(
@@ -840,7 +853,11 @@ def build_diagnostics(
                         "sharpness.edge_clip_pct",
                         "sharpness.hf_gradient_ratio",
                     ],
-                    alternatives=[
+                    alternatives=(
+                        ["Text, HUD or panel edges: thin strokes raise this measure with no sharpening at all. "
+                         "In a game capture, leave the HUD out with --exclude-rect and run again."]
+                        if two_tone else []
+                    ) + [
                         f"Intentional drawn/ink outlines, pixel-art step edges, or high-contrast brush strokes inherent to '{style}'.",
                         "Video compression (YouTube/stream H.264/VP9) or JPEG ringing baked into the capture source.",
                         "Stylized rim lighting or cel-shaded specular transitions along silhouette borders.",
@@ -848,7 +865,8 @@ def build_diagnostics(
                     base_conf=0.50,
                     extra_caps=[(0.50, "stylized_zoom_verification_required" if is_zoom_required_style
                                  else "compression_grid_zoom_verification_required" if codec_grid
-                                 else "dense_texture_zoom_verification_required"), (0.65, "unverified_edge_triage")],
+                                 else "dense_texture_zoom_verification_required" if dense
+                                 else "two_tone_zoom_verification_required"), (0.65, "unverified_edge_triage")],
                     extra_limits=[
                         f"Automatic P1 oversharpening verdict suppressed {why}: inspect native 3x zoom_check to separate drawn/pixel edges and video compression from real sharpening halos."
                     ],

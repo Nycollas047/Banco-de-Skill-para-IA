@@ -176,7 +176,7 @@ def _relative_inference(ctx: ImageContext, reference_points: int) -> None:
 
 def run_fidelity(ctx: ImageContext) -> None:
     """Mode B: the first image becomes the reference, each later one is compared with it."""
-    from via.analyzers.fidelity import evaluate_oversharpening_warnings
+    from via.analyzers.fidelity import evaluate_oversharpening_warnings, halo_rose_against
 
     metrics, reference = ctx.metrics, ctx.reference
     metrics["is_reference"] = ctx.index == 0
@@ -199,6 +199,8 @@ def run_fidelity(ctx: ImageContext) -> None:
     inflation, upscaled = evaluate_oversharpening_warnings(reference.metrics, metrics, ctx.index)
     metrics["oversharpening_inflation_warning"] = inflation
     metrics["upscaled_oversharpening_warning"] = upscaled
+    if halo_rose_against(reference.metrics, metrics):
+        metrics["halo_rose_vs_reference"] = True
 
 
 def _pixel_diff(ctx: ImageContext) -> dict[str, Any]:

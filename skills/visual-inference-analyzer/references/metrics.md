@@ -16,6 +16,7 @@ combinations chosen by hand, not probabilities. Luma is Rec. 709 on encoded sRGB
 | saturation | mean of (max-min)/max | 0-1 | low | medium | dark frames | regression |
 | noise sigma | Immerkaer 3x3 kernel, median abs response / (6*0.6745) | 0-1 | high | high | dense texture; very light noise is missed | calibration ladder |
 | blur score | 100*(0.40 HF ratio + 0.30 local sharpness + 0.30 edge width), normalized | 0-100 | high | high | 15-22 is inconclusive; fewer than 50 edges; upscaled input | calibration ladder |
+| two-tone share | percent of overshoot pixels in 16 px tiles that are two flat tones far apart; from 30 a single frame gives P2 only | 0-100 | from 30: text or panel likely | - | thin bare branches against sky also pass it; art with text 41-100, one game's frames 0-17 | text panels vs scene |
 | halo score | 100*(0.15 HF + 0.60 overshoot + 0.25 edge clipping) | 0-100 | high | high | pixel art, cel shading, UI; weak (25%) sharpening is missed | calibration ladder |
 | banding score | share of area in stair-step plateaus times step severity; flag needs >= 5% area | 0-1 | medium | high | video frames, flat art, dithering | regression |
 | MAE | mean abs RGB difference | 0-255 | low | medium | pair not comparable | known value 10 |

@@ -17,7 +17,7 @@ description: >-
 
 # Visual Inference Analyzer
 
-Version 5.1.1 · Lightweight pure NumPy + Pillow perceptual QA, 5-layer diagnostics, and validated A/B fidelity
+Version 5.1.2 · Lightweight pure NumPy + Pillow perceptual QA, 5-layer diagnostics, and validated A/B fidelity
 
 Separate **objective pixel measurements** from **human perceptual inference**, execute only the analyzers and maps needed, and translate corroborated signals into concrete project decisions (`P0 / P1 / P2`). Never soften real defects with polite filler, never misread intentional art style as a bug, and never claim `High` confidence when input data or context is insufficient.
 
@@ -143,7 +143,7 @@ Frames saved from a video (or any re-saved JPEG) look lossless once they are PNG
 
 In a comparison, an alert that `unconfirmed` says the reference also raises is not a change introduced by the candidate. For `detail_loss`, read `direction` (`less`, `more`, `mixed`, `none`) and keep its caveats: new edges are not recovered detail, and lower render resolution cannot be told apart from strong noise reduction.
 
-On screenshots and video frames, text, HUD and overlays are measured as part of the picture and can dominate the sharpness and halo figures. Exclude them with `--exclude-rect x,y,w,h` (percent, repeatable) and compare before reporting a halo or oversharpening hypothesis. Text written on screen (upscaler, resolution, FPS counter) is a claim someone made, not a VIA measurement.
+On screenshots and video frames, text, HUD and overlays are measured as part of the picture and can dominate the sharpness and halo figures. Exclude them with `--exclude-rect x,y,w,h` (percent, repeatable) and compare before reporting a halo or oversharpening hypothesis. When 30% or more of the halo sits on flat two-tone areas (`overshoot_in_two_tone_areas_pct`: letters, panels, also thin branches against a plain sky), one frame only yields a P2 zoom check; a clear rise against a matching reference keeps the full severity. Text written on screen (upscaler, resolution, FPS counter) is a claim someone made, not a VIA measurement.
 
 ## How to explain results
 
