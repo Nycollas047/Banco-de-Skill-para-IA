@@ -10,6 +10,7 @@ from via.core import atomic_write_json, dumps_strict_json
 from via.evidence import build_report, query, summarize
 from via.evidence_media import build_media_report
 from via.evidence_verifier import answer, verify
+from via.provenance import source_files
 
 
 def _print_fps_section(fps: dict[str, Any], fps_diag: dict[str, Any] | None = None) -> None:
@@ -381,7 +382,7 @@ def emit_media(args: argparse.Namespace, payload: dict, shown: dict) -> int:
     """Same outputs for video, sequence and audio payloads; ``shown`` is the shortened stdout version."""
     if args.json_out is not None:
         atomic_write_json(payload, args.json_out)
-    if not (wants_report(args) and print_report_view(args, lambda: build_media_report(payload))):
+    if not (wants_report(args) and print_report_view(args, lambda: build_media_report(payload, source_files(args)))):
         print(dumps_strict_json(shown))
     return 0
 
@@ -395,7 +396,7 @@ def emit(
     """Write the requested files and print exactly one of: verification, query, summary, JSON or text."""
     if args.json_out is not None:
         atomic_write_json(payload, args.json_out)
-    if wants_report(args) and print_report_view(args, lambda: build_report(payload, environment)):
+    if wants_report(args) and print_report_view(args, lambda: build_report(payload, environment, source_files(args))):
         return 0
     if args.json:
         print(dumps_strict_json(payload))

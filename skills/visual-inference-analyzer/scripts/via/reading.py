@@ -184,6 +184,8 @@ def _input_notes(report: dict[str, Any]) -> list[str]:
     notes = []
     inputs = report.get("input", [])
     seen, total = ((report.get("coverage") or {}).get(k) for k in ("analyzed_frames", "total_frames"))
+    if (report.get("coverage") or {}).get("file_incomplete"):
+        notes.append("The video file is cut off or damaged: the result covers only what could be read from it.")
     if seen is not None and total is not None and seen < total:
         notes.append(f"Only {seen} of {total} frames were analyzed: say so, and conclude nothing about the rest.")
     if any(i.get("lossy_compression") or i.get("suspected_prior_compression") for i in inputs):

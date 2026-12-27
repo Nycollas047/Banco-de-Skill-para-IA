@@ -38,7 +38,11 @@ def input_url(path: Path) -> str:
     return f"file:{path.resolve()}"
 
 
-def _ffprobe(args: list[str], url: str) -> str:
+# What ffprobe prints when the file ends before its own index or header says it should
+_CUT_MARKS = ("partial file", "ended prematurely", "truncat")
+
+
+def _ffprobe(args: list[str], url: str, notes: list[str] | None = None) -> str:
     command = [binary("ffprobe"), "-v", "error", *INPUT_GUARD, *args, url]
     try:
         done = subprocess.run(command, capture_output=True, timeout=_TIMEOUT_S, check=False)
@@ -47,6 +51,11 @@ def _ffprobe(args: list[str], url: str) -> str:
     if done.returncode != 0:
         message = done.stderr.decode("utf-8", "replace").strip().splitlines()
         raise ValidationError("video_probe_error", f"ffprobe could not read the video: {message[-1] if message else ''}")
+    if notes is not None:
+        for line in done.stderr.decode("utf-8", "replace").splitlines():
+            if any(mark in line.lower() for mark in _CUT_MARKS):
+                notes.append(line.split("] ", 1)[-1].strip())
+                break
     return done.stdout.decode("utf-8", "replace")
 
 
@@ -65,9 +74,19 @@ def _rate(value: Any) -> float | None:
     return round(float(rate), 4) if rate > 0 else None
 
 
-def frame_timestamps_ms(path: Path) -> list[float]:
+def incomplete_warning(message: str, info: dict[str, Any], readable: int) -> str:
+    declared, duration = info.get("declared_frames"), info.get("duration_s")
+    claims = f", although it declares {declared}" if declared and declared > readable else ""
+    length = f" Its header says {duration:g} s." if duration else ""
+    return (
+        f"The video file is incomplete or damaged (ffprobe: {message}). Only {readable} frames could be read{claims}."
+        f"{length} Get a complete copy: moving the window cannot recover what is missing."
+    )
+
+
+def frame_timestamps_ms(path: Path, notes: list[str] | None = None) -> list[float]:
     """Presentation times of the video packets, sorted (packets are stored in decode order)."""
-    out = _ffprobe(["-select_streams", "v:0", "-show_entries", "packet=pts_time", "-of", "csv=p=0"], input_url(path))
+    out = _ffprobe(["-select_streams", "v:0", "-show_entries", "packet=pts_time", "-of", "csv=p=0"], input_url(path), notes)
     stamps = [_number(line.split(",")[0]) for line in out.splitlines()]
     return sorted(value * 1000.0 for value in stamps if value is not None)
 

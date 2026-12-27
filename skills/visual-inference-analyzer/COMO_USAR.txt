@@ -1,10 +1,10 @@
 ================================================================================
-VISUAL INFERENCE ANALYZER v5.1.2 — GUIA PRATICO DE USO
+VISUAL INFERENCE ANALYZER v5.1.3 — GUIA PRATICO DE USO
 ================================================================================
 
 1. VISAO GERAL RAPIDA E REQUISITOS
 --------------------------------------------------------------------------------
-O Visual Inference Analyzer (v5.1.2) e uma ferramenta leve de diagnostico visual
+O Visual Inference Analyzer (v5.1.3) e uma ferramenta leve de diagnostico visual
 para jogos (3D realista, estilizado, pixel art, cel-shading, retro/low-poly),
 fotografias reais, ilustracoes e interfaces (UI/HUD), sem dependencia de IA
 pesada, OpenCV ou SciPy.
@@ -19,7 +19,7 @@ O que ele faz:
   contagem exata de cores unicas, paleta dominante e deteccao de banding.
 - Detecta oversharpening real (halos direcionais com desconto previo de ruido e
   confirmacao obrigatoria em zoom 3x para pixel_art/cel_npr/painterly), desfoque/
-  blur calibrado e ruido isotropico fraco-a-forte separado de textura fina.
+  blur por regra e ruido isotropico fraco-a-forte separado de textura fina.
 - Executa analise leve de Regiao de Interesse (ROI) com guarda de fundo minimo
   (<10% marca como inconclusivo em vez de gerar razoes infladas) + mascara de
   exclusao de HUD/webcam (--exclude-rect) + metadados EXIF de camera.
@@ -32,7 +32,7 @@ O que ele faz:
   (--multiscene-targets) e referencia tonal de radiografias (--radiograph; nunca
   para diagnostico medico).
 - Organiza o diagnostico em 5 camadas explicitas com etiqueta epistemica em cada
-  alerta ("medido" / "provavel" / "nao deu para medir") e confianca calibrada.
+  alerta ("medido" / "provavel" / "nao deu para medir") e confianca por regra (nao calibrada).
 
 Requisitos minimos:
 - Python >= 3.10
@@ -313,7 +313,7 @@ fatos objetivos de hipoteses interpretativas em 5 camadas:
                                   do histograma, bimodalidade eta do Otsu, Gini de
                                   agrupamento, coerencia direcional vs ruido).
   3. perceptual_inferences        Hipoteses sobre percepcao humana cruzando sinais,
-                                  ROI e estilo (linguagem calibrada: "sugere/indica").
+                                  ROI e estilo (linguagem cautelosa: "sugere/indica").
   4. probable_diagnoses           Causas provaveis ranqueadas por prioridade (P0/P1/P2),
                                   evidencias de suporte, explicacoes alternativas
                                   benignas (ex.: estilo intencional) e confianca.
@@ -351,9 +351,9 @@ Para executar categorias especificas:
   pytest -v evaluations/regression/    # Compatibilidade v1.2 e zoom 3x nativo
   pytest -v evaluations/performance/   # Execucao seletiva, RAM e tempo
   pytest -v evaluations/stress/        # 4K, banners extremos, 8x8 e streaming
-  pytest -v evaluations/calibration/   # Gabarito calibrado v2.1 (ondas 1 e 2)
+  pytest -v evaluations/calibration/   # Gabarito de regressao v2.1 (ondas 1 e 2)
 
-Resultado esperado na v5.1.2: nenhum teste falha. Sem FFmpeg, alguns testes de
+Resultado esperado na v5.1.3: nenhum teste falha. Sem FFmpeg, alguns testes de
 video e audio podem ser pulados.
 
 
@@ -408,6 +408,8 @@ NOVIDADES DA 3.0
       --probe-only          so codec, resolucao, fps e intervalos
       --video-start 12      comeca no segundo 12
       --video-max-frames 180  tamanho da janela (padrao 240)
+      Video cortado ou danificado: o resultado avisa (file_incomplete) e vale
+      so para o trecho que abriu. O relatorio guarda o SHA-256 do arquivo.
       Detalhes: references/video_and_temporal.md
   --audio som.wav           niveis, clipping, silencio, loudness, espectro
   --audio a.wav --audio b.mp3   compara dois audios
@@ -418,7 +420,7 @@ Se o A/B disser "not_pixel_comparable" ou "not_matched", nao use PSNR/SSIM como 
 de melhora ou piora: capture de novo da mesma posicao.
 
 
-INSPECAO, REGIOES E HISTORICO (V4)
+INSPECAO, REGIOES E HISTORICO
 --------------------------------------------------------------------------------
   --analyzers all,integrity     sinais de redimensionamento, poucos tons, overlay,
                                 serrilhado duro e barras pretas
@@ -431,7 +433,7 @@ INSPECAO, REGIOES E HISTORICO (V4)
       Detalhes: references/inspection_and_regions.md
 
 
-VERIFICAR ANTES DE CONCLUIR (V4)
+VERIFICAR ANTES DE CONCLUIR
 --------------------------------------------------------------------------------
   --list-claims                      alegacoes que podem ser verificadas
   --verify ghosting,detail_loss      ha evidencia para afirmar isso?
@@ -454,7 +456,7 @@ VERIFICAR ANTES DE CONCLUIR (V4)
   Detalhes: references/evidence_model.md. Desempenho: references/performance.md.
 
 
-FERRAMENTAS DISPONIVEIS E PLANO DE EXECUCAO (base da V4)
+FERRAMENTAS DISPONIVEIS E PLANO DE EXECUCAO
 --------------------------------------------------------------------------------
   python3 scripts/analyze_visual_inference.py --list-capabilities
       Lista cada ferramenta: entradas, saidas, custo relativo, limitacoes e se

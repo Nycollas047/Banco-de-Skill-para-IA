@@ -96,12 +96,13 @@ def run_video(args: Any, *, grid: tuple[int, int], maps: set[str]) -> dict[str, 
     stamps: list[float] | None = None
 
     if args.video is not None:
-        from via.analyzers.media_probe import frame_timestamps_ms, probe_video
+        from via.analyzers.media_probe import frame_timestamps_ms, incomplete_warning, probe_video
 
         info = probe_video(args.video)
         payload["media"] = info
         size = _target_size(info["width"], info["height"], width)
-        all_stamps = frame_timestamps_ms(args.video)
+        cut: list[str] = []
+        all_stamps = frame_timestamps_ms(args.video, cut)
         for index, rgb in enumerate(video_frames(args.video, info, size, args.video_start, count)):
             analyzer.add(f"frame_{index:05d}", rgb)
         if all_stamps and analyzer.count:
@@ -119,7 +120,12 @@ def run_video(args: Any, *, grid: tuple[int, int], maps: set[str]) -> dict[str, 
         payload["source"] = {"video": args.video.name, "start_s": args.video_start, "max_frames": count}
         total = len(all_stamps) if all_stamps else None
         payload["coverage"] = {"analyzed_frames": analyzer.count, "total_frames": total}
-        if total is None and analyzer.count == count:
+        if cut:
+            payload["coverage"]["file_incomplete"] = True
+            warnings.insert(0, incomplete_warning(cut[0], info, total or analyzer.count))
+        if cut and analyzer.count < count:
+            pass  # the advice about widening the window would be wrong: the frames are not in the file
+        elif total is None and analyzer.count == count:
             warnings.append(f"Stopped at --video-max-frames ({count}); the video may go on after that.")
         elif total is not None and total > analyzer.count:
             warnings.append(

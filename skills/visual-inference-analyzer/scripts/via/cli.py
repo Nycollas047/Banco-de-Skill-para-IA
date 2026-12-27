@@ -408,10 +408,10 @@ def _build_parser() -> _StructuredArgumentParser:
         help="The images come from a lossy source (video frame, re-saved JPEG), whatever their file format.",
     )
     v3.add_argument("--capture-meta", type=Path, action="append", default=None, help="Capture environment JSON, one per image, in order.")
-    v4 = parser.add_argument_group("v4 capabilities")
+    v4 = parser.add_argument_group("capabilities")
     v4.add_argument("--list-capabilities", action="store_true", help="Print every capability and its contract as JSON.")
     v4.add_argument("--plan", action="store_true", help="Print what would run and why, without opening any file.")
-    shots = parser.add_argument_group("v4 versions of a game or shader")
+    shots = parser.add_argument_group("versions of a game or shader")
     shots.add_argument(
         "--same-camera", action="store_true",
         help="Mode B: you vouch that the camera did not move. Whole-frame color, tone and contrast changes are "
@@ -442,7 +442,7 @@ def _build_parser() -> _StructuredArgumentParser:
     art.add_argument("--base-color", action=_Once, default=None, metavar="#RRGGBB", help="With --palette: build the colors around this one.")
     art.add_argument("--subject", action=_Once, default=None, metavar="X,Y,W,H", help="With --suggest: box of the main character or object, in percent.")
     art.add_argument("--export-lut", action=_Once, type=Path, default=None, metavar="FILE.cube", help="With two images: write the color part of the change from A to B as a 3D LUT for this scene.")
-    video = parser.add_argument_group("v4 video and sequences")
+    video = parser.add_argument_group("video and sequences")
     video.add_argument("--video", action=_Once, type=Path, default=None, help="Video file to analyze (needs ffmpeg and ffprobe).")
     video.add_argument(
         "--motion", action="store_true", help="With --frames: flow, repeated frames, temporal outliers and maps."
@@ -453,7 +453,7 @@ def _build_parser() -> _StructuredArgumentParser:
         "--video-max-frames", type=int, default=240, help=f"Frames in the window (3..{MAX_FRAMES_LIMIT}, default 240)."
     )
     video.add_argument("--video-width", type=int, default=640, help="Analysis width, never upscales (64..1920).")
-    audio = parser.add_argument_group("v4 audio and audio-video")
+    audio = parser.add_argument_group("audio and audio-video")
     audio.add_argument(
         "--audio", type=Path, action="append", default=None,
         help="Audio (or media) file; twice to compare. WAV is read natively, other formats need ffmpeg.",
@@ -464,14 +464,14 @@ def _build_parser() -> _StructuredArgumentParser:
         "--audio-max-seconds", type=float, default=600.0,
         help=f"Longest window, up to {MAX_SECONDS_LIMIT} s (audio only, default 600).",
     )
-    edges = parser.add_argument_group("v4 edge analysis (--analyzers edge, or all,edge)")
+    edges = parser.add_argument_group("edge analysis (--analyzers edge, or all,edge)")
     edges.add_argument("--edge-operator", choices=("scharr", "sobel"), default="scharr", help="Gradient operator.")
     edges.add_argument(
         "--edge-thresholds",
         default="0.03,0.08",
         help="Hysteresis 'low,high' in luma change per pixel (default: 0.03,0.08).",
     )
-    pairs = parser.add_argument_group("v4 registration and regions")
+    pairs = parser.add_argument_group("registration and regions")
     pairs.add_argument(
         "--register",
         choices=("similarity", "homography"),
@@ -674,6 +674,12 @@ def _run_sequence(args: argparse.Namespace) -> int:
     payload: dict[str, Any] = {"version": __version__, "schema_version": SCHEMA_VERSION, "mode": "sequence"}
     if args.probe_only:
         payload["media"] = registry.load("media_probe")(args.video)
+        from via.analyzers.media_probe import frame_timestamps_ms, incomplete_warning
+
+        cut: list[str] = []
+        readable = len(frame_timestamps_ms(args.video, cut))
+        if cut:
+            payload["warnings"] = [incomplete_warning(cut[0], payload["media"], readable)]
     else:
         warnings: list[str] = []
         with_audio = args.audio is not None or args.av_sync

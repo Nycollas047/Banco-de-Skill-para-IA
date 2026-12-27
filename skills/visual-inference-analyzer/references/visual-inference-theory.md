@@ -13,7 +13,7 @@ High detail density or strong lighting can mask lower native resolution perceptu
 
 ## 2. Style taxonomy & dominant inference pillars
 
-Identical numeric signals carry different meanings across visual styles. Supplying `--style` calibrates diagnostic triage:
+Identical numeric signals carry different meanings across visual styles. Supplying `--style` adjusts diagnostic triage:
 
 | `--style` prior | Dominant inference pillar | Typical metric trap |
 | --- | --- | --- |
@@ -78,7 +78,7 @@ Runs without neural networks or heavy segmentation in pure NumPy on a `160×90` 
 Every diagnostic report strictly separates five epistemic layers:
 1. `objective_measurements` — raw numbers, units, scale (`native` vs `analysis`), and preconditions only (zero verdicts).
 2. `mathematical_interpretations` — domain-neutral signal statements (histogram dispersion, Otsu `eta`, Gini, coherence).
-3. `perceptual_inferences` — calibrated perceptual hypotheses (`indicates` / `suggests`).
+3. `perceptual_inferences` — rule-based perceptual hypotheses (`indicates` / `suggests`).
 4. `probable_diagnoses` — ranked `P0/P1/P2` root-cause hypotheses with `supporting_evidence`, mandatory `alternative_explanations`, and per-diagnosis `confidence`.
 5. `correction_recommendations` — concrete engineering/art/capture actions with `target_domain` and `verification_step`.
 

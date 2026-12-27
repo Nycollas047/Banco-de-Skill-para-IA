@@ -11,7 +11,7 @@ Agents should read `--summary` first and `--query` what they need.
 | Field | Content |
 |---|---|
 | `schema_version`, `analysis_id` | "3.0"; hash of inputs, options and values (same input, same id) |
-| `input[]` | `id` (img1...), format, compression flags, resolutions, bit depth, colour space, sha256, limitations |
+| `input[]` | `id` (img1...), format, compression flags, resolutions, bit depth, colour space, sha256, limitations. A frametime log is listed as `fps` with its sha256 |
 | `measurements[]` (L1) | `id` = `img1:section.metric`, value, unit, method, region, parameters, reliability, artifact |
 | `interpretations[]` (L2) | what a measurement means; `evidence` = measurement ids |
 | `inferences[]` (L3) | probable perceptual reading; `evidence` |
@@ -32,7 +32,7 @@ Same shape and flags (`--report`, `--summary`, `--query`), built by `evidence_me
 
 | Part | Content |
 |---|---|
-| `input[].id` | `video`, `frames`, `audio` (`audio1`, `audio2` in a comparison) |
+| `input[].id` | `video`, `frames`, `audio` (`audio1`, `audio2` in a comparison), each with the file's sha256 (frames: digest of the analyzed files); the `analysis_id` includes it |
 | measurement ids | `media:*` (container), `seq:*` (sequence), `audio:*`, `av:*` (sound against picture) |
 | `interpretations[]` | meaning of a measurement |
 | `diagnostics[]`, `recommendations[]` | empty: these analyzers make no diagnosis |

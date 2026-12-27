@@ -161,8 +161,8 @@ def _conclusions(measurements: list[dict[str, Any]]) -> tuple[list, list, list]:
     return inferences, diagnostics, recommendations
 
 
-def build_media_report(payload: dict[str, Any]) -> dict[str, Any]:
-    """Pure function of a ``sequence`` or ``audio`` mode payload."""
+def build_media_report(payload: dict[str, Any], sources: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
+    """Pure function of a ``sequence`` or ``audio`` mode payload and the facts of its files."""
     build = _Builder()
     inputs: list[dict[str, Any]] = []
     comparisons: list[dict[str, Any]] = []
@@ -240,6 +240,10 @@ def build_media_report(payload: dict[str, Any]) -> dict[str, Any]:
         for m in build.measurements
         if m["name"] in meanings and meanings[m["name"]][1] and m["reliability"]["level"] != "insufficient"
     ]
+    for entry in inputs:
+        digest = (sources or {}).get(entry["id"], {}).get("sha256")
+        if digest:
+            entry["sha256"] = digest
     report: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
         "analysis_id": "",
@@ -261,7 +265,7 @@ def build_media_report(payload: dict[str, Any]) -> dict[str, Any]:
         "data_status": "ok" if any(m["input"] != "media" for m in build.measurements) else "insufficient_data",
     }
     seed = json.dumps(
-        [payload.get("version"), [(i["id"], i["name"]) for i in inputs], [(m["id"], m["value"]) for m in build.measurements]],
+        [payload.get("version"), [(i["id"], i["name"], i.get("sha256")) for i in inputs], [(m["id"], m["value"]) for m in build.measurements]],
         sort_keys=True, default=str,
     )
     report["analysis_id"] = hashlib.sha256(seed.encode("utf-8")).hexdigest()[:16]

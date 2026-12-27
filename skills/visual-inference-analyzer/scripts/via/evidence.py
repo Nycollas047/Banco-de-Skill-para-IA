@@ -231,7 +231,10 @@ def _measurement(
     }
 
 
-def build_report(payload: dict[str, Any], environment: dict[str, Any] | None = None) -> dict[str, Any]:
+def build_report(
+    payload: dict[str, Any], environment: dict[str, Any] | None = None,
+    sources: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     """Turn the analyzer payload into the v3 evidence report. Pure function of its inputs."""
     report: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
@@ -366,6 +369,8 @@ def build_report(payload: dict[str, Any], environment: dict[str, Any] | None = N
 
     fps = payload.get("fps")
     if fps:
+        if (sources or {}).get("fps"):
+            report["input"].append({"id": "fps", "kind": "frametime_log", **sources["fps"]})
         for kind, path in (fps.get("artifacts") or {}).items():
             report["artifacts"].append({"input": "fps", "kind": kind, "path": path})
         fps_diag = payload.get("fps_diagnostics") or {}
@@ -428,7 +433,7 @@ def build_report(payload: dict[str, Any], environment: dict[str, Any] | None = N
                 {"id": f"L2-{entry['id']}", "level": "L2", "statement": meaning, "evidence": [entry["id"]]}
             )
     report["limitations"] = list(dict.fromkeys(limitations))
-    sizes = [min(i.get("analysis_resolution") or [0, 0]) for i in report["input"]]
+    sizes = [min(i.get("analysis_resolution") or [0, 0]) for i in report["input"] if i["id"].startswith("img")]
     enough = bool(report["measurements"]) and not (sizes and max(sizes) < 32)
     report["data_status"] = "ok" if enough else "insufficient_data"
     seed = json.dumps(

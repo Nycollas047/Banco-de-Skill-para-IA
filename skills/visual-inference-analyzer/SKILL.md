@@ -17,7 +17,7 @@ description: >-
 
 # Visual Inference Analyzer
 
-Version 5.1.2 · Lightweight pure NumPy + Pillow perceptual QA, 5-layer diagnostics, and validated A/B fidelity
+Version 5.1.3 · Lightweight pure NumPy + Pillow perceptual QA, 5-layer diagnostics, and validated A/B fidelity
 
 Separate **objective pixel measurements** from **human perceptual inference**, execute only the analyzers and maps needed, and translate corroborated signals into concrete project decisions (`P0 / P1 / P2`). Never soften real defects with polite filler, never misread intentional art style as a bug, and never claim `High` confidence when input data or context is insufficient.
 
@@ -29,7 +29,7 @@ Read [visual-inference-theory.md](./references/visual-inference-theory.md) for m
 - **Mode B — A/B comparison (2+ images):** First image is the `100%` reference. Enforces a **Geometric Parity Guard** (`> 2%` aspect-ratio delta refuses silent stretched pixel diff under default `--align-mode error`), supports optional translational auto-alignment (`--auto-align`, refusing SSIM if alignment fails), computes relative interest-point retention (`%`), strictly monotonic `float64` `PSNR` (`null` + `psnr_infinite=true` when bit-identical), luma/chroma `MAE`, `SSIM-lite`, `% changed`, and both `oversharpening_inflation_warning` (`<= ref` pixels) and `upscaled_oversharpening_warning` (`> ref` pixels).
 - **Mode C — Temporal / FPS CSV Telemetry (`--fps-csv`):** Parses real frametime CSV logs (**PresentMon**, **CapFrameX**, **MangoHud**, or generic CSVs) standalone or alongside images. A log that mixes programs or swap chains is refused until one is chosen with `--fps-process`; a frametime unit is taken from the header or the log's fps column, and an implausible one is refused (`avg/median/1%/0.1% low FPS`, `p99/p99.9 ms`, stutter spikes, pacing CV, video-container caveat). Video and frame sequences have their own experimental path (see *Video and sequences* below). Never infer runtime FPS, temporal shimmer, TAA smearing, or stutter from a single static image (`temporal confidence = 0.0 / Low`).
 
-## Read this first (V4)
+## Read this first
 
 1. Start with `--summary`. It lists input flags, comparability verdicts and diagnoses in a few lines.
 2. Fetch numbers with `--query "sharpness.*"` instead of loading the whole JSON; use `--report file.json` for the full L1-L5 report ([report-schema.md](./references/report-schema.md)).
@@ -120,7 +120,7 @@ python3 ./scripts/analyze_visual_inference.py a.png b.png --plan         # what 
 
 ## Video and sequences
 
-`--video clip.mp4` (needs ffmpeg/ffprobe) or `--frames DIR --motion`: repeated frames, optical flow and camera motion, temporal outliers, luminance rhythm, probable hard cuts, edge versus flat alternation, trail (ghost) candidates, fades and dissolves, frame intervals with a histogram, and five maps. For a frametime log, `--maps frame_pacing --out-dir DIR` writes the graph with median, P95, P99 and stutter threshold. `--probe-only` reads metadata only. Read [video_and_temporal.md](./references/video_and_temporal.md) before interpreting: by default only the first 240 frames are read (`coverage` says how many of the total), an outlier is not a flicker diagnosis, a ghost candidate is not confirmed ghosting (motion blur gives the same signal), edge alternation does not identify shimmering, and video cadence is not the game's frametime.
+`--video clip.mp4` (needs ffmpeg/ffprobe) or `--frames DIR --motion`: repeated frames, optical flow and camera motion, temporal outliers, luminance rhythm, probable hard cuts, edge versus flat alternation, trail (ghost) candidates, fades and dissolves, frame intervals with a histogram, and five maps. For a frametime log, `--maps frame_pacing --out-dir DIR` writes the graph with median, P95, P99 and stutter threshold. `--probe-only` reads metadata only. A cut off or damaged file is reported (`coverage.file_incomplete`): say so before any result. Read [video_and_temporal.md](./references/video_and_temporal.md) before interpreting: by default only the first 240 frames are read (`coverage` says how many of the total), an outlier is not a flicker diagnosis, a ghost candidate is not confirmed ghosting (motion blur gives the same signal), edge alternation does not identify shimmering, and video cadence is not the game's frametime.
 
 ## Audio and audio-video
 
@@ -157,7 +157,7 @@ Do not hand over a list of metrics. For each finding that matters, say: the phen
    ```
    - **Source hygiene:** EXIF orientation is auto-applied before cropping, and real camera EXIF metadata (`iso`, `exposure_time_s`, `f_number`, `focal_length_mm`, `camera_model`) is extracted cleanly into L1 `objective_measurements` when present (contextualizing high-ISO noise and slow-shutter blur in photos); 16-bit (`I;16`/`I`) and 32-bit float (`F`) modes are safely scaled; `RGBA`/`LA`/`P` transparency is alpha-composited onto `--alpha-bg gray|black|white` (default `gray`). Strip outer overlays with `--crop T,R,B,L` (finite %, each `<50`, opposing sums `<85`, runs first) and/or `--auto-trim-bars`, or mask inner HUD/webcam rectangles with repeatable `--exclude-rect x,y,w,h` (% coordinates `0..100`, also supports `;`-separated rects). Cap decode size with `--max-megapixels` (default `50.0`).
    - **Resolution & aspect safety:** `--analysis-width` defaults to `1280` (caps both width & height using aspect-safe `BOX` downscale / `BILINEAR` upscale, no `BICUBIC` ringing); pass `0` for native viewport analysis or `>= 64`. `zoom_check` 3× ALWAYS crops from the **native cropped viewport** (not the downsampled analysis buffer).
-   - **Grid & style prior:** Match grid aspect with `--grid 16x9` (default), `12x9` (`4:3`), `12x12` (square), `9x16` (portrait; `2x2..64x64`, clamped automatically on tiny images). Supply `--style auto|photorealistic|painterly|cel_npr|pixel_art|low_poly|photo|ui` when known to calibrate style-aware triage and lift the `style_auto_intent` confidence cap.
+   - **Grid & style prior:** Match grid aspect with `--grid 16x9` (default), `12x9` (`4:3`), `12x12` (square), `9x16` (portrait; `2x2..64x64`, clamped automatically on tiny images). Supply `--style auto|photorealistic|painterly|cel_npr|pixel_art|low_poly|photo|ui` when known to adjust style-aware triage and lift the `style_auto_intent` confidence cap.
    - **Selective execution (stay light):**
      - `--analyzers all` (default: `spatial,photometric,sharpness,fidelity,roi,color`) or any comma subset of `spatial,photometric,sharpness,fidelity,roi,color,hdr`.
      - `--check-hdr` forces HDR verification (`PQ`/`HLG` metadata, peak nits, `>203 nits` %, wide gamut outside sRGB; also auto-checked safely when bit depth `> 8` or PNG HDR chunks are present). On 8-bit SDR or untagged files, reports explicit `unverifiable` / `sdr_only` (`não verificável`).
@@ -199,7 +199,7 @@ Match the user's language and keep the 5 diagnostic layers explicitly separated 
 
 1. **L1 — Objective Measurements & Hygiene:** Native resolution, cropped viewport, analysis canvas (`downsampled` flag), format/bit-depth/EXIF/alpha/lossy preconditions, and raw numeric metrics with exact units (zero verdicts).
 2. **L2 — Mathematical Interpretations:** Domain-neutral signal properties (histogram spread, Otsu `eta` bimodality, Gini clustering, isotropic noise vs coherent edges, luma/chroma diff).
-3. **L3 — Perceptual Inferences:** Calibrated visual perception hypotheses (`indicates` / `suggests`) combining L1+L2, style pillar, ROI deltas, and native 3× zoom observations.
+3. **L3 — Perceptual Inferences:** Rule-based visual perception hypotheses (`indicates` / `suggests`) combining L1+L2, style pillar, ROI deltas, and native 3× zoom observations.
 4. **L4 — Probable Diagnoses (`P0 / P1 / P2`) & Confidence:** Ranked root-cause hypotheses with explicit `epistemic_status` / `epistemic_label` (`medido` / `provável` / `não deu para medir`, or `measured` / `probable` / `unmeasurable`), `supporting_evidence`, mandatory `alternative_explanations`, and heuristic `Confidence` (`Low | Medium | High`, score, evidence, and active limitations/hard caps).
 5. **L5 — Correction Recommendations:** Concrete fixes (`target_domain`, `action`, `verification_step`) prioritized by visual ROI, plus clickable links to generated artifacts.
 

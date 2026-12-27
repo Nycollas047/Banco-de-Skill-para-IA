@@ -94,7 +94,7 @@ def build_diagnostics(
     mode: str = "single",
     lang: str = "pt",
 ) -> dict[str, Any]:
-    """Generate the 5-layer structured diagnostic report and calibrated confidence summary."""
+    """Generate the 5-layer structured diagnostic report and rule-based confidence summary."""
     nr = metrics["native_resolution"]
     vp = metrics.get("effective_viewport", nr)
     ar = metrics["analysis_resolution"]
@@ -643,7 +643,7 @@ def build_diagnostics(
             epistemic_status="unmeasurable",
         )
 
-    # 2. Calibrated isotropic noise / grain (weak, moderate, high / noise-dominated) (1.4)
+    # 2. Isotropic noise / grain (weak, moderate, high / noise-dominated) (1.4)
     if sharp is not None and (sharp["noise_dominated"] or sharp.get("noise_detected")):
         noise_level = str(sharp.get("noise_level") or ("high" if sharp["noise_dominated"] else "low"))
         iso_sig = float(
@@ -664,7 +664,7 @@ def build_diagnostics(
             )
         else:
             noise_hyp = (
-                f"Calibrated {noise_level} isotropic noise/grain detected "
+                f"{noise_level.capitalize()} isotropic noise/grain detected "
                 f"(isotropic sigma={iso_sig:.2f}/255, non-edge coherence={sharp.get('non_edge_coherence', 0.0):.2f}); "
                 "noise was discounted before halo evaluation."
             )

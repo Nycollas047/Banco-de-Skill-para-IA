@@ -324,3 +324,36 @@ num par que não corresponde).
 `--palette` implementado e testado (sintético), **experimental**, conferido em um teste real de shader com seis cenas.
 Sem avaliação por pessoas. Detalhes: [color_guide.md](color_guide.md).
 Testes: 449 aprovados. Comparação com a 5.0.0, versão fixada: 72 casos, 0 diferenças.
+
+## Versão 5.1.1 (2026-12-27): falhas P0 da auditoria externa
+
+| Item | Situação |
+|---|---|
+| Saída (`--out`, `--json-out`, `--report`, mapas) não sobrescreve arquivo de entrada | implementado, testado |
+| Log de FPS com várias fontes, unidades ou valores implausíveis | recusado ou separado por `--fps-process`; implementado, testado com logs sintéticos |
+
+Testes: 482 aprovados. Comparação com a 5.1.0, versão fixada: 72 casos, 0 diferenças.
+Falta: um log real de cada programa de captura.
+
+## Versão 5.1.2 (2026-12-27): alarmes falsos de halo (D6, D10)
+
+| Item | Situação |
+|---|---|
+| Texto na tela e imagem de dois tons não viram `SHP-HALO` P0 (passam a P2) | implementado, testado |
+| Aviso de halo em imagem ampliada exige que o halo tenha subido em relação à referência | implementado, testado |
+
+Limite conhecido: galhos finos contra céu liso também caem em P2.
+Testes: 498 aprovados. Comparação com a 5.1.1: diferenças só dos dois campos novos; sem eles, 72 casos, 0 diferenças.
+
+## Versão 5.1.3 (2026-12-27): origem das medidas, vídeo cortado e textos (D4, D7, D9, D11)
+
+| Item | Situação |
+|---|---|
+| Relatório de vídeo, quadros, áudio e log de FPS guarda o SHA-256; `analysis_id` depende dele | implementado, testado |
+| Vídeo cortado ou danificado gera aviso e `coverage.file_incomplete` | implementado; testado com MP4 e MKV sintéticos cortados |
+| "calibrado" removido do que o leitor vê onde a medida é só uma regra | implementado, testado |
+| Títulos sem "V4" no `--help`, `SKILL.md` e `COMO_USAR.txt` | implementado, testado |
+
+Limite conhecido: o aviso de corte depende da mensagem do `ffprobe`. Um arquivo cortado exatamente entre
+dois quadros, sem mensagem, continua sem aviso. Para pasta de quadros, o SHA-256 é um resumo dos arquivos
+analisados.

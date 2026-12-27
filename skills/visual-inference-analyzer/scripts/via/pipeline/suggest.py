@@ -27,6 +27,7 @@ def suggest(
     from via.art_direction import build, markdown
     from via.core import load_and_prepare_image, parse_crop, parse_max_megapixels
     from via.evidence import build_report
+    from via.provenance import source_files
 
     results = payload["results"]
     subject = None
@@ -51,7 +52,7 @@ def suggest(
     if args.json_out is not None:
         atomic_write_json(payload, args.json_out)
     if args.report is not None:
-        atomic_write_json(build_report(payload, environment), args.report)
+        atomic_write_json(build_report(payload, environment, source_files(args)), args.report)
     if args.out_dir is not None:
         args.out_dir.mkdir(parents=True, exist_ok=True)
         resolve_output_path(args.out_dir, "suggestions.md", args.overwrite).write_text(text, encoding="utf-8")
