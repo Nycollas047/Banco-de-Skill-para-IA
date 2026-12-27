@@ -11,12 +11,13 @@ description: >-
   confidence caps, input quality and A/B comparability checks, and concrete P0/P1/P2
   project decisions without heavy AI dependencies. Also reads art direction (light,
   color, composition, mood as a hypothesis) and suggests visual resources for a game
-  scene, such as bounce light, materials, animation and composition.
+  scene, such as bounce light, materials, animation and composition, and builds an analogous color
+  guide with ready shader values.
 ---
 
 # Visual Inference Analyzer
 
-Version 5.0.0 · Lightweight pure NumPy + Pillow perceptual QA, 5-layer diagnostics, and validated A/B fidelity
+Version 5.1.0 · Lightweight pure NumPy + Pillow perceptual QA, 5-layer diagnostics, and validated A/B fidelity
 
 Separate **objective pixel measurements** from **human perceptual inference**, execute only the analyzers and maps needed, and translate corroborated signals into concrete project decisions (`P0 / P1 / P2`). Never soften real defects with polite filler, never misread intentional art style as a bug, and never claim `High` confidence when input data or context is insufficient.
 
@@ -74,6 +75,27 @@ python3 ./scripts/analyze_visual_inference.py mine.png target.png --suggest --an
 5. **The developer chooses.** Change nothing in the project before they pick (see the approval gate). Then apply one option at a time, capture the same shot and compare.
 
 `basis` tells how firm an option is: `difference` copies what the target did, `measured` is outside the reference captures, `option` is only an idea. A still never shows whether an animation already exists. The grade in the LUT belongs to that one scene: on real pairs it made other scenes worse. The three layers do not say how the target was produced, and most of a strong relighting or a new material stays in "what is left". Read [art_direction.md](./references/art_direction.md).
+
+## Color guide for shaders (`--palette`)
+
+Use it before changing any light, fog, sky or grading color, and whenever a picture looks like one single filter.
+
+```bash
+# Your capture and the look you want (the scenes may differ; HUD can be excluded from yours)
+python3 ./scripts/analyze_visual_inference.py mine.png reference.jpg --palette --mood melancholic --out-dir out
+# No reference: neighbours of the scene's own color, or of a color you choose
+python3 ./scripts/analyze_visual_inference.py mine.png --palette --mood cold
+python3 ./scripts/analyze_visual_inference.py --palette --base-color "#c98a4b" --mood cozy
+```
+
+1. **Look at both pictures first** and say what color the light, the shadow and the focus have. Pick a reference of the same kind of scene (dusk with dusk, cave with cave) where the place, not a character, fills the frame.
+2. **Run it and read "What to adjust".** A missing hue matters more than any average: "blue 42% there, 4% in yours" says exactly what to add.
+3. **Surroundings in neighbouring hues, contrast only on the focus.** Shadows, haze and light come from the table; the accent goes to fire, a window, magic or the character.
+4. **Change color without touching brightness:** `new = table_value * dot(old_color, vec3(0.2126, 0.7152, 0.0722))`, in linear color. Brightness is a separate step. Doing both at once is how a test shader crushed its caves while fixing its daylight.
+5. **One light per scene type.** Keep separate values for day, dusk, night, rain and cave. Never apply one tint to the whole game.
+6. **Look at the `color_sheet.png`**, then capture the same camera and run again. Stop if the focus lost its color or the nearly black share grew.
+
+Say "study" or "habit" as the guide does. Color never proves an emotion. Read [color_guide.md](./references/color_guide.md).
 
 ## Capabilities and plan
 

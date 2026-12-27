@@ -1,10 +1,10 @@
 ================================================================================
-VISUAL INFERENCE ANALYZER v5.0.0 — GUIA PRATICO DE USO
+VISUAL INFERENCE ANALYZER v5.1.0 — GUIA PRATICO DE USO
 ================================================================================
 
 1. VISAO GERAL RAPIDA E REQUISITOS
 --------------------------------------------------------------------------------
-O Visual Inference Analyzer (v5.0.0) e uma ferramenta leve de diagnostico visual
+O Visual Inference Analyzer (v5.1.0) e uma ferramenta leve de diagnostico visual
 para jogos (3D realista, estilizado, pixel art, cel-shading, retro/low-poly),
 fotografias reais, ilustracoes e interfaces (UI/HUD), sem dependencia de IA
 pesada, OpenCV ou SciPy.
@@ -341,8 +341,22 @@ Para executar categorias especificas:
   pytest -v evaluations/stress/        # 4K, banners extremos, 8x8 e streaming
   pytest -v evaluations/calibration/   # Gabarito calibrado v2.1 (ondas 1 e 2)
 
-Resultado esperado na v5.0.0: nenhum teste falha. Sem FFmpeg, alguns testes de
+Resultado esperado na v5.1.0: nenhum teste falha. Sem FFmpeg, alguns testes de
 video e audio podem ser pulados.
+
+
+NOVIDADES DA 5.1 - GUIA DE CORES PARA SHADER
+--------------------------------------------------------------------------------
+  Sua captura e a referencia de cor (as cenas podem ser diferentes)
+    python3 scripts/analyze_visual_inference.py minha.png referencia.jpg \
+        --palette --mood melancolico --out-dir saida
+  Sem referencia
+    python3 scripts/analyze_visual_inference.py minha.png --palette --mood frio
+    python3 scripts/analyze_visual_inference.py --palette --base-color "#c98a4b"
+
+  Saida: minha_color_guide.md (o que falta, cores e valores vec3) e minha_color_sheet.png
+  (sua imagem, previa, referencia e cores). Os valores mudam a cor sem mudar o
+  brilho. Detalhes: references/color_guide.md
 
 
 NOVIDADES DA 5.0 - DIRECAO DE ARTE

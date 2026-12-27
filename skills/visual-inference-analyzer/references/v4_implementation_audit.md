@@ -318,3 +318,9 @@ Dados e limites: [art_direction.md](art_direction.md).
 Testes: 433 aprovados. Comparação com a versão anterior (1de15fc), 72 casos, com o número da versão fixado: 3
 diferenças intencionais (a lista de analisadores e a de mapas nas mensagens de erro, e o fim da promoção a P0
 num par que não corresponde).
+
+## Versão 5.1.0 (2026-12-27): guia de cores
+
+`--palette` implementado e testado (sintético), **experimental**, conferido em um teste real de shader com seis cenas.
+Sem avaliação por pessoas. Detalhes: [color_guide.md](color_guide.md).
+Testes: 449 aprovados. Comparação com a 5.0.0, versão fixada: 72 casos, 0 diferenças.

@@ -303,6 +303,26 @@ CAPABILITIES: tuple[Capability, ...] = (
         ),
     ),
     Capability(
+        name="palette",
+        category="art_direction",
+        purpose="Propose neighbouring hues by tone area, plus an accent, as shader values that keep brightness (--palette)",
+        inputs=("image",),
+        optional_inputs=("image_pair",),
+        outputs=("plan", "findings"),
+        cost_tier="low",
+        runner="via.pipeline.palette:run_palette",
+        version="5.1.0",
+        maturity="experimental",
+        failure_modes=(
+            "Object, light and grading colors are mixed in the pixels.",
+            "A reference full of characters gives their colors, not the light of the place.",
+        ),
+        limitations=(
+            "Tuned and checked on one shader test: six scenes and one game as reference.",
+            "Studies of color and emotion used isolated colors or color names, not games.",
+        ),
+    ),
+    Capability(
         name="edge",
         category="edge",
         purpose="Measure thin edges, their density, direction and width, and which edges changed between A and B",
@@ -630,6 +650,8 @@ def plan(
             skipped[name] = "--frames runs alone"
         elif absent:
             skipped[name] = "needs " + "; ".join(INPUT_KINDS[kind] for kind in absent)
+        elif name == "palette":
+            skipped[name] = "runs alone, with --palette"
         elif name == "neutral_sample" and not has_neutral_sample:
             skipped[name] = "needs --neutral-sample"
         elif name == "registration" and not has_register:

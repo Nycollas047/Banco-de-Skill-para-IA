@@ -427,7 +427,13 @@ def _build_parser() -> _StructuredArgumentParser:
         help="Art reading and visual options (light, material, animation, composition) with expected behaviour. "
              "With two images, A is your version and B the look you like.",
     )
-    art.add_argument("--mood", action=_Once, default=None, help="With --suggest: the mood you intend (somber, cold, tense, dramatic, dreamy, melancholic, cozy, open; Portuguese names work).")
+    art.add_argument("--mood", action=_Once, default=None, help="With --suggest or --palette: the mood you intend (somber, cold, tense, dramatic, dreamy, melancholic, cozy, open; Portuguese names work).")
+    art.add_argument(
+        "--palette", action="store_true",
+        help="Color guide: neighbouring hues for shadow, middle and bright areas plus an accent, as shader values that keep brightness. "
+             "Takes your picture and, optionally, a color reference of any scene.",
+    )
+    art.add_argument("--base-color", action=_Once, default=None, metavar="#RRGGBB", help="With --palette: build the colors around this one.")
     art.add_argument("--subject", action=_Once, default=None, metavar="X,Y,W,H", help="With --suggest: box of the main character or object, in percent.")
     art.add_argument("--export-lut", action=_Once, type=Path, default=None, metavar="FILE.cube", help="With two images: write the color part of the change from A to B as a 3D LUT for this scene.")
     video = parser.add_argument_group("v4 video and sequences")
@@ -856,6 +862,12 @@ def _run(args: argparse.Namespace) -> int:
     if args.list_claims:
         print(dumps_strict_json({"version": __version__, "claims": list_claims()}))
         return 0
+    if args.palette:
+        from via.pipeline.palette import run_palette
+
+        return run_palette(args, _build_parser())
+    if args.base_color is not None:
+        raise ValidationError("unsupported_option", "--base-color needs --palette.")
     if args.compare_dirs or args.diff_reports:
         return _run_batch(args)
     if args.auto_regions:
@@ -870,7 +882,7 @@ def _run(args: argparse.Namespace) -> int:
     if args.same_camera_only is not None:
         raise ValidationError("unsupported_option", "--same-camera-only needs --compare-dirs.")
     if (args.mood is not None or args.subject is not None) and not args.suggest:
-        raise ValidationError("unsupported_option", "--mood and --subject need --suggest.")
+        raise ValidationError("unsupported_option", "--mood needs --suggest or --palette, and --subject needs --suggest.")
     if args.suggest and not args.images and args.video is None and args.audio is None and args.frames is None:
         raise ValidationError("missing_input", "--suggest needs an image, or two (yours first, then the look you like).")
     if args.suggest and (args.summary or args.query or args.answer or args.verify):

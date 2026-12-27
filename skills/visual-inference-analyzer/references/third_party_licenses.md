@@ -38,3 +38,6 @@ Usado também por `--audio` para formatos que não sejam WAV PCM/float.
 | `scripts/via/visualization/_lut_data.py` | tabelas viridis, plasma, inferno, magma e cividis geradas do matplotlib 3.11.2 | [matplotlib](licenses/matplotlib-LICENSE.txt) |
 
 Só os valores RGB são copiados; o matplotlib não é dependência. `gray`, `diverging` e `orientation` são próprios.
+
+O espaço de cor OKLab (Björn Ottosson, publicado em domínio público e também sob MIT) é usado em
+`analyzers/harmony.py`: implementação própria em NumPy com as constantes publicadas.

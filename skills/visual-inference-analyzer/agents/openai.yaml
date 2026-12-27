@@ -1,4 +1,4 @@
 interface:
   display_name: "Visual Inference Analyzer"
-  short_description: "Análise visual (NumPy+Pillow): luz, cor, nitidez, ruído, composição e A/B, com direção de arte: lê o visual e sugere rebatimento de luz, materiais, animação e composição para o dev escolher. Confiança heurística (não calibrada)"
+  short_description: "Análise visual (NumPy+Pillow): luz, cor, nitidez, ruído, composição e A/B, com direção de arte: lê o visual e sugere rebatimento de luz, materiais, animação e composição para o dev escolher, com guia de cores análogas em valores prontos para shader. Confiança heurística (não calibrada)"
   default_prompt: "Use $visual-inference-analyzer para ler a direção de arte desta(s) imagem(ns) e medir luz, cor, materiais e composição. Depois sugira recursos visuais (rebatimento, texturas, animações, composição), cada um com motivo, como fazer, comportamento esperado, como conferir e risco. Separe medido, hipótese e ideia, e deixe a escolha comigo: [caminho(s) da(s) imagem(ns)]."
