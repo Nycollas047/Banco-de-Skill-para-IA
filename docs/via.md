@@ -88,4 +88,5 @@ pytest
 
 A VIA é [MIT](../LICENSE). Leva uma cópia da SceneLang (MIT, em `scripts/vendor/`).
 Usa, sem redistribuir: NumPy (BSD), Pillow (MIT-CMU), SciPy (BSD) e PyYAML (MIT), as duas últimas opcionais.
+Opcional, instalado à parte: FLIP da NVIDIA (`pip install flip-evaluator`, BSD-3).
 FFmpeg é um programa à parte, sob LGPL/GPL.
