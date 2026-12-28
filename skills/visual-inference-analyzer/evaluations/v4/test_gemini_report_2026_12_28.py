@@ -97,14 +97,41 @@ def test_light_level_chunks_are_read_under_both_names(tmp_path: Path, names: tup
     assert should_auto_check_hdr(small, {})
 
 
-@pytest.mark.parametrize("duration,fps,samples", [(1.2, 30.0, 36), (1.2, 30.0, 200), (40 / 30, 30.0, 36), (10.0, 60.0, 12), (1.001, 30000 / 1001, 30)])
-def test_no_sample_is_asked_past_the_last_frame(duration: float, fps: float, samples: int) -> None:
-    times, _ = hdr_video._sample_times(duration, fps, samples)
-    frames = round(duration * fps)
-    starts = [index / fps for index in range(frames)]
-    assert all(any(start >= seek - 1e-9 for start in starts) for seek, _ in times)
-    if frames <= samples:  # each frame exactly once
-        assert [next(i for i, start in enumerate(starts) if start >= seek - 1e-9) for seek, _ in times] == list(range(frames))
+def _variable(count: int) -> list[float]:
+    """Frame times of a clip that runs fast at first and then slowly."""
+    return [round(i * 0.01 if i < count // 2 else (count // 2) * 0.01 + (i - count // 2) * 0.2, 6) for i in range(count)]
+
+
+@pytest.mark.parametrize("stamps,samples", [
+    ([i / 30 for i in range(36)], 36), ([i / 30 for i in range(36)], 200), ([i / 30 for i in range(40)], 36),
+    ([i / 60 for i in range(600)], 12), (_variable(10), 36), (_variable(100), 36),
+])
+def test_no_sample_is_asked_past_the_last_frame(stamps: list[float], samples: int) -> None:
+    times, _ = hdr_video._sample_times(stamps[-1] + 0.2, stamps, samples)
+    found = [next(i for i, start in enumerate(stamps) if start >= seek - 1e-9) for seek, _ in times]
+    assert [stamps[i] for i in found] == [reported for _, reported in times]
+    if len(stamps) <= samples:
+        assert found == list(range(len(stamps)))  # each frame exactly once
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+def test_a_short_variable_rate_clip_reads_every_frame(tmp_path: Path) -> None:
+    clip = tmp_path / "vfr.mkv"
+    made = subprocess.run(
+        ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=black:size=64x64:rate=30", "-frames:v", "8",
+         "-vf", "format=yuv420p10le,geq=lum=200+60*N:cb=512:cr=512,settb=1/1000,setpts=if(lt(N\\,4)\\,N*0.02\\,0.08+(N-4)*0.5)/TB",
+         "-fps_mode", "vfr", "-enc_time_base", "1/1000", "-c:v", "ffv1", "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc", str(clip)],
+        capture_output=True, text=True, check=False,
+    )
+    if made.returncode:
+        pytest.skip("this ffmpeg cannot write the test clip: " + made.stderr[-200:])
+    done = subprocess.run([sys.executable, str(SCRIPT), "--video", str(clip), "--check-hdr"], capture_output=True, text=True, check=True)
+    result = json.loads(done.stdout)["hdr"]
+    assert result["sampled_frames"] == 8, result
+    rows = result["frames"]
+    assert [row["t_s"] for row in rows] == pytest.approx([0.0, 0.02, 0.04, 0.06, 0.08, 0.58, 1.08, 1.58], abs=0.002)
+    brightness = [row["average_rgb_nits"] for row in rows]
+    assert all(later > earlier for earlier, later in zip(brightness, brightness[1:]))
 
 
 @pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")

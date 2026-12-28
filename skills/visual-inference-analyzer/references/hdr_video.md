@@ -6,7 +6,7 @@ python3 scripts/analyze_visual_inference.py --video CLIPE --check-hdr --hdr-samp
 ```
 
 As amostras se espalham pela duração sem passar do último quadro. Um clipe com menos quadros que amostras é lido
-quadro a quadro (exato em taxa constante).
+quadro a quadro, pelo tempo real de cada quadro, também em taxa variável.
 
 ## Como as partes se encaixam
 
