@@ -1,0 +1,105 @@
+"""``--video --panel``: side-by-side videos with fixed scales, a sheet of frames and per-frame numbers."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from fixtures.test_helpers import run_cli
+from via.visualization.video_maps import PANEL_VIEWS, PanelCanvas, panel_view
+
+needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None, reason="needs ffmpeg")
+
+
+def _clip(folder: Path, levels: list[int], size: tuple[int, int] = (160, 96)) -> Path:
+    """One flat grey per frame with a black square, so every number is known."""
+    for index, level in enumerate(levels):
+        frame = np.full((size[1], size[0], 3), level, dtype=np.uint8)
+        frame[16:48, 16:48] = 0
+        Image.fromarray(frame).save(folder / f"f{index:03d}.png")
+    out = folder / "clip.mp4"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", "-framerate", "10", "-i", str(folder / "f%03d.png"),
+         "-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p", str(out)], check=True)
+    return out
+
+
+def _frames_of(video: Path, size: tuple[int, int]) -> np.ndarray:
+    raw = subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", str(video), "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"],
+        check=True, capture_output=True).stdout
+    return np.frombuffer(raw, dtype=np.uint8).reshape(-1, size[1], size[0], 3)
+
+
+@pytest.mark.parametrize("name", list(PANEL_VIEWS))
+def test_every_view_has_the_size_of_the_frame_and_numbers(name):
+    rgb = np.random.default_rng(1).integers(0, 256, (90, 120, 3), dtype=np.uint8)
+    view, numbers = panel_view(name, rgb, cut=128, grid=(16, 9))
+    assert view.shape == rgb.shape and view.dtype == np.uint8
+    assert all(np.isfinite(v) for v in numbers) and len(numbers) == (2 if name == "clipping" else 1)
+    canvas = PanelCanvas(name, (121, 91))
+    assert canvas.size[0] % 2 == 0 and canvas.size[1] % 2 == 0
+
+
+def test_the_scales_are_fixed_and_do_not_stretch_to_each_frame():
+    dim, bright = (np.full((32, 32, 3), level, dtype=np.uint8) for level in (40, 90))
+    first, one = panel_view("light_flow", dim, cut=0, grid=(4, 4))
+    second, two = panel_view("light_flow", bright, cut=0, grid=(4, 4))
+    assert one == [40.0] and two == [90.0] and not np.array_equal(first, second)
+    assert panel_view("binary_entropy", dim, cut=60, grid=(4, 4))[1] == [0.0]
+    assert panel_view("binary_entropy", bright, cut=60, grid=(4, 4))[1] == [100.0]
+
+
+@needs_ffmpeg
+def test_panel_writes_a_video_a_sheet_and_the_numbers_for_each_view(tmp_path):
+    levels = [60, 60, 60, 200, 200, 200, 200, 200]
+    done = run_cli(["--video", _clip(tmp_path, levels), "--panel", "light_flow,binary_entropy", "--out-dir", tmp_path / "out", "--json"])
+    assert done.returncode == 0, done.stdout + done.stderr
+    result = done.payload
+    assert sorted(result["views"]) == ["binary_entropy", "light_flow"]
+    bright = result["views"]["binary_entropy"]["values"]
+    assert len(bright) == len(levels) and bright[0] == [0.0] and bright[-1][0] > 85.0  # one cut for the clip
+    assert 60 <= result["black_white_cut"] < 200
+    assert result["source"]["fps"] == pytest.approx(10.0, abs=0.1) and result["times_s"][3] == pytest.approx(0.3, abs=0.01)
+    saved = json.loads((tmp_path / "out" / "clip_painel.json").read_text(encoding="utf-8"))
+    assert saved["views"] == result["views"]
+    canvas = PanelCanvas("light_flow", (160, 96))
+    made = _frames_of(tmp_path / "out" / "clip_painel_light_flow.mp4", canvas.size)
+    assert len(made) == len(levels)
+    left, right = made[0][canvas.top + 70, 100], made[0][canvas.top + 70, 160 + canvas.gap + 100]
+    assert np.abs(left.astype(int) - 60).max() <= 8  # original on the left
+    assert right[2] > right[0] + 60  # dark grey is blue on the map
+    with Image.open(tmp_path / "out" / "clip_painel_light_flow_quadros.png") as sheet:
+        assert sheet.size == (canvas.size[0], canvas.size[1] * len(result["frames_in_sheet"]))
+    assert not list((tmp_path / "out").glob(".*"))
+
+
+@needs_ffmpeg
+def test_panel_keeps_a_window_and_says_the_video_goes_on(tmp_path):
+    clip = _clip(tmp_path, [20 * i for i in range(10)])
+    done = run_cli(["--video", clip, "--panel", "edges", "--video-start", "0.2", "--video-max-frames", "4",
+                    "--out-dir", tmp_path / "out", "--json"])
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert done.payload["source"]["frames"] == 4 and done.payload["times_s"][0] == pytest.approx(0.2, abs=0.01)
+    assert any("goes on" in warning for warning in done.payload["warnings"])
+
+
+@pytest.mark.parametrize(
+    "args, code",
+    [
+        (["--panel", "all"], "unsupported_option"),
+        (["--video", "x.mp4", "--panel", "all"], "missing_out_dir"),
+        (["--video", "x.mp4", "--panel", "nothing", "--out-dir", "OUT"], "bad_panel"),
+        (["--video", "x.mp4", "--panel", "all", "--motion", "--out-dir", "OUT"], "unsupported_option"),
+    ],
+)
+def test_wrong_panel_requests_are_refused(tmp_path, args, code):
+    done = run_cli([*(tmp_path / "out" if a == "OUT" else a for a in args), "--json"])
+    assert done.returncode == 1 and done.payload["error"]["code"] == code, done.stdout
+    assert not (tmp_path / "out").exists()

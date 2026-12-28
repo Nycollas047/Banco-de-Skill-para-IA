@@ -36,6 +36,7 @@ INPUT_KINDS = {
     "reference": "--scene-draft with one image",
     "texture": "--texture with images, or --texture-request",
     "texture_image": "--texture-convert with images",
+    "video_panel": "--video with --panel",
 }
 COST_TIERS = ("low", "medium", "high", "optional_heavy")
 
@@ -566,6 +567,23 @@ CAPABILITIES: tuple[Capability, ...] = (
         ),
     ),
     Capability(
+        name="video_panel",
+        category="video",
+        purpose="Render side-by-side videos of the frame and one map of it, with a sheet of frames and per-frame numbers",
+        inputs=("video_panel",),
+        outputs=("video", "sheet", "series"),
+        cost_tier="medium",
+        runner="via.pipeline.video:run_panel",
+        version="5.11.0",
+        maturity="experimental",
+        requirements=("module:numpy", "module:PIL", "binary:ffmpeg", "binary:ffprobe"),
+        limitations=(
+            "Shows where a measure changes, never why or whether it is a defect.",
+            "No sound; constant frame rate.",
+            "Maps are computed at the analysis width.",
+        ),
+    ),
+    Capability(
         name="radiograph",
         category="radiography",
         purpose="Tonal, contrast, noise and blur reference for calibrating radiograph display",
@@ -795,6 +813,7 @@ def plan(
         "reference": False,
         "texture": False,
         "texture_image": False,
+        "video_panel": False,
     }
     selected: dict[str, str] = {}
     conditional: dict[str, str] = {}

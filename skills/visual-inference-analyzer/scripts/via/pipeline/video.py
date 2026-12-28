@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import tempfile
 import threading
@@ -270,3 +271,169 @@ def _write_maps(args: Any, analyzer: Any, result: dict[str, Any], maps: set[str]
     if "ghost_map" in maps and analyzer.effects.peak is not None:
         draw.render_ghost(analyzer.effects.peak, target("ghost_map"))
     return artifacts
+
+
+_SHEET_FRAMES = 4
+
+
+def _panel_views(text: str) -> list[str]:
+    from via.visualization.video_maps import PANEL_VIEWS
+
+    names = list(PANEL_VIEWS) if text.strip() == "all" else [n.strip() for n in text.split(",") if n.strip()]
+    unknown = [n for n in names if n not in PANEL_VIEWS]
+    if unknown or not names:
+        raise ValidationError("bad_panel", f"--panel takes 'all' or some of: {', '.join(PANEL_VIEWS)}.")
+    return list(dict.fromkeys(names))
+
+
+def _clip_cut(frames: Iterator[np.ndarray]) -> tuple[int, bool]:
+    """One black-and-white cut for the whole window, from the histogram of every frame."""
+    from via.analyzers.photometric import _otsu_from_hist
+    from via.core import to_luma
+
+    hist = np.zeros(256, dtype=np.int64)
+    for rgb in frames:
+        hist += np.bincount(np.rint(to_luma(rgb) * 255.0).astype(np.uint8).ravel(), minlength=256)
+    cut, uniform, _eta = _otsu_from_hist(hist)
+    return int(cut), bool(uniform)
+
+
+def _write_clip(images: Iterator[Image.Image], size: tuple[int, int], fps: float, encoder: list[str], out: Path) -> None:
+    """Pipe RGB frames into ffmpeg; the file appears only when it is whole."""
+    from via.analyzers.media_probe import binary
+
+    partial = out.with_name(f".{out.stem}.partial.mp4")
+    command = [
+        binary("ffmpeg"), "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{size[0]}x{size[1]}",
+        "-r", f"{fps:.6f}", "-i", "pipe:0", "-an", *encoder, "-pix_fmt", "yuv420p", f"file:{partial.resolve()}",
+    ]
+    with tempfile.TemporaryFile() as errors:
+        process = subprocess.Popen(command, stdin=subprocess.PIPE, stderr=errors)
+        watchdog = threading.Timer(_DECODE_TIMEOUT_S, process.kill)
+        watchdog.start()
+        try:
+            assert process.stdin is not None
+            try:
+                for image in images:
+                    process.stdin.write(image.tobytes())
+                process.stdin.close()
+            except BrokenPipeError:
+                pass  # ffmpeg said why on its error stream
+            if process.wait() != 0:
+                errors.seek(0)
+                lines = errors.read().decode("utf-8", "replace").strip().splitlines()
+                raise ValidationError("panel_encode_error", f"ffmpeg failed: {lines[-1] if lines else 'unknown error'}")
+            os.replace(partial, out)
+        finally:
+            watchdog.cancel()
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+            partial.unlink(missing_ok=True)
+
+
+def run_panel(args: Any) -> dict[str, Any]:
+    """``--video X --panel VIEWS``: one side-by-side video per view, a sheet of frames and the numbers."""
+    from via.analyzers.media_probe import frame_timestamps_ms, incomplete_warning, probe_video
+    from via.core import atomic_save_png, dumps_strict_json, parse_grid
+    from via.ves.render import _encoder
+    from via.visualization.video_maps import PANEL_VIEWS, PanelCanvas, panel_view
+
+    views = _panel_views(args.panel)
+    if args.video is None:
+        raise ValidationError("unsupported_option", "--panel needs --video.")
+    if args.out_dir is None:
+        raise ValidationError("missing_out_dir", "--panel writes videos: give --out-dir DIR.")
+    if args.out_dir.exists() and not args.out_dir.is_dir():
+        raise ValidationError("invalid_out_dir", f"--out-dir path exists and is not a directory: {args.out_dir}")
+    if args.video_start < 0 or not args.video_start < float("inf"):
+        raise ValidationError("bad_video_start", "--video-start is a number of seconds, 0 or more.")
+    if not 3 <= args.video_max_frames <= MAX_FRAMES_LIMIT:
+        raise ValidationError("bad_video_max_frames", f"--video-max-frames goes from 3 to {MAX_FRAMES_LIMIT}.")
+    if not 64 <= args.video_width <= 1920:
+        raise ValidationError("bad_video_width", "--video-width goes from 64 to 1920.")
+    grid = parse_grid(args.grid)
+
+    info = probe_video(args.video)
+    size = _target_size(info["width"], info["height"], args.video_width)
+    start, count = args.video_start, args.video_max_frames
+    cut_off: list[str] = []
+    origin = (info["container_start_time_s"] or 0.0) * 1000.0
+    every = [t for t in frame_timestamps_ms(args.video, cut_off) if t >= origin - 0.5]
+    window = [(t - origin) / 1000.0 for t in every if t >= origin + start * 1000.0 - 0.5][:count]
+
+    def frames() -> Iterator[np.ndarray]:
+        return video_frames(args.video, info, size, start, count)
+
+    warnings: list[str] = []
+    total = sum(1 for _ in frames())
+    if total == 0:
+        raise ValidationError("no_frames", "No frame was read in this window; check --video-start and the file.")
+    timed = len(window) == total
+    if timed and total > 1 and window[-1] > window[0]:
+        fps = (total - 1) / (window[-1] - window[0])
+    else:
+        fps = float(info.get("average_fps") or info.get("nominal_fps") or 30.0)
+        warnings.append("The frames carry no usable time stamps: times are counted at the average frame rate.")
+    seconds = window if timed else [start + i / fps for i in range(total)]
+    if cut_off:
+        warnings.insert(0, incomplete_warning(cut_off[0], info, len(every) or total))
+    if len([t for t in every if t >= origin + start * 1000.0 - 0.5]) > total:
+        warnings.append("The video goes on after this window: move it with --video-start or widen it with --video-max-frames.")
+    if info["color_transfer"] in ("smpte2084", "arib-std-b67"):
+        warnings.append("HDR transfer: the maps use encoded values without tone mapping, not nits.")
+
+    threshold, uniform = _clip_cut(frames()) if "binary_entropy" in views else (0, False)
+    if uniform:
+        warnings.append("The window has a single brightness level: the black-and-white view says nothing.")
+
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+    encoder = _encoder()
+    picks = sorted({round(i * (total - 1) / (_SHEET_FRAMES - 1)) for i in range(_SHEET_FRAMES)})
+    stem = args.video.stem or "video"
+    result: dict[str, Any] = {"mode": "video_panel", "files": [], "warnings": warnings, "views": {}, "summary_pt": []}
+    for name in views:
+        canvas = PanelCanvas(name, size)
+        values: list[list[float]] = []
+        kept: list[Image.Image] = []
+
+        def images() -> Iterator[Image.Image]:
+            for index, rgb in enumerate(frames()):
+                view, numbers = panel_view(name, rgb, cut=threshold, grid=grid)
+                values.append([round(v, 2) for v in numbers])
+                image = canvas.frame(rgb, view, seconds[index], index, numbers)
+                if index in picks:
+                    kept.append(image)
+                yield image
+
+        video = resolve_output_path(args.out_dir, f"{stem}_painel_{name}.mp4", args.overwrite)
+        _write_clip(images(), canvas.size, fps, encoder["options"], video)
+        sheet = Image.new("RGB", (canvas.size[0], canvas.size[1] * len(kept)))
+        for row, image in enumerate(kept):
+            sheet.paste(image, (0, row * canvas.size[1]))
+        still = atomic_save_png(sheet, resolve_output_path(args.out_dir, f"{stem}_painel_{name}_quadros.png", args.overwrite))
+        result["files"] += [str(video), str(still)]
+        columns = list(zip(*values))
+        result["views"][name] = {
+            "title_pt": PANEL_VIEWS[name][0], "unit_pt": PANEL_VIEWS[name][2], "video": video.name, "sheet": still.name,
+            "min": [min(c) for c in columns], "max": [max(c) for c in columns],
+            "mean": [round(float(np.mean(c)), 2) for c in columns], "values": values,
+        }
+        low, high = " | ".join(f"{min(c):.1f}" for c in columns), " | ".join(f"{max(c):.1f}" for c in columns)
+        result["summary_pt"].append(f"{PANEL_VIEWS[name][0]}: {PANEL_VIEWS[name][2]} de {low} a {high} -> {video.name}")
+
+    result.update(
+        source={"video": args.video.name, "start_s": start, "frames": total, "fps": round(fps, 4), "width": size[0], "height": size[1]},
+        times_s=[round(t, 4) for t in seconds], frames_in_sheet=picks,
+        black_white_cut=threshold if "binary_entropy" in views else None,
+        encoder={"name": encoder["video"], "license_note": encoder["license_note"]},
+        limits_pt=[
+            "O painel mostra onde cada medida muda; não diz a causa nem se é defeito.",
+            "Sem som, em cadência constante: travadas de um vídeo de taxa variável não aparecem no tempo do painel.",
+            f"Os mapas são calculados na largura de análise ({size[0]} px), não na resolução original.",
+        ],
+    )
+    record = resolve_output_path(args.out_dir, f"{stem}_painel.json", args.overwrite)
+    record.write_text(dumps_strict_json(result) + "\n", encoding="utf-8")
+    result["files"].append(str(record))
+    return result

@@ -9,7 +9,7 @@ Uma **skill** é uma pasta com um arquivo `SKILL.md`: instruções (e às vezes 
 
 | Quero | Faça |
 | --- | --- |
-| Só a `visual-inference-analyzer` **5.10.1**, pronta para instalar | [**Baixar o `.zip`**](https://github.com/Nycollas047/Banco-de-Skill-para-IA/raw/main/downloads/visual-inference-analyzer-5.10.1.zip) |
+| Só a `visual-inference-analyzer` **5.11.0**, pronta para instalar | [**Baixar o `.zip`**](https://github.com/Nycollas047/Banco-de-Skill-para-IA/raw/main/downloads/visual-inference-analyzer-5.11.0.zip) |
 | Todas as skills | **Code → Download ZIP**, ou `git clone https://github.com/Nycollas047/Banco-de-Skill-para-IA.git` |
 
 Depois siga o guia [**Instalar e usar**](docs/instalacao.md).
@@ -18,7 +18,7 @@ Depois siga o guia [**Instalar e usar**](docs/instalacao.md).
 
 | Skill | Use quando quiser | Exemplo de pedido | O que foi conferido |
 | --- | --- | --- | --- |
-| [`visual-inference-analyzer`](docs/via.md) (VIA 5.10.1) | Analisar ou comparar imagens, vídeo, áudio, FPS e HDR | "Compare estas duas capturas e diga o que mudou" | Testes automatizados. Parte das funções é experimental ([limites](docs/via.md#limites)) |
+| [`visual-inference-analyzer`](docs/via.md) (VIA 5.11.0) | Analisar ou comparar imagens, vídeo, áudio, FPS e HDR | "Compare estas duas capturas e diga o que mudou" | Testes automatizados. Parte das funções é experimental ([limites](docs/via.md#limites)) |
 | [`lexical-text-decomposer`](skills/lexical-text-decomposer/SKILL.md) | Estudar um texto palavra por palavra, ou um código token por token | "Decomponha: O banco fica perto do banco." | Execuções manuais registradas |
 | [`eco-code-ai`](skills/eco-code-ai/README.md) | Fazer um software gastar menos recursos sem perder qualidade | "Onde este código desperdiça memória?" | 17 testes dos scripts; a medição de comandos exige Linux e bubblewrap |
 | [`intelligent-file-architect`](skills/intelligent-file-architect/README.md) | Organizar e renomear arquivos, com registro e desfazer | "Mostre o plano para organizar esta pasta" | 29 testes, em Linux. **Cuidado:** `organize` também tira arquivos das subpastas; veja o plano antes |

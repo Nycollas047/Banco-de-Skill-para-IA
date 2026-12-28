@@ -660,3 +660,15 @@ texto de `--answer`, igual em imagem e vídeo (use `--report` e `--from-report`)
 
 Pendente: `--palette` sem filtro por região; aviso de moldura do `--texture` em ladrilho ornamentado; contato
 `unknown` em piso muito texturizado; sintaxes diferentes para áreas entre os comandos de `scene_tools.py`.
+
+## Versão 5.11.0 — lista de itens, textura e painel de vídeo (2026-12-28)
+
+- Pasta de trabalho: um item por problema; só fecha com prova posterior à correção ou com a decisão da
+  pessoa; com item aberto `next` não diz que acabou e `finish` recusa (`references/workspace.md`).
+- `--texture-convert`: cor em potência de 2 com a emenda misturada, altura e normal estimadas pelo brilho,
+  rugosidade de partida (`references/scenes_and_textures.md`).
+- `--video --panel`: original e mapa lado a lado, escala fixa no clipe, folha de quadros e números por quadro
+  (`references/video_and_temporal.md`).
+
+Testado com material sintético e com um trecho de trailer para o painel. Não validado por pessoa, em motor de
+jogo, nem com um modelo mais fraco usando a lista de itens.

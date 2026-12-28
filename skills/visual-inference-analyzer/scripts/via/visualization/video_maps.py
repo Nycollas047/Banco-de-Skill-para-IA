@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import textwrap
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 from PIL import Image, ImageDraw
 
-from via.render import load_font
+from via.analyzers.edge import detect_edges
+from via.analyzers.spatial import TIERS, compute_spatial_grid, detect_interest_points
+from via.core import FeatureCache
+from via.render import BLOWN_FROM, CRUSHED_BELOW, _LIGHT_FLOW_LUT, clipping_colors, edge_strength_overlay, load_font
 from via.visualization import colormaps
 from via.visualization.maps import ADDED_RGB, LOST_RGB, _BACKGROUND, _footer, _save
 
@@ -131,3 +135,103 @@ def render_ghost(peak: dict[str, Any], out_path: Path) -> Path:
         "background. A candidate only: motion blur, transparency and particles look the same.",
     ]
     return _save(_footer(canvas, notes), "Trail candidate", out_path)
+
+
+# --- Side-by-side panel: the frame on the left, one map of it on the right ----------------------------
+# Every scale is fixed for the whole clip, so a change of colour is a change in the picture.
+
+PANEL_VIEWS = {
+    "light_flow": ("Brilho em cores falsas", "azul = escuro, vermelho = claro. É brilho da imagem, não temperatura.", "brilho médio (0..255)"),
+    "binary_entropy": ("Preto e branco", "branco = acima do corte, que é o mesmo no clipe inteiro.", "% de pixels claros"),
+    "sharpness": ("Força local das bordas", "azul = fraca, vermelho = forte. Área lisa é fraca, não necessariamente borrada.", "força média (%)"),
+    "keypoints": ("Pontos de interesse", "cantos achados pelo detector de Harris em cada quadro.", "pontos"),
+    "heatmap": ("Densidade de detalhe", "cada célula pela quantidade de detalhe, em faixas fixas.", "% de pixels com detalhe"),
+    "edges": ("Bordas", "linhas finas onde o brilho muda, com limiares fixos.", "% de pixels de borda"),
+    "clipping": ("Estouro e preto esmagado", "azul = preto abaixo de 8, vermelho = branco a partir de 248.", "% esmagado | % estourado"),
+}
+_PANEL_BG = (15, 23, 42)
+
+
+def panel_view(name: str, rgb: np.ndarray, *, cut: int, grid: tuple[int, int]) -> tuple[np.ndarray, list[float]]:
+    """The map of one frame and the number or numbers it stands for."""
+    cache = FeatureCache(rgb)
+    if name == "light_flow":
+        return _LIGHT_FLOW_LUT[cache.luma_u8], [float(cache.luma_u8.mean())]
+    if name == "binary_entropy":
+        bright = cache.luma_u8 > cut
+        view = np.repeat((bright.view(np.uint8) * np.uint8(255))[..., None], 3, axis=2)
+        return view, [float(bright.mean() * 100.0)]
+    if name == "sharpness":
+        view, score, _block = edge_strength_overlay(cache.luma_f32)
+        return np.asarray(view), [float(score.mean() * 100.0)]
+    if name == "keypoints":
+        count, points = detect_interest_points(cache.luma_f32)
+        base = Image.fromarray(np.repeat(cache.luma_u8[..., None], 3, axis=2))
+        draw = ImageDraw.Draw(base)
+        for x, y, _strength in points[:4000]:
+            draw.ellipse([x - 3, y - 3, x + 3, y + 3], outline=(34, 197, 94))
+        return np.asarray(base), [float(count)]
+    if name == "heatmap":
+        _metrics, cells, _warnings = compute_spatial_grid(cache.tracker_mask, *grid, need_cells_matrix=True)
+        colors = dict(TIERS)
+        view = rgb.astype(np.float32)
+        for row in cells:
+            for cell in row:
+                x0, y0, x1, y1 = cell["box"]
+                view[y0:y1, x0:x1] = view[y0:y1, x0:x1] * 0.55 + np.array(colors[cell["tier"]], dtype=np.float32) * 0.45
+                view[y0, x0:x1] = 255.0
+                view[y0:y1, x0] = 255.0
+        return view.astype(np.uint8), [float(cache.tracker_mask.mean() * 100.0)]
+    if name == "edges":
+        edges = detect_edges(cache.luma_f32)["edges"]
+        view = np.repeat((edges.view(np.uint8) * np.uint8(255))[..., None], 3, axis=2)
+        return view, [float(edges.mean() * 100.0)]
+    luma = cache.luma_u8
+    return clipping_colors(luma), [float((luma < CRUSHED_BELOW).mean() * 100.0), float((luma >= BLOWN_FROM).mean() * 100.0)]
+
+
+class PanelCanvas:
+    """Title, legend and labels drawn once; each frame only pastes the two pictures and writes its numbers."""
+
+    def __init__(self, name: str, size: tuple[int, int]) -> None:
+        title, note, self.unit = PANEL_VIEWS[name]
+        width, height = size
+        self.gap, self.top = 8, 40
+        total = width * 2 + self.gap
+        self.font, self.small = load_font(14), load_font(11)
+        lines = textwrap.wrap(note, max(20, (total - 16) // 7))
+        legend_top = self.top + height + 23
+        self.note_top = legend_top + (18 if name in ("light_flow", "sharpness", "heatmap") else 1)
+        full = self.note_top + 15 * len(lines) + 6
+        self.size = (total + total % 2, full + full % 2)  # yuv420p needs even sides
+        self.base = Image.new("RGB", self.size, _PANEL_BG)
+        draw = ImageDraw.Draw(self.base)
+        draw.text((8, 4), title, fill=(248, 250, 252), font=self.font)
+        draw.text((8, 23), "original", fill=(148, 163, 184), font=self.small)
+        draw.text((width + self.gap + 8, 23), "mapa", fill=(148, 163, 184), font=self.small)
+        if name in ("light_flow", "sharpness"):
+            ramp = _LIGHT_FLOW_LUT[np.linspace(0, 255, min(256, total - 120)).astype(np.uint8)]
+            draw.text((8, legend_top), "fraco", fill=(203, 213, 225), font=self.small)
+            self.base.paste(Image.fromarray(np.repeat(ramp[None], 11, axis=0)), (48, legend_top + 1))
+            draw.text((54 + ramp.shape[0], legend_top), "forte", fill=(203, 213, 225), font=self.small)
+        if name == "heatmap":
+            x, step = 8, max(1, (total - 16) // len(TIERS))
+            for label, color in TIERS:
+                draw.rectangle((x, legend_top + 1, x + 10, legend_top + 11), fill=color)
+                draw.text((x + 14, legend_top), label if step >= 90 else "", fill=(203, 213, 225), font=self.small)
+                x += step
+            if step < 90:
+                draw.text((x + 4, legend_top), "verde = muito, branco = quase nada", fill=(203, 213, 225), font=self.small)
+        for row, line in enumerate(lines):
+            draw.text((8, self.note_top + 15 * row), line, fill=(203, 213, 225), font=self.small)
+        self.caption_top = self.top + height + 5
+
+    def frame(self, original: np.ndarray, view: np.ndarray, seconds: float, index: int, values: list[float]) -> Image.Image:
+        image = self.base.copy()
+        image.paste(Image.fromarray(original), (0, self.top))
+        image.paste(Image.fromarray(view), (original.shape[1] + self.gap, self.top))
+        shown = " | ".join(f"{value:.1f}" for value in values)
+        ImageDraw.Draw(image).text(
+            (8, self.caption_top), f"t = {seconds:.2f} s  quadro {index}  {self.unit}: {shown}", fill=(248, 250, 252), font=self.small
+        )
+        return image

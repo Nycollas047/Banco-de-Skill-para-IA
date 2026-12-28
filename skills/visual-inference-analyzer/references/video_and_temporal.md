@@ -60,6 +60,32 @@ Com mais de 60 transições, o terminal mostra os 10 quadros com mais outliers; 
 | `flow` | setas da transição com maior movimento |
 | `evidence_frames` | quadro de pico, vizinhos e máscara |
 
+## Painel lado a lado (`--panel`)
+
+```bash
+python3 scripts/analyze_visual_inference.py --video jogo.mp4 --panel all --out-dir painel
+python3 scripts/analyze_visual_inference.py --video jogo.mp4 --panel light_flow,binary_entropy --video-start 30 --out-dir painel
+```
+
+Para cada mapa saem um vídeo (original à esquerda, mapa à direita), uma folha `*_quadros.png` com quatro
+quadros e um `*_painel.json` com o número de cada quadro. O modelo não assiste vídeo: ele lê a folha e os
+números; o vídeo é para a pessoa.
+
+| Nome | O que o lado direito mostra | Escala, fixa no clipe inteiro |
+|---|---|---|
+| `light_flow` | brilho em cores falsas (não é temperatura) | 0 a 255 |
+| `binary_entropy` | preto e branco | um corte só (Otsu do histograma de toda a janela) |
+| `sharpness` | força local das bordas | 0 a 0,25 de degrau de brilho |
+| `keypoints` | pontos de interesse (Harris) | limiares fixos |
+| `heatmap` | densidade de detalhe por célula (`--grid`) | as oito faixas da imagem parada |
+| `edges` | bordas finas | limiares padrão |
+| `clipping` | preto abaixo de 8 em azul, branco a partir de 248 em vermelho | fixa |
+
+A janela segue `--video-start` e `--video-max-frames` (240 por padrão) e `--video-width` (640). Sem som e em
+cadência constante: uma travada de vídeo de taxa variável não aparece no tempo do painel. O painel mostra
+onde uma medida muda; não diz a causa nem se é defeito. Medido numa VM Linux de 2 núcleos, 240 quadros de um
+trailer a 640 px, sete mapas: 35 s e 135 MB de pico no maior processo.
+
 ## Antes de concluir
 
 | Hipótese | Evidência ainda necessária |

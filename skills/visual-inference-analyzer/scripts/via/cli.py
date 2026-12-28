@@ -465,6 +465,11 @@ def _build_parser() -> _StructuredArgumentParser:
                        help="With --video and --check-hdr: frames read over the whole file (4..240). More frames find a shorter peak.")
     video.add_argument("--video-width", type=int, default=640, help="Analysis width, never upscales (64..1920).")
     video.add_argument(
+        "--panel", action=_Once, default=None, metavar="MAPS",
+        help="With --video and --out-dir: side-by-side videos, the frame and one map of it. 'all' or a comma list of "
+        "light_flow,binary_entropy,sharpness,keypoints,heatmap,edges,clipping.",
+    )
+    video.add_argument(
         "--sync-mark", action="append", default=None, metavar="VIDEO_S:LOG_S",
         help="With --video and --fps-csv: the same instant in both clocks. Twice (start and end) also measures drift.",
     )
@@ -612,6 +617,28 @@ def _make_plan(args: argparse.Namespace, analyzers: set[str], is_default_all: bo
         has_replay_dir=args.replay_dir is not None,
         has_replay_plan=args.replay_render is not None,
     )
+
+
+_PANEL_OPTIONS = {"panel", "video", "video_start", "video_max_frames", "video_width", "grid", "out_dir", "overwrite",
+                  "json", "summary", "json_out"}
+
+
+def _run_panel(args: argparse.Namespace) -> int:
+    defaults = vars(_build_parser().parse_args([]))
+    extra = sorted(k for k, v in vars(args).items() if k not in _PANEL_OPTIONS and v != defaults.get(k))
+    if extra:
+        flags = ", ".join("image inputs" if k == "images" else "--" + k.replace("_", "-") for k in extra)
+        raise ValidationError("unsupported_option", f"--panel only renders the video panel. Not used with it: {flags}.")
+    result = registry.load("video_panel")(args)
+    payload = {"version": __version__, **result}
+    if args.json_out is not None:
+        atomic_write_json(payload, args.json_out)
+    if args.json and not args.summary:
+        print(dumps_strict_json(payload))
+    else:
+        print("\n".join([*result["summary_pt"], *(f"Aviso: {w}" for w in result["warnings"]),
+                         *(f"Arquivo: {f}" for f in result["files"])]))
+    return 0
 
 
 # Options the scene and texture tools accept; anything else set beside them is refused, never ignored.
@@ -1173,6 +1200,8 @@ def _run(args: argparse.Namespace) -> int:
         raise ValidationError("unsupported_option", "--base-color needs --palette.")
     if args.ignore_sky:
         raise ValidationError("unsupported_option", "--ignore-sky needs --palette.")
+    if args.panel is not None:
+        return _run_panel(args)
     bridge = _scene_tool(args)
     if bridge is not None:
         result = registry.load(bridge)(args)
