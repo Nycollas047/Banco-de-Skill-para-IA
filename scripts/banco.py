@@ -6,6 +6,7 @@
   python scripts/banco.py empacotar nome-da-skill
 """
 import re
+import subprocess
 import sys
 import zipfile
 from pathlib import Path
@@ -86,6 +87,12 @@ def empacotar(nome):
         sys.exit("Corrija antes de empacotar:\n- " + "\n- ".join(erros))
     saida = RAIZ / "dist" / f"{nome}.zip"
     saida.parent.mkdir(exist_ok=True)
+    proprio = pasta / "tools" / "package_skill.py"
+    if proprio.is_file():  # a skill decide o que vai no pacote (ex.: deixar os testes de fora)
+        if subprocess.run([sys.executable, str(proprio), str(saida)]).returncode:
+            sys.exit("O empacotador da skill falhou.")
+        print(f"Pacote criado: dist/{nome}.zip")
+        return
     with zipfile.ZipFile(saida, "w", zipfile.ZIP_DEFLATED) as pacote:
         for arquivo in sorted(pasta.rglob("*")):
             gerado = any(p in ("__pycache__", ".pytest_cache") or p.endswith(".egg-info") for p in arquivo.parts)

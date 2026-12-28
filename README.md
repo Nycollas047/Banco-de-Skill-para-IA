@@ -1,32 +1,38 @@
+**Português** · [English](README.en.md)
+
 # Banco de Skill para IA
 
-Uma gaveta de skills para assistentes de IA, parte de um projeto de pesquisa para estudar português e código.
-Uma **skill** é uma pasta com um arquivo `SKILL.md`: instruções que a IA segue em um tipo de tarefa.
+Skills para assistentes de IA, parte de um projeto de pesquisa para estudar português e código.
+Uma **skill** é uma pasta com um arquivo `SKILL.md`: instruções (e às vezes programas) que a IA segue em um tipo de tarefa.
+
+## Baixar a versão mais nova
+
+| Quero | Faça |
+| --- | --- |
+| Só a `visual-inference-analyzer` **5.10.0**, pronta para instalar | Baixe o `.zip` em [**Releases**](https://github.com/Nycollas047/Banco-de-Skill-para-IA/releases/latest) |
+| Todas as skills | **Code → Download ZIP**, ou `git clone https://github.com/Nycollas047/Banco-de-Skill-para-IA.git` |
+
+Depois siga o guia [**Instalar e usar**](docs/instalacao.md).
 
 ## Catálogo
 
-| Skill | Use quando quiser | Avaliação |
-| --- | --- | --- |
-| [`lexical-text-decomposer`](skills/lexical-text-decomposer/SKILL.md) | Estudar um texto palavra por palavra, ou um código token por token (com confirmação) | Execuções manuais registradas |
-| [`visual-inference-analyzer`](skills/visual-inference-analyzer/SKILL.md) | Analisar ou comparar imagens (jogos, fotos, arte, interfaces), vídeo e áudio (experimental), ler direção de arte e receber sugestões visuais (experimental), FPS por CSV, HDR e radiografias como referência de tons, sem diagnóstico ([guia](skills/visual-inference-analyzer/COMO_USAR.txt)) | Testes automatizados dos scripts |
-| [`eco-code-ai`](skills/eco-code-ai/SKILL.md) | Fazer um software gastar menos energia e recursos sem perder qualidade ([guia](skills/eco-code-ai/README.md)) | Testes dos scripts e casos para revisão humana |
-| [`intelligent-file-architect`](skills/intelligent-file-architect/SKILL.md) | Organizar, renomear e criar estruturas de pastas, com registro e desfazer. **Cuidado:** `organize` também tira arquivos das subpastas; veja o plano antes ([guia](skills/intelligent-file-architect/README.md)) | Testes automatizados (29, em Linux) |
-| [`universal-development-resource-scout`](skills/universal-development-resource-scout/SKILL.md) | Procurar e comparar bibliotecas, SDKs, repositórios e imagens, olhando licença e segurança, sem baixar nada ([guia](skills/universal-development-resource-scout/README.md)). **Falha conhecida:** o script só funciona com `--format json` | Testes automatizados sem rede (34) |
-| [`skill-pointer`](skills/skill-pointer/SKILL.md) | Saber qual skill usar em cada fase de um projeto e quando parar | Cenários esperados, sem resultado registrado |
+| Skill | Use quando quiser | Exemplo de pedido | O que foi conferido |
+| --- | --- | --- | --- |
+| [`visual-inference-analyzer`](docs/via.md) (VIA 5.10.0) | Analisar ou comparar imagens, vídeo, áudio, FPS e HDR | "Compare estas duas capturas e diga o que mudou" | Testes automatizados. Parte das funções é experimental ([limites](docs/via.md#limites)) |
+| [`lexical-text-decomposer`](skills/lexical-text-decomposer/SKILL.md) | Estudar um texto palavra por palavra, ou um código token por token | "Decomponha: O banco fica perto do banco." | Execuções manuais registradas |
+| [`eco-code-ai`](skills/eco-code-ai/README.md) | Fazer um software gastar menos recursos sem perder qualidade | "Onde este código desperdiça memória?" | 17 testes dos scripts; a medição de comandos exige Linux e bubblewrap |
+| [`intelligent-file-architect`](skills/intelligent-file-architect/README.md) | Organizar e renomear arquivos, com registro e desfazer | "Mostre o plano para organizar esta pasta" | 29 testes, em Linux. **Cuidado:** `organize` também tira arquivos das subpastas; veja o plano antes |
+| [`universal-development-resource-scout`](skills/universal-development-resource-scout/README.md) | Procurar e comparar bibliotecas e recursos, sem baixar nada | "Ache uma biblioteca leve de imagem em Rust" | 34 testes sem rede. **Falha conhecida:** o script só funciona com `--format json` |
+| [`skill-pointer`](skills/skill-pointer/SKILL.md) | Saber qual skill usar em cada fase e quando parar | "Quais skills uso neste projeto?" | Cenários esperados, sem resultado registrado |
 
 ```
 skill-pointer (escolhe)
- ├─▶ lexical-text-decomposer      texto e código
- ├─▶ visual-inference-analyzer    imagens
- ├─▶ eco-code-ai                  desempenho e energia
- ├─▶ intelligent-file-architect   arquivos e pastas
+ ├─▶ visual-inference-analyzer              imagem, vídeo, áudio
+ ├─▶ lexical-text-decomposer                texto e código
+ ├─▶ eco-code-ai                            desempenho e energia
+ ├─▶ intelligent-file-architect             arquivos e pastas
  └─▶ universal-development-resource-scout   bibliotecas e recursos
 ```
-
-## Começar
-
-- [**Instalar e usar**](docs/instalacao.md): app do Claude, Claude Code ou Codex.
-- [**Criar uma skill**](docs/criar-skill.md): do modelo até o catálogo.
 
 ## O que há em cada pasta
 
@@ -34,8 +40,16 @@ skill-pointer (escolhe)
 skills/     as skills, uma pasta por skill
 modelos/    ponto de partida para uma skill nova
 scripts/    banco.py: cria, valida e empacota
-docs/       guias de uso
+docs/       guias em português e inglês
 ```
+
+## Guias
+
+- [Instalar e usar](docs/instalacao.md)
+- [Guia da VIA](docs/via.md)
+- [Criar uma skill](docs/criar-skill.md)
+
+As instruções dentro de cada skill (o que a IA lê) não foram traduzidas: estão em português, em inglês ou nos dois.
 
 ## Licença
 
