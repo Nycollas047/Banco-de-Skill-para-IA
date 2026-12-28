@@ -543,6 +543,8 @@ def build_diagnostics(
         caps = list(global_caps) + extra_caps
         limits = list(global_limitations) + extra_limits
         quality = metrics.get("input_quality") or {}
+        if quality.get("almost_black") and category not in ("input", "fidelity", "hdr"):
+            return  # halo, blur or contrast of a black frame mean nothing
         if category.startswith("sharpness") or category == "color":
             if quality.get("suspected_prior_compression"):
                 caps.append((0.45, "suspected_prior_compression"))
@@ -575,6 +577,23 @@ def build_diagnostics(
                 "action": rec_action,
                 "verification_step": rec_verify,
             }
+        )
+
+    if (metrics.get("input_quality") or {}).get("almost_black"):
+        _add_diag(
+            diag_id="IMG-BLACK",
+            severity="P2",
+            category="input",
+            hypothesis="Practically the whole picture is black. Nothing else was judged in it.",
+            evidence_ids=[],
+            alternatives=["A fade or loading screen caught at that instant.", "A capture that failed.", "A scene that did not render."],
+            base_conf=0.60,
+            extra_caps=[],
+            extra_limits=[],
+            rec_domain="capture",
+            rec_action="Capture again at another moment. If it is always like this, check whether the scene renders at all.",
+            rec_verify="Open the picture and confirm that the scene is visible before measuring.",
+            epistemic_status="measured",
         )
 
     # 0. Pair does not support per-pixel comparison (v3)
@@ -752,7 +771,7 @@ def build_diagnostics(
         b_score = float(sharp.get("blur_score", 0.0))
         b_width = float(sharp.get("edge_transition_width_px", 0.0))
         b_sharp = float(sharp.get("local_sharpness", 0.0))
-        b_sev = "P1" if b_level in ("moderate", "severe") else "P2"
+        b_sev = "P1" if b_level in ("moderate", "severe") and not (metrics.get("input_quality") or {}).get("declared_lossy_source") else "P2"
         b_ev = [
             "sharpness.blur_score",
             "sharpness.blur_level",
@@ -763,6 +782,7 @@ def build_diagnostics(
             "Intentional atmospheric fog, mist, or volumetric haze softening edge transitions.",
             "Optical or cinematic Depth of Field (DoF) / bokeh focus falloff.",
             "Camera or subject motion blur during exposure or fast panning.",
+            "Two frames blended by the recorder or editor (sped-up video, frame rate conversion): look for a double image.",
             "Aggressive temporal anti-aliasing (TAA), low internal render resolution, or soft upscaler pass.",
         ]
         b_hyp = (
@@ -1357,6 +1377,50 @@ def build_diagnostics(
                 rec_verify="Re-run with --analyzers color on lossless PNG and confirm banding_detected=false.",
                 epistemic_status="probable",
             )
+
+    # 7b. Small spots of a color the scene does not have
+    stray = (color or {}).get("stray") or {}
+    if stray.get("detected"):
+        where = "; ".join(f"x {p['x_pct']}% y {p['y_pct']}%" for p in stray["places"])
+        _add_diag(
+            diag_id="COL-STRAY",
+            severity="P2",
+            category="color",
+            hypothesis=(
+                f"Small saturated spots of a color foreign to the scene (about rgb{tuple(stray['rgb'])}, "
+                f"{stray['area_pct']:.2f}% of the frame). Look at: {where}."
+            ),
+            evidence_ids=["color.stray_area_pct"],
+            alternatives=["Fire, lamps, flowers, items, magic, stained glass or HUD icons meant to stand out."],
+            base_conf=0.45,
+            extra_caps=[(0.45, "uncalibrated_rule")],
+            extra_limits=["Size and hue only: it does not say what the spots are."],
+            rec_domain="color_pipeline",
+            rec_action="Look at the places listed. If they are particles or effects that skip the grading, tint them like the rest.",
+            rec_verify="Capture the same shot again and compare color.stray_area_pct.",
+        )
+
+    # 7c. The border changed and the centre did not
+    border = (metrics.get("vignette") or {}).get("border") or {}
+    if border.get("detected"):
+        _add_diag(
+            diag_id="FID-BORDER",
+            severity="P2",
+            category="capture",
+            hypothesis=(
+                f"The border changed {border['border_change_pct']:+.0f}% in brightness while the centre stayed "
+                f"({border['centre_change_pct']:+.0f}%): a vignette differs between the captures. Black share, contrast "
+                "and mean brightness carry that change."
+            ),
+            evidence_ids=["vignette.border_change_pct"],
+            alternatives=["The vignette was edited on purpose.", "The game fades its own vignette or exposure in and out."],
+            base_conf=0.55,
+            extra_caps=[(0.55, "uncalibrated_rule")],
+            extra_limits=[],
+            rec_domain="capture_hygiene",
+            rec_action="Turn the game's vignette off or wait for it to settle, then capture both again.",
+            rec_verify="Compare two captures of the same version: the border must not change.",
+        )
 
     # 8. HDR Verification (2.3)
     if hdr is not None:

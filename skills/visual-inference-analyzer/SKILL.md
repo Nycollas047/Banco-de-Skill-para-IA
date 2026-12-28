@@ -16,7 +16,7 @@ description: >-
 
 # Visual Inference Analyzer
 
-Version 5.9.0 · NumPy + Pillow, CPU only · measures pictures, video, audio and frame logs, and says what each figure cannot prove
+Version 5.10.0 · NumPy + Pillow, CPU only · measures pictures, video, audio and frame logs, and says what each figure cannot prove
 
 The tool measures; you look, think and explain. A wrong reading makes you change the wrong thing, so every step here exists because skipping it once cost somebody a correct result.
 
@@ -44,6 +44,7 @@ Details: [workspace.md](./references/workspace.md).
 | --- | --- | --- |
 | Look at one picture | `analyze_visual_inference.py IMG --style STYLE --answer` | [style profiles](./references/estudo/style_profiles.md) |
 | Compare before and after | `analyze_visual_inference.py --compare-dirs BEFORE AFTER --same-camera --out-dir DIR` | [comparing versions](./references/comparing_versions.md) |
+| Compare with rain, particles or a target look | add `--noise-dir BEFORE_AGAIN`, `--target-dir LOOK`, `--jobs 3` | same page |
 | Change colors, light, fog | `analyze_visual_inference.py IMG [REFERENCE] --palette` (`--ignore-sky`) | [color guide](./references/color_guide.md) |
 | Art direction, ideas for a scene | `analyze_visual_inference.py IMG --suggest` | [art direction](./references/art_direction.md) |
 | "Something looks wrong and I can't say what" | order in [visual integration](./references/estudo/integracao_visual.md) | same page |
@@ -52,6 +53,7 @@ Details: [workspace.md](./references/workspace.md).
 | Pixel art grid | `scene_tools.py pixels IMG` | [style profiles](./references/estudo/style_profiles.md) |
 | FPS or frametime log | `analyze_visual_inference.py --fps-csv LOG.csv --answer` | [metrics](./references/metrics.md) |
 | Video, flicker, ghosting | `analyze_visual_inference.py --video CLIP --answer` | [video](./references/video_and_temporal.md) |
+| HDR: nits, black, wide color | `analyze_visual_inference.py --video CLIP --check-hdr --answer` (or an HDR image) | [HDR video](./references/hdr_video.md) |
 | Audio | `analyze_visual_inference.py --audio FILE --answer` | [audio](./references/audio_analysis.md) |
 | Prompt, texture or check for an image generator | `--scenelang`, `--texture` | [scenes and textures](./references/scenes_and_textures.md) |
 | A video that shows the findings | `--replay-dir DIR` | [replay studio](./references/replay_studio.md) |
@@ -61,7 +63,7 @@ All scripts are in `scripts/`. Everything written about this skill is listed in 
 
 ## Rules that always hold
 
-1. **Look at the picture yourself, at full size.** The tool does not see a house without windows, green grass under snow, or a button over text. No alert does not mean no defect.
+1. **Look at the picture yourself, at full size.** The tool does not see a house without windows, green grass under snow, or a button over text. No alert does not mean no defect. With two pictures, write 3 differences of shape before reading any number.
 2. **Declare the style** (`--style`). Flat faces are not a defect in low-poly, nor are few colors in pixel art. Each style has its own way of being wrong.
 3. **Read `--answer` in this order:** `cannot_state` and `unconfirmed` (never say these), `say_instead` and `must_mention`, then `can_state` and `facts`. A `null` means unknown, not zero.
 4. **Equal averages hide local damage.** In a comparison, open the picture at every place listed under *Onde mudou*.
@@ -69,14 +71,17 @@ All scripts are in `scripts/`. Everything written about this skill is listed in 
 6. **Never tune a game to move a number.** One change at a time, same camera, then compare. Ask what got worse, not only what improved.
 7. **Say how sure you are:** measured, probable, or could not be measured. `unknown` and `weak` mean no answer: do not quote the figure. Never claim `High` confidence with compressed, reduced or undeclared-style input.
 8. **Never invent** pixel counts, render resolution, FPS, camera data, the upscaler, shader cost or real temperature. A single picture says nothing about time.
-9. **Lost detail, blur, halo and noise on compressed input** may come from the capture. Pass `--source-lossy` for frames taken from video.
-10. Run `python3 scripts/self_check.py` once per installed copy. If a line fails, base nothing on that measurement.
+9. **A video is not the game.** A sped-up or converted video has frames blended two by two, which looks like ghosting. An "HDR on/off" video is usually SDR and shows nothing about HDR.
+10. **Lost detail, blur, halo and noise on compressed input** may come from the capture. Pass `--source-lossy` for frames taken from video.
+11. Run `python3 scripts/self_check.py` once per installed copy. If a line fails, base nothing on that measurement.
 
 ## Before changing the person's project
 
 **PT:** **Antes de alterar qualquer coisa, apresente problema, mudança, risco e verificação, e aguarde a aprovação do usuário.**
 
 **EN:** **Before changing anything, present the problem, proposed change, risk, and verification plan, and wait for the user's approval.**
+
+**Delegated work:** an explicit and complete request ("make the next version while I sleep") is the approval for what it covers: stay inside it, keep the previous version, report each change, risk and check. Deleting, publishing, another project or a cost still needs a question.
 
 ## How to answer the person
 

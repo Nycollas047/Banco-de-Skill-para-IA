@@ -115,7 +115,11 @@ sorteios e, nos usados, o erro ficou sempre dentro da margem declarada.
 - Objetos menores que ~32 px não são compensados e podem contar como outliers.
 - Cortes, fades e dissoluções são achados por heurística.
 - Área alterada menor que ~6×6 px ainda conta como quadro repetido.
-- HDR (PQ/HLG): valores codificados, sem tone mapping; não são nits.
+- HDR (PQ/HLG): esta análise usa valores codificados, que não são nits. Para nits, `--check-hdr` ([hdr_video.md](hdr_video.md)).
+- Quadros misturados: vídeo acelerado, editado ou convertido de taxa mostra o objeto inteiro em dobro, com peso perto de 0,5. Num
+  vídeo de Final Fantasy IX acelerado pelo autor, 86 a 139 de cada 240 quadros deram candidato a rastro por isso. Pergunte a origem
+  do vídeo antes de falar em ghosting do jogo.
+- Janela parada: se 90% dos quadros se repetem, há um aviso. Escolha outro trecho com `--video-start`.
 - Sem RAFT, sem fluxo denso por pixel (o campo denso é interpolado da grade).
 
 ## Custo medido (uma VM Linux na nuvem, `testsrc2` sintético)

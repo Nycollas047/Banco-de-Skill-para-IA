@@ -38,6 +38,7 @@ _REGISTRY: dict[str, tuple[str, str, str | None, str]] = {
     "color.banding_staircase_pct": ("%", "share of the frame inside a repeating staircase of even steps", "A gradient that ran out of tonal levels.", "banding"),
     "color.banding_staircase_step": ("8-bit levels", "typical step of that staircase", None, "banding"),
     "color.banding_region_pct": ("%", "share of analyzed pixels in stair-step runs", None, "banding"),
+    "color.stray_area_pct": ("%", "saturated pixels over 50 degrees of hue away from every color family", "Small spots of a foreign color; an effect, an item or a lamp counts too.", "color"),
     "roi.detail_density_ratio": ("ratio", "tracker density inside ROI / outside", "Above 1 = more detail inside the region.", "detail"),
     "fidelity.psnr_db": ("dB", "10*log10(255^2 / MSE) over RGB", "Pixel error on a log scale; not perceived quality.", "fidelity"),
     "fidelity.mae_0_255": ("0-255", "mean absolute RGB difference", "Average size of the pixel change.", "fidelity"),
@@ -68,6 +69,7 @@ _REGISTRY: dict[str, tuple[str, str, str | None, str]] = {
     "tone.histogram_distance": ("0-1", "Hellinger distance of luma histograms", "0 = same tonal distribution.", "tone"),
     "vignette.corner_to_center_ratio": ("ratio", "median luma of four corners / median luma of the centre", "Below 1 = corners darker than the centre; the content or a vignette can do it.", "tone"),
     "vignette.ratio_delta": ("ratio", "candidate minus reference corner-to-centre ratio", "Negative: corners got darker relative to the centre.", "tone"),
+    "vignette.border_change_pct": ("%", "median brightness change of the four corners, candidate over reference", "With a steady centre: a vignette or exposure that moved between the captures.", "tone"),
     "look.key": ("0-1", "median encoded luma on a 512 px canvas", "How bright the picture is overall.", "tone"),
     "look.black_floor": ("0-1", "5th percentile of encoded luma", "How dark the darkest areas get.", "tone"),
     "look.light_range_stops": ("log2 ratio", "P90 - P10 of smoothed log2 pixel luminance", "Distance between bright and dark areas, small objects ignored.", "tone"),
@@ -501,7 +503,7 @@ def summarize(report: dict[str, Any]) -> dict[str, Any]:
         "inputs": [
             {
                 "id": i["id"], "name": i.get("name"),
-                "flags": [k for k in ("lossy_compression", "suspected_prior_compression", "low_high_frequency_content", "small_image", "downsampled_for_analysis") if i.get(k)],
+                "flags": [k for k in ("lossy_compression", "suspected_prior_compression", "low_high_frequency_content", "almost_black", "small_image", "downsampled_for_analysis") if i.get(k)],
             }
             for i in report["input"]
         ],

@@ -339,7 +339,7 @@ def test_without_sync_the_log_is_not_placed_on_the_recording(session, tmp_path):
 
 @needs_ffmpeg
 def test_hdr_is_refused_instead_of_shown_with_wrong_colors(tmp_path):
-    _record(tmp_path / "hdr.mp4", np.arange(120), extra=("-color_trc", "smpte2084"))
+    _record(tmp_path / "hdr.mp4", np.arange(120), extra=("-vf", "setparams=color_trc=smpte2084"))  # FFmpeg 9 ignores -color_trc here
     result = run_cli(["--video", tmp_path / "hdr.mp4", "--replay-dir", tmp_path / "out", "--replay-mark", "1"])
     assert result.payload["error"]["code"] == "replay_hdr"
 

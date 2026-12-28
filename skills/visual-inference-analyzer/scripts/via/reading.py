@@ -86,6 +86,11 @@ READING: dict[str, tuple[str, str]] = {
     "events.offset_ms": ("delay between paired visual and sound events", "causality, or the latency of a system"),
     "streams.audio_start_minus_video_start_ms": ("start offset the file declares", "the offset a viewer perceives"),
     "hdr.peak_nits": ("luminance encoded in the file", "what a screen shows"),
+    "hdr.solid_peak_nits": ("brightest 0.1% of the brightest sampled frame, as encoded in the file", "what a screen shows, or the peak of the master"),
+    "hdr.brightest_frame_average_nits": ("average of the brightest sampled frame, as encoded", "what a screen shows"),
+    "hdr.over_203_pct": ("area brighter than SDR white, in the sampled frames", "how good the HDR is"),
+    "hdr.black_pct": ("area coded under 0.05 nits", "how black a screen gets"),
+    "hdr.outside_srgb_pct": ("colors past sRGB, in the sampled frames", "color accuracy; under 0.2% it may be compression"),
     "hdr.state": ("identified, indicated, sdr_identified or not_verifiable, from the file alone", "how the game rendered"),
     "status": ("whether the frametime log could be read", "a result about performance"),
     "avg_fps": ("average rate of the frame times in the log", "a rate measured by VIA on the screen"),
@@ -138,6 +143,13 @@ CHECK_FIRST = {
         "depth of field, fog, motion blur, art style, a lower render resolution scaled up and strong noise "
         "reduction all soften a picture; these measurements cannot tell the last two apart"
     ),
+    "COL-STRAY": "fire, lamps, flowers, items, magic and HUD icons are small and colorful too: look at the places listed",
+    "FID-BORDER": "a vignette edited on purpose looks the same: capture the same version twice and compare",
+    "TMP-GHOST": (
+        "a video that was sped up or converted to another frame rate has frames blended two by two, which looks the same: "
+        "open a flagged frame and look for a whole object drawn twice"
+    ),
+    "IMG-BLACK": "a fade or loading screen looks the same: capture at another moment",
     "COL-BANDING": "compression and flat art produce steps too: look at a native crop",
 }
 
@@ -182,6 +194,8 @@ def default_claims(report: dict[str, Any]) -> list[str]:
         claims += ["stutter", "frame_rate"]
     if any(i.startswith("audio") for i in ids):
         claims += ["audio_clipping", "loudness", "sound_source"]
+    if any(i.startswith("video:hdr.") for i in ids):
+        claims.append("hdr_brightness")
     if any(i.startswith("av:") for i in ids):
         claims += ["av_offset", "av_causality"]
     return list(dict.fromkeys(claims))
@@ -206,6 +220,14 @@ def _input_notes(report: dict[str, Any]) -> list[str]:
                      "picture at full size and look for them.")
     for entry in report.get("measurements", []):
         ident, value = entry["id"], entry["value"]
+        if ident.startswith("img") and ident.endswith("hdr.state") and value in ("identified", "indicated"):
+            notes.append(f"{entry['input']} is HDR: its brightness, contrast, color, banding and halo figures were taken from the coded "
+                         "values with limits made for SDR. Do not compare them with an SDR capture; for light, use the figures in nits.")
+        if ident == "video:hdr.hdr_status" and value == "sdr_only":
+            notes.append("This video is SDR. Labels such as HDR ON or HDR OFF in it, and any difference between the two halves, "
+                         "come from how it was filmed or converted: they show nothing about HDR.")
+        if ident == "video:hdr.sampled_frames":
+            notes.append(f"HDR figures come from {value} frames spread over the file: a short flash between them would be missed.")
         if ident.endswith("integrity.resampled") and value:
             notes.append(f"{entry['input']} was probably resampled before this analysis: fine detail and sharpness "
                          "readings describe the resampled copy, not the original render.")

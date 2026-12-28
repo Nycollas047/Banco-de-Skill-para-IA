@@ -58,7 +58,11 @@ python3 ./scripts/analyze_visual_inference.py shot.png --exclude-rect 0,0,100,10
 python3 ./scripts/analyze_visual_inference.py vanilla.png shader.png --same-camera --analyzers all,tone,chroma,vignette --answer
 # 3. Many scenes: two folders with the same file names
 python3 ./scripts/analyze_visual_inference.py --compare-dirs v100/ v110/ --out-dir ./compare
+# 4. The same, telling a real change from noise and from the look wanted
+python3 ./scripts/analyze_visual_inference.py --compare-dirs v100/ v110/ --same-camera --noise-dir v100_again/ --target-dir look/ --jobs 3
 ```
+
+Capture the BEFORE version twice whenever particles, rain or clouds move, and pass the second folder as `--noise-dir`: without it, a small change proves nothing. `FID-BORDER` means only the border changed brightness, usually the game's own vignette fading: capture again before blaming the shader for blacks or contrast. `COL-STRAY` lists small spots of a color foreign to the scene: look at each place, because a lamp or a flower reads the same.
 
 `--compare-dirs` prints a scene x measure x before x after table with new and resolved alerts (Portuguese by default, `--lang en`). Read [comparing_versions.md](./comparing_versions.md) before using `--same-camera`, `--same-camera-only`, `--scene`, `--foliage`, `--gpu-passes`, `--auto-regions` or `--diff-reports`: each rests on something the caller declares.
 
@@ -96,7 +100,7 @@ python3 ./scripts/analyze_visual_inference.py --palette --base-color "#c98a4b" -
 ```
 
 1. **Look at both pictures first** and say what color the light, the shadow and the focus have. Pick a reference of the same kind of scene (dusk with dusk, cave with cave) where the place, not a character, fills the frame.
-2. **Run it and read "What to adjust".** A missing hue matters more than any average: "blue 42% there, 4% in yours" says exactly what to add.
+2. **Run it and read "What to adjust"** and the color distance in degrees. The shares there overlap between neighbouring colors: never add them. A missing hue matters more than any average: "blue 42% there, 4% in yours" says exactly what to add.
 3. **Surroundings in neighbouring hues, contrast only on the focus.** Shadows, haze and light come from the table; the accent goes to fire, a window, magic or the character.
 4. **Change color without touching brightness:** `new = table_value * dot(old_color, vec3(0.2126, 0.7152, 0.0722))`, in linear color. Brightness is a separate step. Doing both at once is how a test shader crushed its caves while fixing its daylight.
 5. **A big sky decides the reading.** When the guide says one color dominates, add no more of it, and run again with `--ignore-sky` to read the scenery alone.
@@ -194,11 +198,12 @@ Do not hand over a list of metrics. For each finding that matters, say: the phen
      - Output controls: `--json` (strict `allow_nan=False` stdout; structured `{"error": ...}` with exit code 1 on failure), `--json-out <path>` (atomic write), `--overwrite` (disable collision-safe `_1/_2` filename suffixing; with `--report`/`--json-out` it also allows replacing a file that is not an earlier JSON result; a file the run reads is never written over), `--lang pt|en` (display & epistemic labels, default `pt`).
    - If Python/local files are unavailable, run visual-only inspection and mark all observations as **visual estimates**.
 2. **Classify style & dominant perceptual pillar:** Identify style (`3D Photorealistic`, `3D Painterly`, `Cel-Shading/NPR`, `Pixel Art`, `Retro/Low-Poly`, `Real Photo`, `UI/Diagram`) and which pillar carries perception (*density*, *lighting/PBR*, *silhouette/negative space*, or *motion/camera*).
-3. **Triangulate (`Numbers × Heatmap × Native Zoom 3×`):** Inspect the original image, `heatmap`, and native-res `zoom_check` (plus selective extra maps only when needed) before concluding. Use `estimated_noise_sigma` + `edge_coherence` (`noise_dominated`) and native 3× zoom to classify strong edges into one of **4 causes**: *artificial oversharpening halos*, *stylized ink outlines*, *pixel-art step grid (check non-integer scaling + JPEG)*, or *isotropic noise / dithering*.
+3. **Triangulate (`Numbers × Heatmap × Native Zoom 3×`):** With a reference or a previous version, **first look at both pictures and write 3 differences of shape** (silhouette, parts missing or extra, what the main object is made of) before reading any number: VIA measures color, light and edges, and a tree without branches raises no alert. Inspect the original image, `heatmap`, and native-res `zoom_check` (plus selective extra maps only when needed) before concluding. Use `estimated_noise_sigma` + `edge_coherence` (`noise_dominated`) and native 3× zoom to classify strong edges into one of **4 causes**: *artificial oversharpening halos*, *stylized ink outlines*, *pixel-art step grid (check non-integer scaling + JPEG)*, or *isotropic noise / dithering*.
 4. **Deliver explicit 5-layer diagnostics & ranked decisions (`P0 / P1 / P2`):** Keep measurements, math, perception, hypotheses, and fixes strictly separated, tag every alert/diagnosis with its explicit epistemic certainty (`medido` / `provável` / `não deu para medir`, i.e. `measured` / `probable` / `unmeasurable`), and state the heuristic confidence level and limitations. For `pixel_art`, `cel_npr`, and `painterly`, never issue an automatic `P1` oversharpening verdict directly — require native 3× zoom confirmation first (`zoom_verification_required=true`).
 5. **Mandatory approval gate before any modification (Portão obrigatório de aprovação):**
    - **PT:** **Antes de alterar qualquer coisa, apresente problema, mudança, risco e verificação, e aguarde a aprovação do usuário.**
    - **EN:** **Before changing anything, present the problem, proposed change, risk, and verification plan, and wait for the user's approval.**
+   - **Delegated work (trabalho delegado):** an explicit and complete request, such as "make the next version while I sleep", is the approval for what it covers. Go ahead inside that scope, keep the previous version, and report each change, risk and check at the end. Anything outside it (deleting, publishing, another project, a cost) still needs a question.
 
 ## What each signal points to in your project
 

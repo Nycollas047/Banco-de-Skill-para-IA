@@ -526,7 +526,7 @@ def _softness(f: Facts) -> dict[str, Any]:
 
 
 def _hdr_brightness(f: Facts) -> dict[str, Any]:
-    nits = f.named("hdr.peak_nits")
+    nits = f.named("hdr.peak_nits") + f.named("hdr.solid_peak_nits")
     if nits:
         return _out(
             "evidence_available", "HDR transfer metadata was found and the pixels were decoded.",
@@ -534,7 +534,7 @@ def _hdr_brightness(f: Facts) -> dict[str, Any]:
         )
     status = [i for i in f.named("hdr.hdr_status")]
     if not status:
-        return _needs("hdr_analysis_of_an_hdr_file", "Run --check-hdr on the original HDR file.", "Brightness in nits cannot be stated.")
+        return _needs("hdr_analysis_of_an_hdr_file", "Run --check-hdr on the original HDR file (image or --video).", "Brightness in nits cannot be stated.")
     states = []
     for evidence_id in status:
         value = f.value(evidence_id)

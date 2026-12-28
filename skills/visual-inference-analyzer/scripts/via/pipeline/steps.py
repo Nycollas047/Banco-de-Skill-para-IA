@@ -152,6 +152,10 @@ def run_color(ctx: ImageContext) -> None:
         is_lossy_source=bool(ctx.prep_meta.get("lossy_input", False)),
         exclude_mask=ctx.exclude_mask,
     )
+    from via.analyzers.stray import find_stray_color
+
+    result["stray"] = find_stray_color(ctx.arr, exclude_mask=ctx.exclude_mask)
+    result["stray_area_pct"] = result["stray"]["area_pct"]
     ctx.metrics["color"] = result
     ctx.warnings.extend(result.get("warnings", []))
 
@@ -651,6 +655,9 @@ def run_vignette(ctx: ImageContext) -> None:
             result = {**result, "ratio_delta": None, "comparison_note": refusal}
         else:
             result = {**result, **vignette.compare_vignette(ctx.reference.vignette, result)}
+            if ctx.pair is None and ctx.reference.luma is not None:
+                border = vignette.edge_change(ctx.reference.luma, ctx.cache.luma_f32, exclude_mask=ctx.exclude_mask)
+                result.update(border=border, border_change_pct=border["border_change_pct"])
     ctx.metrics["vignette"] = result
 
 

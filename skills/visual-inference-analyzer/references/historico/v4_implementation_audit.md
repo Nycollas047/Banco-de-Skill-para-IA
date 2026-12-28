@@ -457,6 +457,25 @@ materiais femininos.
 Limites: imagens só sintéticas; caixas são retângulos e quem as marca é o modelo ou a pessoa; os limiares de
 emenda são heurísticos; ritmo quebrado sem degrau de cor só se vê no mosaico.
 
+## Branch `via-5.6.0` (2026-12-27): correções da issue 3 (rodada H de um shader)
+
+| Item da issue 3 | Situação |
+|---|---|
+| 1. `SCN-SUNSET-COOL` reprovava a referência | corrigido: cor discreta com luz quente passa; `--target-dir` compara com o visual desejado |
+| 2. "Cenário faltando passa como comparável" | **diagnóstico da issue errado**: era vinheta mudando entre capturas. `FID-BORDER` avisa. Cenário não carregado continua sem detector |
+| 3. Pontos pequenos de cor estranha | `COL-STRAY`, com os lugares para olhar; também no `--palette` |
+| 4. Forma errada | passo visual obrigatório no fluxo do SKILL.md; VIA não mede forma |
+| 5. Porcentagens que se sobrepõem | distância em graus, aviso de sobreposição e "cor principal girada" |
+| 6. Piso de ruído | `--noise-dir` |
+| 7. Direção das medidas | seção "Como ler" e rótulo da suavidade |
+| 8. Trabalho delegado | regra no portão de aprovação |
+| 9. Processos em paralelo | `--jobs`, relatório único e idêntico ao de um processo |
+
+Conferido em capturas reais de um jogo (17 pares, 5 repetições) e 6 imagens de referência; os limiares novos saíram
+dessas mesmas imagens, então não há validação independente.
+
+Esta linha e a "Versão 5.6.0 (2026-12-28)" abaixo partiram ambas da 5.5.0 com o mesmo número. Foram juntadas na 5.10.0.
+
 ## Versão 5.6.0 (2026-12-28): conclusões erradas que levavam a mudar o projeto
 
 | Problema na 5.5.0 | Agora |
@@ -519,3 +538,101 @@ Novo: `scene_tools.py pixels`. Limites: tudo conferido em imagens sintéticas; a
 
 Limites: os cortes de 1,15 e 1,25 do padrão de 2 pixels vêm de um jogo e uma placa (RX 6500 XT). O limite de 64 níveis para área escura é regra, não medida
 com pessoas. O checklist não sabe se um texto é verdadeiro. Falta ver um modelo menos capaz usar o fluxo do começo ao fim.
+
+## Versão 5.10.0 (2026-12-28): junção das duas linhas, HDR em vídeo e calibração com vídeos reais
+
+| Item | Situação |
+|---|---|
+| Correções da branch `via-5.6.0` (issue 3) | juntadas, com os testes das duas linhas |
+| `auditoria-2026-12-24`, `v3-acceptance` e a cópia antiga deste diário | removidas; o texto está em `historico/` |
+| `--video --check-hdr`: nits, preto, gama ampla, metadados | implementado, testado; conferido contra zimg em dois vídeos reais |
+| Gama ampla em imagem HDR | corrigida: contava ruído de compressão (11,3% para 0,03% num jogo SDR convertido) |
+| Imagem HDR nos analisadores de SDR | aviso em `must_mention`; os limites não foram refeitos para HDR |
+| Vídeo SDR sobre HDR | resposta em nits bloqueada e aviso sobre rótulos "HDR ON/OFF" |
+| Quadro todo preto | um aviso (`IMG-BLACK`) no lugar de 2 a 4 alertas sem sentido |
+| Borrão em quadro de vídeo (`--source-lossy`) | no máximo P2 |
+| Quadros misturados pelo editor | primeira alternativa de `TMP-GHOST` |
+
+Material: 2 vídeos HDR (LG, Dolby), 2 vídeos SDR sobre HDR, 20 quadros e 7 trechos de Final Fantasy IX. Os limites novos saíram deste mesmo
+material. Não há validação independente, nem captura HDR direta de jogo.
+
+---
+
+<!-- Texto do antigo ate_a_v3.md, sem cortes -->
+
+# Histórico até a versão 3
+
+Dois documentos antigos, com o texto original.
+
+---
+
+# Auditoria da VIA 2.1.0 e correções da 2.1.1
+
+Primeira fase da especificação V3. **Auditoria parcial:** foram lidos o alinhamento A/B, a nitidez/desfoque,
+o cálculo de FPS e trechos dos diagnósticos. Não foram revisados linha a linha: spatial, photometric,
+color (banding), hdr, radiology, multiscene e render.
+
+| Categoria | Resultado |
+|---|---|
+| Testes | 2.1.0: 95 aprovados. 2.1.1: 99 aprovados (4 novos, que falham na 2.1.0) |
+| Testes lentos | 4K sob limite de memória (5,7 s) e várias imagens em sequência (4,8 s) |
+| Desempenho | Largura 1280: cerca de 0,5 a 0,6 s e 108 a 135 MB. Nativa: 1080p 1,0 s / 174 MB; 4K 3,8 a 4,0 s / 544 MB |
+| Determinismo | Mesma entrada, mesma saída (1 imagem 1080p) |
+| Robustez | Imagem uniforme, 1x1, tira 3000x8, 16 bits e alfa processadas; arquivo corrompido gera erro claro |
+| Arquitetura | `diagnostics.py` (cerca de 1600 linhas) e `cli.py` (cerca de 1200) concentram o acoplamento |
+
+## Corrigido na 2.1.1
+
+| Problema | Antes | Depois |
+|---|---|---|
+| Alinhamento recusava a mesma cena com luz muito diferente | correlação 0,35 a 0,43 (limite 0,45) | contraste local; aceita com deslocamento correto |
+| Alinhamento aceitava imagens diferentes | 2 de 36 pares | 0 de 36 pares |
+| Alarme de desfoque em captura sem desfoque | pontuação 15,72, limite 15 | 15 a 22 é inconclusivo |
+| "1% low" não via engasgos em exatamente 1% dos quadros | 58,8 FPS | mantido, mais `_mean_worst` = 20 FPS |
+
+## Limitações que continuam
+
+- O alinhamento só corrige translação: não corrige escala, rotação nem perspectiva. Aceitar um par não prova que
+  a câmera era a mesma.
+- A faixa 15 a 22 vem de 9 capturas de tela, a maioria quadros de vídeo, sem avaliação humana independente.
+  Desfoque leve (sigma 0,6) pode cair nela.
+- Nitidez depende da resolução de análise: a mesma imagem ampliada 2x marca 65 (severo).
+- PNG tirado de vídeo comprimido é tratado como sem perdas; desfoque e banding podem vir da compressão.
+- Nitidez exagerada fraca (25%) não é sinalizada na 2.1.0, e isso não foi alterado.
+- A confiança continua heurística, não calibrada.
+
+## Próximas fases propostas
+
+1. Qualidade da entrada: detectar compressão e redimensionamento em PNG e reduzir a confiança.
+2. Evidence Engine: cada número com método, região, parâmetros e limitações.
+3. Calibração com avaliações humanas independentes.
+4. Comparação com escala e perspectiva; depois, sequências de quadros.
+
+---
+
+# V3 acceptance criteria (specification section 21) — status on 2026-12-24
+
+**Status: 3.0.0 release candidate.** Criterion 2 is only partly met.
+
+| # | Criterion | Status | Evidence / gap |
+|---|---|---|---|
+| 1 | Tests run and documented | met | `pytest`: 2.1.0 had 95, 2.1.1 had 99, this version in `evaluations/` |
+| 2 | Fundamental metrics mathematically validated | **partial** | known values: MAE, PSNR, SSIM identity, entropy, clipping, contrast, Gini. Harris, halo, blur, banding, noise only have synthetic ladders and regression tests |
+| 3 | Input quality assessed | met | `input_quality`; thresholds in-sample; ICC profiles reported, not applied |
+| 4 | Inferences separated from measurements | met | report levels L1-L5 |
+| 5 | Limitations exposed | met | per input, per measurement, global |
+| 6 | Confidence levels justifiable | met as rules | listed reasons; **not** calibrated against people |
+| 7 | A/B detects incompatible inputs | met for tested cases | shift, zoom, rotation, different content, aspect; large lighting changes read `not_matched` |
+| 8 | Maps have legends and scales | met for scalar maps | diff, light_flow, sharpness, clipping, heatmap |
+| 9 | Memory measured | met | `benchmarks/run_benchmarks.py` |
+| 10 | Selective processing works | met | `--analyzers`; input quality always runs |
+| 11 | JSON documented and consistent | met | `report-schema.md`; previous fields unchanged on 9 screenshots |
+| 12 | Benchmarks reproducible | met | seeded input, median of 3 |
+
+## Not done
+
+- Perceptual calibration with independent human ratings (specification section 8).
+- Detectors for aliasing, shimmer and ghosting; flicker is experimental.
+- Scale/rotation correction (only detected), semantic foreground/background separation.
+- Real HDR captures and real DICOM files remain untested.
+- Full line-by-line audit of color, HDR, radiology, multiscene and render code.

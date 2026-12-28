@@ -28,6 +28,7 @@ SKILL.md            porta de entrada: o que usar e as regras
 | Frequência, alinhamento, regiões | [frequency_registration_regions.md](./frequency_registration_regions.md) |
 | Inspeção e regiões sugeridas | [inspection_and_regions.md](./inspection_and_regions.md) |
 | Vídeo e tempo | [video_and_temporal.md](./video_and_temporal.md) |
+| HDR em vídeo | [hdr_video.md](./hdr_video.md) |
 | Áudio | [audio_analysis.md](./audio_analysis.md) |
 | Cenas e texturas para geradores | [scenes_and_textures.md](./scenes_and_textures.md) |
 | Estúdio de replay | [replay_studio.md](./replay_studio.md) |
@@ -51,5 +52,4 @@ SKILL.md            porta de entrada: o que usar e as regras
 | Formato do relatório | [report-schema.md](./report-schema.md), [capability-registry-schema.json](./capability-registry-schema.json) |
 | Desempenho | [performance.md](./performance.md) |
 | Licenças | [third_party_licenses.md](./third_party_licenses.md) |
-| Diário de versões | [v4_implementation_audit.md](./historico/v4_implementation_audit.md) |
-| Auditoria e aceite até a V3 | [ate_a_v3.md](./historico/ate_a_v3.md) |
+| Diário de versões, com a auditoria e o aceite da V3 no fim | [v4_implementation_audit.md](./historico/v4_implementation_audit.md) |

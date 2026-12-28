@@ -30,6 +30,8 @@ BLOCK_GRID_SUPPORT = 0.28
 TWO_PX_PATTERN = 1.15
 _GRID_OVER_TWO_PX = 1.25
 HIGH_FREQUENCY_THRESHOLD = 0.008
+# Level (0-255) that 99.9% of a black picture stays under. Black transitions of a compressed game video reached 1 to 2.
+BLACK_PICTURE_LEVEL = 8.0
 _MAX_SIDE = 2048
 _SMALL_SIDE = 256
 
@@ -141,6 +143,7 @@ def assess_input(
     needed = _GRID_OVER_TWO_PX if pattern is not None and pattern >= TWO_PX_PATTERN else BLOCK_GRID_THRESHOLD
     hf = high_frequency_ratio(luma)
 
+    empty = bool(np.percentile(luma, 99.9) < BLACK_PICTURE_LEVEL)
     lossy = bool(prep_meta.get("lossy_input", False))
     suspected_compression = bool(
         grid is not None and grid >= needed and support is not None and support >= BLOCK_GRID_SUPPORT
@@ -161,6 +164,8 @@ def assess_input(
             f"8 px block grid found in pixels (ratio {grid}): probable earlier lossy compression "
             "(8 px pixel-art tiles can also trigger this)."
         )
+    if empty:
+        limitations.append("Practically the whole picture is black: there is nothing in it to judge.")
     if low_hf:
         limitations.append(
             f"Very little high-frequency content (ratio {hf}): possible upscaling, blur or heavy compression; "
@@ -193,6 +198,8 @@ def assess_input(
         "block_grid_support": support,
         "two_px_pattern": pattern,
         "low_high_frequency_content": low_hf,
+        "almost_black": empty,
+        "declared_lossy_source": bool(prep_meta.get("declared_lossy_source")),
         "high_frequency_ratio": hf,
         "native_resolution": [native["width"], native["height"]],
         "analysis_resolution": [analysis_size[0], analysis_size[1]],
