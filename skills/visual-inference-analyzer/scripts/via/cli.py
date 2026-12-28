@@ -496,6 +496,27 @@ def _build_parser() -> _StructuredArgumentParser:
         "--texture-request", action=_Once, type=Path, default=None, metavar="REQUEST.yaml",
         help="A repeatable surface to ask a generator for; prints the prompt, or checks images against it.",
     )
+    scene_tools.add_argument(
+        "--texture-convert", action="store_true",
+        help="Make colour, height, normal and roughness files from the image(s) in --out-dir. All but colour are guesses.",
+    )
+    scene_tools.add_argument(
+        "--texture-size", type=int, default=None, metavar="N",
+        help="With --texture-convert: longest side, a power of two (default: nearest to the input).",
+    )
+    scene_tools.add_argument(
+        "--seam", choices=("auto", "fix", "keep"), default="auto",
+        help="With --texture-convert: mix away a seam only where one was found (auto), always (fix) or never (keep).",
+    )
+    scene_tools.add_argument(
+        "--flatten-light", action="store_true", help="With --texture-convert: even out slow changes of brightness."
+    )
+    scene_tools.add_argument(
+        "--height-invert", action="store_true", help="With --texture-convert: darker is higher."
+    )
+    scene_tools.add_argument(
+        "--normal-strength", type=float, default=1.0, metavar="X", help="With --texture-convert: relief strength (default 1)."
+    )
     replay = parser.add_argument_group("replay studio (16:9 replay from a recording and, optionally, its log)")
     replay.add_argument(
         "--replay-dir", action=_Once, type=Path, default=None, metavar="DIR",
@@ -595,7 +616,8 @@ def _make_plan(args: argparse.Namespace, analyzers: set[str], is_default_all: bo
 
 # Options the scene and texture tools accept; anything else set beside them is refused, never ignored.
 _SCENE_TOOL_OPTIONS = {"images", "scenelang", "boxes", "previous_round", "scene_draft", "texture", "texture_request",
-                       "out_dir", "overwrite", "json", "mood", "summary", "json_out"}
+                       "out_dir", "overwrite", "json", "mood", "summary", "json_out", "texture_convert",
+                       "texture_size", "seam", "flatten_light", "height_invert", "normal_strength"}
 
 
 def _scene_tool(args: argparse.Namespace) -> str | None:
@@ -604,9 +626,15 @@ def _scene_tool(args: argparse.Namespace) -> str | None:
         name for name, used in (
             ("scene_check", args.scenelang is not None),
             ("scene_draft", args.scene_draft),
-            ("texture_check", args.texture or args.texture_request is not None),
+            ("texture_check", args.texture or (args.texture_request is not None and not args.texture_convert)),
+            ("texture_convert", args.texture_convert),
         ) if used
     ]
+    if not args.texture_convert:
+        defaults = vars(_build_parser().parse_args([]))
+        for name in ("texture_size", "seam", "flatten_light", "height_invert", "normal_strength"):
+            if getattr(args, name) != defaults[name]:
+                raise ValidationError("unsupported_option", f"--{name.replace('_', '-')} needs --texture-convert.")
     if not chosen:
         for flag, value in (("--boxes", args.boxes), ("--previous-round", args.previous_round)):
             if value is not None:

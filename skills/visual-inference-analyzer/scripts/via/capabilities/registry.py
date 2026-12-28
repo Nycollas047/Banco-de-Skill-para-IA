@@ -35,6 +35,7 @@ INPUT_KINDS = {
     "scene_image": "--scenelang with the generated image",
     "reference": "--scene-draft with one image",
     "texture": "--texture with images, or --texture-request",
+    "texture_image": "--texture-convert with images",
 }
 COST_TIERS = ("low", "medium", "high", "optional_heavy")
 
@@ -544,7 +545,24 @@ CAPABILITIES: tuple[Capability, ...] = (
         limitations=(
             "Thresholds were checked on synthetic surfaces only.",
             "A broken rhythm (a shorter brick) shows only in the mosaic.",
-            "No normal or roughness maps.",
+            "Checks only: material maps come from texture_convert.",
+        ),
+    ),
+    Capability(
+        name="texture_convert",
+        category="generation",
+        purpose="Turn a generated picture into a repeatable colour map with estimated height, normal and roughness",
+        inputs=("texture_image",),
+        outputs=("color", "height", "normal", "roughness", "mosaic"),
+        cost_tier="low",
+        runner="via.pipeline.texture:convert",
+        version="5.11.0",
+        maturity="experimental",
+        requirements=("module:numpy", "module:PIL"),
+        limitations=(
+            "Height and normal are guessed from brightness; one picture carries no depth.",
+            "Roughness is a placeholder; no metalness or occlusion maps.",
+            "Seam removal can double lines in regular patterns.",
         ),
     ),
     Capability(
@@ -776,6 +794,7 @@ def plan(
         "scene_image": False,
         "reference": False,
         "texture": False,
+        "texture_image": False,
     }
     selected: dict[str, str] = {}
     conditional: dict[str, str] = {}

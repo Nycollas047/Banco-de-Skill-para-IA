@@ -57,7 +57,7 @@ Details: [workspace.md](./references/workspace.md).
 | Video, flicker, ghosting | `analyze_visual_inference.py --video CLIP --answer` | [video](./references/video_and_temporal.md) |
 | HDR: nits, black, wide color | `analyze_visual_inference.py --video CLIP --check-hdr --answer` (or an HDR image) | [HDR video](./references/hdr_video.md) |
 | Audio | `analyze_visual_inference.py --audio FILE --answer` | [audio](./references/audio_analysis.md) |
-| Prompt, texture or check for an image generator | `--scenelang`, `--texture` | [scenes and textures](./references/scenes_and_textures.md) |
+| Prompt, texture or check for an image generator; material maps (height and normal are estimates, roughness a guess) | `--scenelang`, `--texture`, `--texture-convert` | [scenes and textures](./references/scenes_and_textures.md) |
 | A video that shows the findings | `--replay-dir DIR` | [replay studio](./references/replay_studio.md) |
 | Any other option | `--help`, `--list-capabilities` | [full manual](./references/full_manual.md) |
 

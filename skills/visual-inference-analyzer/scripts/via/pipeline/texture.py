@@ -1,4 +1,5 @@
-"""``--texture`` and ``--texture-request``: ask a generator for a repeatable surface and check what came back."""
+"""``--texture``, ``--texture-request`` and ``--texture-convert``: ask a generator for a repeatable surface,
+check what came back and turn it into material maps."""
 
 from __future__ import annotations
 
@@ -9,7 +10,15 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from via.analyzers.semantic_roi import rgb_to_lab
-from via.analyzers.texture import MIN_SIDE, measure_texture
+from via.analyzers.texture import (
+    MIN_SIDE,
+    flatten_light,
+    height_from_luma,
+    make_seamless,
+    measure_texture,
+    normals_from_height,
+    roughness_guess,
+)
 from via.bridge import loader
 from via.core import ValidationError, atomic_save_png, load_and_prepare_image, resolve_output_path
 
@@ -18,6 +27,9 @@ _REPEATS = {"both": (True, True), "horizontal": (True, False), "vertical": (Fals
 _COLOR_TOLERANCE_E76 = 20.0
 _MOSAIC_SIDE = 1536
 _MAX_IMAGES = 16
+_MAX_OUTPUT_SIDE = 4096
+_MIN_OUTPUT_SIDE = 32
+_SEAM_KEYS = {"seam_left_right": "esquerda/direita", "seam_top_bottom": "cima/baixo"}
 
 _SEAM_TEXT = {
     "visible": "emenda visível",
@@ -253,6 +265,136 @@ def run(args: Any) -> dict[str, Any]:
         "Mapas de relevo (normal) e rugosidade não são gerados nem medidos.",
     ]
     write_text("textura_relatorio.json", loader_json(result))
+    return result
+
+
+def _power_of_two(value: int) -> int:
+    """The nearest power of two, inside the sizes the converter writes."""
+    lower = 1 << (max(1, value).bit_length() - 1)
+    nearest = lower if value - lower < 2 * lower - value else 2 * lower
+    return min(max(nearest, _MIN_OUTPUT_SIDE), _MAX_OUTPUT_SIDE)
+
+
+def _output_size(width: int, height: int, wanted: int | None) -> tuple[int, int]:
+    if wanted is None:
+        return _power_of_two(width), _power_of_two(height)
+    scale = wanted / max(width, height)
+    return _power_of_two(round(width * scale)), _power_of_two(round(height * scale))
+
+
+def _resize(rgb: np.ndarray, size: tuple[int, int], wrap: tuple[bool, bool]) -> Image.Image:
+    """Resample keeping the borders continuous: the filter reads across the wrap instead of stopping there."""
+    height, width = rgb.shape[:2]
+    if (width, height) == size:
+        return Image.fromarray(rgb)
+    pad_x = min(width, 4 * max(1, width // size[0] + 1)) if wrap[0] else 0
+    pad_y = min(height, 4 * max(1, height // size[1] + 1)) if wrap[1] else 0
+    padded = np.pad(rgb, ((pad_y, pad_y), (pad_x, pad_x), (0, 0)), mode="wrap")
+    return Image.fromarray(padded).resize(size, Image.Resampling.LANCZOS, box=(pad_x, pad_y, pad_x + width, pad_y + height))
+
+
+def convert(args: Any) -> dict[str, Any]:
+    """Turn generated pictures into colour, height, normal and roughness files, saying which are guesses."""
+    if not args.images:
+        raise ValidationError("missing_input", "--texture-convert needs one or more images.")
+    if len(args.images) > _MAX_IMAGES:
+        raise ValidationError("too_many_images", f"At most {_MAX_IMAGES} textures at a time.")
+    out_dir: Path | None = args.out_dir
+    if out_dir is None:
+        raise ValidationError("missing_out_dir", "--texture-convert writes files: give --out-dir DIR.")
+    if out_dir.exists() and not out_dir.is_dir():
+        raise ValidationError("invalid_out_dir", f"--out-dir path exists and is not a directory: {out_dir}")
+    wanted = args.texture_size
+    if wanted is not None and (not _MIN_OUTPUT_SIDE <= wanted <= _MAX_OUTPUT_SIDE or wanted & (wanted - 1)):
+        raise ValidationError("bad_texture_size", f"--texture-size is a power of two from {_MIN_OUTPUT_SIDE} to {_MAX_OUTPUT_SIDE}.")
+    if not 0.0 < args.normal_strength <= 10.0:
+        raise ValidationError("bad_normal_strength", "--normal-strength goes from just above 0 to 10.")
+    request = load_request(args.texture_request) if args.texture_request is not None else None
+    repeat = _REPEATS[request["repeat"]] if request else (True, True)
+    loaded = []
+    for path in args.images:  # every input is read before the first file is written
+        image, meta = load_and_prepare_image(path)
+        if min(image.size) < MIN_SIDE:
+            raise ValidationError("image_too_small", f"A texture needs at least {MIN_SIDE} pixels per side: {path.name}")
+        loaded.append((path, image, meta))
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    result: dict[str, Any] = {"mode": "texture_convert", "files": [], "warnings": [], "textures": [], "summary_pt": []}
+    for path, image, meta in loaded:
+        rgb = np.asarray(image.convert("RGB"))
+        if meta.get("has_alpha"):
+            result["warnings"].append(f"{path.name}: has transparency; it was put over gray and the output has none.")
+        if meta.get("lossy_input"):
+            result["warnings"].append(f"{path.name}: lossy compression becomes false relief in the estimated maps.")
+        before = measure_texture(rgb, horizontal=repeat[0], vertical=repeat[1])
+        if args.flatten_light:
+            rgb = flatten_light(rgb)
+        fix = [
+            repeat[axis] and (args.seam == "fix" or (args.seam == "auto" and before.get(key, {}).get("status") in ("visible", "doubtful")))
+            for axis, key in enumerate(_SEAM_KEYS)
+        ]
+        mixed = make_seamless(rgb, horizontal=fix[0], vertical=fix[1]) if any(fix) else rgb
+        changed = round(float(100.0 * (np.abs(mixed.astype(np.int16) - rgb).max(axis=-1) > 8).mean()), 1)
+        size = _output_size(image.width, image.height, wanted)
+        # a side that still has a seam must not be read across by the filters
+        wrap = tuple(bool(repeat[axis] and (fix[axis] or before.get(key, {}).get("status") == "no_sign"))
+                     for axis, key in enumerate(_SEAM_KEYS))
+        color = _resize(mixed, size, wrap)
+        pixels = np.asarray(color)
+        after = measure_texture(pixels, horizontal=repeat[0], vertical=repeat[1])
+        height, has_relief = height_from_luma(pixels, wrap, invert=args.height_invert)
+        normal = normals_from_height(height, wrap, args.normal_strength)
+        flipped = normal.copy()
+        flipped[..., 1] = 255 - flipped[..., 1]
+        sheet, _cols, _rows = _mosaic(color, *repeat)
+
+        written: dict[str, dict[str, str]] = {}
+        for key, suffix, picture, status in (
+            ("color", "cor", color, "resampled from the input" if size != image.size else "input pixels"),
+            ("height", "altura_estimada", Image.fromarray(np.rint(height * 65535.0).astype(np.uint16)), "estimate from brightness"),
+            ("normal_opengl", "normal_opengl_estimada", Image.fromarray(normal), "estimate from brightness"),
+            ("normal_directx", "normal_directx_estimada", Image.fromarray(flipped), "estimate from brightness"),
+            ("roughness", "rugosidade_palpite", Image.fromarray(roughness_guess(pixels, wrap)), "placeholder guess"),
+            ("mosaic", "mosaico", sheet, "preview"),
+        ):
+            target = atomic_save_png(picture, resolve_output_path(out_dir, f"{path.stem}_{suffix}.png", args.overwrite))
+            written[key] = {"file": target.name, "status": status}
+            result["files"].append(str(target))
+
+        lines = [f"Tamanho: {image.width}×{image.height} → {size[0]}×{size[1]}."]
+        if abs((size[0] / size[1]) / (image.width / image.height) - 1.0) > 0.02:
+            lines.append("A proporção mudou para caber em potência de 2: a imagem foi esticada.")
+        for key, label in _SEAM_KEYS.items():
+            if key in before:
+                lines.append(f"Emenda {label}: {_SEAM_TEXT[before[key]['status']]} → {_SEAM_TEXT[after[key]['status']]}.")
+        if any(fix):
+            lines.append(f"A mistura para tirar a emenda mudou {changed:.0f}% dos pixels. Confira o mosaico: "
+                         "em padrão regular (tijolo, ladrilho) ela duplica linhas.")
+        if after["brightness"]["status"] == "uneven" and not args.flatten_light:
+            lines.append("O brilho é desigual e vai aparecer na repetição: --flatten-light tenta tirar.")
+        if not has_relief:
+            lines.append("Sem variação de brilho suficiente: altura e normal saíram planas.")
+        lines.append("Altura e normal são estimativas pelo brilho (claro = alto); rugosidade é um palpite.")
+        entry = {
+            "file": path.name, "width": size[0], "height": size[1], "outputs": written,
+            "seam_fixed": {"left_right": bool(fix[0]), "top_bottom": bool(fix[1])}, "changed_pixels_pct": changed,
+            "before": before, "after": after, "findings_pt": lines,
+        }
+        result["textures"].append(entry)
+        result["summary_pt"] += [f"{path.name}:", *(f"  {line}" for line in lines)]
+
+    result["parameters"] = {"texture_size": wanted, "seam": args.seam, "flatten_light": bool(args.flatten_light),
+                            "normal_strength": args.normal_strength, "height_invert": bool(args.height_invert)}
+    result["limits_pt"] = [
+        "Uma imagem só não traz profundidade: tinta escura vira buraco e sombra pintada vira relevo.",
+        "Se o rejunte é mais claro que o tijolo, use --height-invert.",
+        "A rugosidade é um valor de partida para ajustar à mão; metalicidade e oclusão não são geradas.",
+        "A cor sai como veio: luz pintada na imagem continua nela.",
+        "Testado em superfícies sintéticas, sem julgamento humano nem importação em um motor.",
+    ]
+    target = resolve_output_path(out_dir, "textura_conversao.json", args.overwrite)
+    target.write_text(loader_json(result), encoding="utf-8")
+    result["files"].append(str(target))
     return result
 
 
