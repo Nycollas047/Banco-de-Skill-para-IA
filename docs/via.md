@@ -74,6 +74,7 @@ Mais detalhes: [COMO_USAR](../skills/visual-inference-analyzer/COMO_USAR.txt) ·
 - HDR: não testado com captura direta de jogo, nem com HLG, Dolby Vision ou HDR10+ reais. Imagens HDR paradas ainda usam limites de SDR, com aviso.
 - Cenas para gerador de imagem (SceneLang): experimental, sem teste com gerador real. Erro conhecido no texto em português: "coberta de musga".
 - Vídeo, áudio e replay são experimentais. Vídeo acelerado ou editado pode parecer *ghosting*.
+- A análise de uma imagem ficou cerca de 20% mais lenta que na 5.5.0, por causa das medidas novas.
 - Uma imagem parada não mostra FPS, travada nem cintilação.
 
 ## Testes

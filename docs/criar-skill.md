@@ -16,6 +16,8 @@ modelos/skill/ ─(novo)─▶ skills/<nome>/ ─(validar)─▶ (empacotar) ─
 
 Se a skill tiver `tools/package_skill.py`, o `empacotar` usa essa ferramenta para decidir o que vai no pacote (a VIA deixa os testes de fora por causa do limite de 200 arquivos).
 
+Ao lançar uma versão nova da VIA, gere o pacote, substitua o arquivo em `downloads/` e atualize os links dos guias.
+
 ## Estrutura de uma skill
 
 ```

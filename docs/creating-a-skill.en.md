@@ -19,6 +19,8 @@ The command names are Portuguese: `novo` = new, `validar` = validate, `empacotar
 If a skill has `tools/package_skill.py`, `empacotar` uses it to decide what goes in the package
 (VIA leaves its tests out because of the 200-file limit).
 
+For a new VIA version, build the package, replace the file in `downloads/` and update the links in the guides.
+
 ## Layout of a skill
 
 ```

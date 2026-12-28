@@ -75,6 +75,7 @@ More detail (part of it in Portuguese): [COMO_USAR](../skills/visual-inference-a
 - HDR: not tested with a direct game capture, or with real HLG, Dolby Vision or HDR10+. Still HDR images still use SDR thresholds, with a notice.
 - Image-generator scenes (SceneLang): experimental, never tested with a real generator. The prompts are written in Portuguese, with a known wording error ("coberta de musga").
 - Video, audio and replay are experimental. Sped-up or edited video can look like ghosting.
+- Analyzing one image is about 20% slower than in 5.5.0, because of the new measures.
 - A still image shows no FPS, stutter or flicker.
 
 ## Tests

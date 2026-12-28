@@ -9,7 +9,7 @@ Uma **skill** é uma pasta com um arquivo `SKILL.md`: instruções (e às vezes 
 
 | Quero | Faça |
 | --- | --- |
-| Só a `visual-inference-analyzer` **5.10.0**, pronta para instalar | Baixe o `.zip` em [**Releases**](https://github.com/Nycollas047/Banco-de-Skill-para-IA/releases/latest) |
+| Só a `visual-inference-analyzer` **5.10.0**, pronta para instalar | [**Baixar o `.zip`**](https://github.com/Nycollas047/Banco-de-Skill-para-IA/raw/main/downloads/visual-inference-analyzer-5.10.0.zip) |
 | Todas as skills | **Code → Download ZIP**, ou `git clone https://github.com/Nycollas047/Banco-de-Skill-para-IA.git` |
 
 Depois siga o guia [**Instalar e usar**](docs/instalacao.md).
@@ -40,6 +40,7 @@ skill-pointer (escolhe)
 skills/     as skills, uma pasta por skill
 modelos/    ponto de partida para uma skill nova
 scripts/    banco.py: cria, valida e empacota
+downloads/  pacote pronto para instalar
 docs/       guias em português e inglês
 ```
 

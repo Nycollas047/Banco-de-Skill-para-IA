@@ -9,7 +9,7 @@ A **skill** is a folder with a `SKILL.md` file: instructions (and sometimes prog
 
 | I want | Do this |
 | --- | --- |
-| Only `visual-inference-analyzer` **5.10.0**, ready to install | Download the `.zip` from [**Releases**](https://github.com/Nycollas047/Banco-de-Skill-para-IA/releases/latest) |
+| Only `visual-inference-analyzer` **5.10.0**, ready to install | [**Download the `.zip`**](https://github.com/Nycollas047/Banco-de-Skill-para-IA/raw/main/downloads/visual-inference-analyzer-5.10.0.zip) |
 | Every skill | **Code → Download ZIP**, or `git clone https://github.com/Nycollas047/Banco-de-Skill-para-IA.git` |
 
 Then follow [**Install and use**](docs/installation.en.md).
@@ -40,6 +40,7 @@ skill-pointer (chooses)
 skills/     the skills, one folder each
 modelos/    starting point for a new skill
 scripts/    banco.py: create, validate and package
+downloads/  package ready to install
 docs/       guides in Portuguese and English
 ```
 

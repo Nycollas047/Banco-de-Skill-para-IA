@@ -13,7 +13,7 @@ e, salvo aviso, rodam na pasta principal do repositório.
 
 ## 1. Baixar
 
-- **VIA 5.10.0:** o `.zip` pronto está em [Releases](https://github.com/Nycollas047/Banco-de-Skill-para-IA/releases/latest). Não precisa extrair para enviar ao app do Claude.
+- **VIA 5.10.0:** baixe o [`.zip` pronto](https://github.com/Nycollas047/Banco-de-Skill-para-IA/raw/main/downloads/visual-inference-analyzer-5.10.0.zip). Não precisa extrair para enviar ao app do Claude.
 - **Outra skill:** baixe o repositório (`git clone` ou **Code → Download ZIP**) e gere o pacote:
 
 ```bash
@@ -39,7 +39,7 @@ Coloque a pasta da skill em `~/.claude/skills/` ([documentação](https://code.c
 ```bash
 mkdir -p ~/.claude/skills
 cp -r skills/lexical-text-decomposer ~/.claude/skills/
-# ou, com o .zip do Release:
+# ou, com o .zip baixado:
 unzip visual-inference-analyzer-5.10.0.zip -d ~/.claude/skills/
 ```
 
