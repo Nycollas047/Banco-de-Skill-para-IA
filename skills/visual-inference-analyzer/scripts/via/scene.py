@@ -18,10 +18,28 @@ _EXPECTED_FLAT = {
 }
 _SUNSET_MIN_WARMTH = 0.0
 _SUNSET_MIN_SATURATION = 0.25
+_SUNSET_WARM_SHARE = 15.0  # percent of the color weight in red to yellow
 
 
-def apply_scene(metrics: dict[str, Any], scene: str) -> None:
-    """Adjust ``metrics['diagnostics']`` in place for the declared scene."""
+def warm_share(rgb: Any, exclude_mask: Any = None) -> float | None:
+    """Percent of the color weight between red and yellow (OKLCH hue 345 to 100)."""
+    import numpy as np
+
+    from via.analyzers.harmony import measure_harmony
+
+    measured = measure_harmony(rgb, exclude_mask=exclude_mask)
+    if not measured["measurable"] or not measured["families"]:
+        return None
+    hist = np.asarray(measured["hue_histogram"])
+    hue = (np.arange(hist.size) + 0.5) * 360.0 / hist.size
+    return round(float(hist[(hue >= 345.0) | (hue <= 100.0)].sum()), 1)
+
+
+def apply_scene(metrics: dict[str, Any], scene: str, warm: float | None = None) -> None:
+    """Adjust ``metrics['diagnostics']`` in place for the declared scene.
+
+    ``warm`` is ``warm_share`` of the frame: a muted dusk that still holds warm light is not washed out.
+    """
     metrics["scene"] = scene
     diagnostics = metrics.get("diagnostics") or {}
     found = diagnostics.get("probable_diagnoses", [])
@@ -40,7 +58,8 @@ def apply_scene(metrics: dict[str, Any], scene: str) -> None:
     light = metrics.get("tonal_and_light") or {}
     warmth, saturation = light.get("normalized_warmth_index"), light.get("mean_saturation")
     if scene == "sunset" and warmth is not None and saturation is not None:
-        if warmth < _SUNSET_MIN_WARMTH or saturation < _SUNSET_MIN_SATURATION:
+        muted = saturation < _SUNSET_MIN_SATURATION and (warm is None or warm < _SUNSET_WARM_SHARE)
+        if warmth < _SUNSET_MIN_WARMTH or muted:
             text = (f"Declared as a sunset, but the frame reads cool or washed out (warmth {warmth:+.3f}, "
                     f"saturation {saturation:.3f}).")
             found.append({

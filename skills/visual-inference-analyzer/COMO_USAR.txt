@@ -1,10 +1,20 @@
 ================================================================================
-VISUAL INFERENCE ANALYZER v5.5.0 — GUIA PRATICO DE USO
+VISUAL INFERENCE ANALYZER v5.10.0 — GUIA PRATICO DE USO
 ================================================================================
+
+COMECE AQUI
+--------------------------------------------------------------------------------
+Projeto com varias capturas ou mudancas: use a pasta organizada com checklist.
+  python3 scripts/workspace.py start analise-via --name "Meu jogo" \
+      --style low_poly --goal "o que voce quer melhorar"
+  python3 scripts/workspace.py next analise-via
+Ela mostra um passo por vez. Trocou de chat? Peca para a IA ler
+analise-via/LEIA-PRIMEIRO.md e rodar "next".
+Mapa de toda a documentacao: references/README.md
 
 1. VISAO GERAL RAPIDA E REQUISITOS
 --------------------------------------------------------------------------------
-O Visual Inference Analyzer (v5.5.0) e uma ferramenta leve de diagnostico visual
+O Visual Inference Analyzer (v5.10.0) e uma ferramenta leve de diagnostico visual
 para jogos (3D realista, estilizado, pixel art, cel-shading, retro/low-poly),
 fotografias reais, ilustracoes e interfaces (UI/HUD), sem dependencia de IA
 pesada ou OpenCV. SciPy so entra para conferir uma imagem contra uma cena.
@@ -269,6 +279,7 @@ c) Imagem de referencia (paleta e luz):
                           PNG). Mapa: regions. Detalhes:
                           references/frequency_registration_regions.md
   --check-hdr             Forca verificacao HDR (PQ/HLG, nits, wide-gamut) mesmo em 8-bit.
+                          Vale tambem com --video (--hdr-samples N: quantos quadros ler).
   --fps-csv ARQUIVO       Log CSV de frametime/FPS (PresentMon/CapFrameX/MangoHud).
   --fps-process QUAL      Com --fps-csv: nome, PID ou swap chain do programa a
                           medir, quando o log mistura varios. A unidade do
@@ -373,6 +384,7 @@ Tetos rigidos automaticos (o sistema NUNCA reporta High quando aplicavel):
 Os testes (evaluations/) e as medicoes de desempenho (benchmarks/) ficam no
 repositorio do GitHub. O pacote .skill nao os leva, porque o claude.ai aceita no
 maximo 200 arquivos por skill. Para montar o pacote: python3 tools/package_skill.py saida.skill
+(a pasta tools fica so no repositorio do GitHub)
 
 A suite e 100% deterministica e gera todas as imagens sinteticas em tempo de
 execucao (sem depender de capturas externas):
@@ -389,7 +401,7 @@ Para executar categorias especificas:
   pytest -v evaluations/stress/        # 4K, banners extremos, 8x8 e streaming
   pytest -v evaluations/calibration/   # Gabarito de regressao v2.1 (ondas 1 e 2)
 
-Resultado esperado na v5.5.0: nenhum teste falha. Sem FFmpeg, alguns testes de
+Resultado esperado na v5.10.0: nenhum teste falha. Sem FFmpeg, alguns testes de
 video e audio podem ser pulados.
 
 No GitHub (.github/workflows/via.yml) os testes rodam sozinhos a cada envio:

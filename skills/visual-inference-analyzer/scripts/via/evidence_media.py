@@ -57,8 +57,18 @@ _AV = {
     "streams.audio_start_minus_video_start_ms": ("ms", "Start offset declared by the container."),
     "streams.audio_minus_video_duration_ms": ("ms", None),
 }
+_HDR = {
+    "hdr.hdr_status": ("state", None),
+    "hdr.sampled_frames": ("frames", None),
+    "hdr.solid_peak_nits": ("nits", "Brightest 0.1% of the brightest sampled frame, as encoded; single pixels are left out."),
+    "hdr.brightest_frame_average_nits": ("nits", "Average of the brightest sampled frame, as MaxFALL counts it."),
+    "hdr.typical_nits": ("nits", "Median brightness of the sampled frames."),
+    "hdr.over_203_pct": ("% of pixels", "Area brighter than SDR white (203 nits), mean over the sampled frames."),
+    "hdr.black_pct": ("% of pixels", "Area under 0.05 nits, mean over the sampled frames."),
+    "hdr.outside_srgb_pct": ("% of pixels", "Colors an sRGB screen cannot show, mean over the sampled frames."),
+}
 _LOSSLESS_VIDEO = ("ffv1", "png", "rawvideo", "huffyuv", "utvideo", "qtrle")
-_COMPRESSION_SENSITIVE = ("instability.", "duplicates.", "spectrum.highest_content_hz", "clipping.runs")
+_COMPRESSION_SENSITIVE = ("hdr.solid_peak", "hdr.outside_srgb", "instability.", "duplicates.", "spectrum.highest_content_hz", "clipping.runs")
 
 
 _WHY_ABSENT = {
@@ -133,8 +143,9 @@ class _Builder:
 _RULES = (
     ("TMP-GHOST", "P2", "temporal", ("seq:ghosting.frames_with_candidate",), lambda v: v >= 2,
      "Possible trail: the old position of moving content remains partly visible.",
-     ("Motion blur", "Transparency or particles", "A fading object"),
-     "If temporal anti-aliasing or upscaling is in use, capture the same motion with it off.",
+     ("Two frames blended by the recorder or editor: a sped-up video or a frame rate conversion leaves the whole object double, "
+      "with a weight near 0.5", "Motion blur", "Transparency or particles", "A fading object"),
+     "First ask whether the video was sped up, edited or converted; only a direct capture can show ghosting of the game. If temporal anti-aliasing or upscaling is in use, capture the same motion with it off.",
      "Step through the flagged frames and compare with the second capture."),
     ("AUD-CLIP", "P1", "audio", ("audio:clipping.runs",), lambda v: v > 0,
      "Samples sit at full scale, as clipping distortion does.",
@@ -197,7 +208,9 @@ def _add_times(measurements: list[dict[str, Any]], payload: dict[str, Any]) -> N
             scan = payload["sequence"]["repeat_scan"]
             _date(entry, "video", [scan["start_s"], scan["end_s"]], None)
             continue
-        if source in ("seq", "av") and timeline:
+        if name == "hdr.solid_peak_nits":
+            entry["time"] = {"clock": "video", "at_s": [payload["hdr"]["solid_peak_at_s"]]}
+        elif source in ("seq", "av") and timeline:
             moments = timeline["moments"].get(name) if source == "seq" else None
             _date(entry, timeline["clock"], [timeline["start_s"], timeline["end_s"]], moments, name in timeline["partial"])
         elif source in sounds:
@@ -249,6 +262,10 @@ def build_media_report(payload: dict[str, Any], sources: dict[str, dict[str, Any
             build.add("media", key, media.get(key), "see method", "declared by the container (ffprobe)", "file", lossy=False)
         if not video:
             limitations.append("A lossless frame file format does not show that the frames were never lossy compressed.")
+        if payload.get("hdr"):
+            for metric, (unit, _) in _HDR.items():
+                build.add("video", metric, _get(payload, metric), unit, "HDR frames decoded at file depth (references/hdr_video.md)",
+                          "frames spread over the file", lossy=bool(lossy))
         sequence = payload.get("sequence") or {}
         limitations.extend(sequence.get("limitations", []))
         if sequence.get("status") == "ok":
@@ -279,7 +296,7 @@ def build_media_report(payload: dict[str, Any], sources: dict[str, dict[str, Any
                 build.add("av", metric, _get(sync, metric), unit, "audio-video relation (references/audio_analysis.md)", "analyzed window", lossy=False)
 
     _add_times(build.measurements, payload)
-    meanings = {**_SEQUENCE, **_AUDIO, **_AV}
+    meanings = {**_HDR, **_SEQUENCE, **_AUDIO, **_AV}
     interpretations = [
         {"id": f"L2-{m['id']}", "level": "L2", "statement": meanings[m["name"]][1], "evidence": [m["id"]]}
         for m in build.measurements

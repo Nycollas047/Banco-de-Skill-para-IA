@@ -47,13 +47,11 @@ São convenções do verificador, não limiares perceptivos.
 | Log de frametime só conta se foi lido (`fps:status = ok`) | — |
 | Mínimo de amostras no log | 10 |
 | Log com cadência de gravação (`fps:recording_cadence`) bloqueia `stutter` e `frame_rate` | fonte declarada como vídeo, ou intervalos quase constantes (avisos de `fps.py`) |
-| Perda de detalhe: bordas mantidas abaixo de | 95 % |
-| Perda de detalhe: variação da **participação** de detalhe fino (B/A de `frequency.high_share_pct`) acima de | ±5 % |
-| Perda de detalhe: variação da pontuação de desfoque acima de | ±5 pontos |
-| Bordas novas (`edge.added_pct`) que geram ressalva, sem definir direção | acima de 10 % |
+| Perda de detalhe: `fine_structure_ratio` abaixo de / acima de | 0,90 / 1,10 |
+| Perda de detalhe: blocos com textura que perderam, ganharam ou amoleceram, a partir de | 10 % |
 | Cor e luz: "nada mudou" quando todas as variações ficam até | tom 0,004 (mediana, contraste local) e 0,02 (histograma); cor ΔE 1,0 e saturação 0,005 |
 
-`detail_loss` devolve `direction` por candidata: `less`, `more`, `mixed` ou `none`. A participação é usada
+`detail_loss` devolve `direction` por candidata: `less`, `more`, `mixed`, `none` ou `unknown`. Desde a 5.6.0 a direção vem só de `fidelity.detail_direction` (detalhe fino dividido pelo médio, por bloco), que cancela brilho, sombra e névoa. O texto a seguir descreve as versões anteriores. A participação é usada
 no lugar de `frequency.high_power_ratio` porque um ganho de brilho ou contraste multiplica a potência
 (cerca do ganho ao quadrado) sem mudar o detalhe. Baixar a resolução de render e reduzir ruído com força
 apagam detalhe de forma parecida; a VIA **não** separa as duas causas.
@@ -71,7 +69,7 @@ reamostragem.
 | `stutter`, `frame_rate` | log de frametime (`--fps-csv`) | log ilegível, curto ou com cadência de gravação; vídeo mede a gravação |
 | `dropped_frames` | vídeo ou quadros com timestamps | quadro repetido não é quadro perdido |
 | `pixel_difference` | par A/B | par não comparável |
-| `detail_loss` | par A/B + `edge` e/ou `frequency` | par não comparável; sinais em conflito são declarados |
+| `detail_loss` | par A/B comparável com textura (`fidelity`, sempre ligado) | par não comparável; sinais em conflito são declarados |
 | `quality_better` | intenção e avaliação humana | sempre `not_verifiable` |
 | `blur` | imagem | banda inconclusiva 15–22 |
 | `hdr_brightness` | arquivo HDR verificado | SDR ou codificação não verificável |

@@ -1,43 +1,66 @@
+**Português** · [English](installation.en.md)
+
 # Instalar e usar
 
 [← Voltar ao catálogo](../README.md)
 
-Baixe o repositório (`git clone` ou **Code → Download ZIP**) e escolha onde usar.
-Os exemplos usam `lexical-text-decomposer`; para outra skill, troque o nome.
-Os comandos `python` pedem Python 3 e devem ser rodados na pasta principal do repositório.
+```
+baixar ──▶ instalar no seu app de IA ──▶ pedir em linguagem normal ──▶ a IA segue o SKILL.md
+```
 
-## App do Claude
+Os comandos `python` pedem Python 3.10 ou mais novo (em alguns sistemas o nome é `python3`)
+e, salvo aviso, rodam na pasta principal do repositório.
 
-1. `python scripts/banco.py empacotar lexical-text-decomposer`
-2. Abra [claude.ai/plugins](https://claude.ai/plugins) → **Add** → **Upload plugin**.
-3. Envie `dist/lexical-text-decomposer.zip`.
+## 1. Baixar
 
-Se o menu ainda mostrar **Customize**: Customize → Skills → **+** → Upload a skill.
-A execução de código precisa estar ativada em Settings → Capabilities.
-[Ajuda oficial](https://support.claude.com/en/articles/12512180-use-skills-in-claude).
+- **VIA 5.10.0:** o `.zip` pronto está em [Releases](https://github.com/Nycollas047/Banco-de-Skill-para-IA/releases/latest). Não precisa extrair para enviar ao app do Claude.
+- **Outra skill:** baixe o repositório (`git clone` ou **Code → Download ZIP**) e gere o pacote:
 
-## Claude Code
+```bash
+python scripts/banco.py empacotar lexical-text-decomposer
+# cria dist/lexical-text-decomposer.zip
+```
 
-Copie a pasta da skill e chame com `/lexical-text-decomposer`.
-[Documentação](https://code.claude.com/docs/en/skills).
+## 2. Instalar
+
+### App do Claude (site, computador)
+
+1. Abra [claude.ai/plugins](https://claude.ai/plugins) → **Add** → **Upload plugin**.
+2. Envie o `.zip`.
+
+Se o menu mostrar **Customize**: Customize → Skills → **+** → Upload a skill.
+A execução de código precisa estar ativada nas configurações. Os menus podem mudar:
+[ajuda oficial](https://support.claude.com/en/articles/12512180-use-skills-in-claude).
+
+### Claude Code
+
+Coloque a pasta da skill em `~/.claude/skills/` ([documentação](https://code.claude.com/docs/en/skills)):
 
 ```bash
 mkdir -p ~/.claude/skills
 cp -r skills/lexical-text-decomposer ~/.claude/skills/
+# ou, com o .zip do Release:
+unzip visual-inference-analyzer-5.10.0.zip -d ~/.claude/skills/
 ```
 
-## Codex (OpenAI)
+No Windows, a pasta é `%USERPROFILE%\.claude\skills`; copie pelo Explorador de Arquivos.
 
-Copie a pasta da skill e chame com `$lexical-text-decomposer`.
-[Documentação](https://learn.chatgpt.com/docs/build-skills).
+### Codex (OpenAI)
 
-```bash
-mkdir -p ~/.agents/skills
-cp -r skills/lexical-text-decomposer ~/.agents/skills/
-```
+Mesma ideia, em `~/.agents/skills/` ([documentação](https://learn.chatgpt.com/docs/build-skills)).
 
-## Teste rápido
+## 3. Usar
+
+Peça normalmente, ou cite a skill: no Claude Code `/nome-da-skill`, no Codex `$nome-da-skill`.
+
+Teste rápido:
 
 > Use a skill lexical-text-decomposer: "O banco fica perto do banco."
 
 Esperado: 6 ocorrências, 5 formas distintas e a ambiguidade de "banco" apontada.
+
+Para a VIA, veja o [guia próprio](via.md).
+
+## Atualizar
+
+Apague a versão antiga da skill (no app, ou a pasta) e instale a nova. Não misture arquivos de duas versões.

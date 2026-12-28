@@ -148,7 +148,15 @@ def run_video(args: Any, *, grid: tuple[int, int], maps: set[str]) -> dict[str, 
                 "Some frames of this file carry no time stamp, so no time is reported. Convert it to MP4 or MKV first."
             )
         if info["color_transfer"] in ("smpte2084", "arib-std-b67"):
-            warnings.append("HDR transfer: luma values are encoded code values, not nits, and no tone mapping is applied.")
+            warnings.append("HDR transfer: luma values are encoded code values, not nits, and no tone mapping is applied."
+                            + ("" if getattr(args, "hdr_video", False) else " Add --check-hdr to measure nits."))
+        if getattr(args, "hdr_video", False):
+            from via.analyzers.hdr_video import measure_hdr_video
+
+            payload["hdr"] = measure_hdr_video(args.video, info, args.hdr_samples)
+            warnings.extend(payload["hdr"]["warnings"])
+            if payload["hdr"]["hdr_status"] != "verified_hdr":
+                warnings.append(payload["hdr"]["status_message"])
         payload["source"] = {"video": args.video.name, "start_s": args.video_start, "max_frames": count}
         total = len(all_stamps) if all_stamps else None
         payload["coverage"] = {"analyzed_frames": analyzer.count, "total_frames": total}
@@ -183,6 +191,12 @@ def run_video(args: Any, *, grid: tuple[int, int], maps: set[str]) -> dict[str, 
     result = analyzer.result(stamps)
     payload["sequence"] = result
     payload["warnings"] = warnings
+    repeats = (result.get("duplicates") or {}).get("count") or 0
+    if args.video is not None and analyzer.count >= 30 and repeats >= 0.9 * (analyzer.count - 1):
+        warnings.append(
+            f"Almost nothing moves in the analyzed window ({repeats} of {analyzer.count - 1} frames repeat): a title, a black opening "
+            "or a frozen picture. It says nothing about the rest: choose a moving part with --video-start."
+        )
     if stamps is not None and len(stamps) == analyzer.count and result["status"] == "ok":
         clock = "video" if args.video is not None else "frames"
         seconds = [(t - zero_ms) / 1000.0 for t in stamps]

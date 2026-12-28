@@ -34,6 +34,10 @@ combinations chosen by hand, not probabilities. Luma is Rec. 709 on encoded sRGB
 | complexity tiles | entropy of gradient strength per 32 px tile | 0-1 | high | medium | noise raises it | synthetic |
 | trail candidate | old position mixed with uncovered background, 0.12 < alpha < 0.85 | % of uncovered area | medium | medium | motion blur, particles, transparency | 9 photos with pasted object: 4/18 false candidates |
 | true peak | 4x interpolation, 48-tap Kaiser sinc | dBTP | - | medium | certification | tone between samples; FFmpeg within 0.1 dB |
+| fine structure ratio | median over 32 px tiles of (fine RMS / medium RMS) in B over the same in A | 1 = kept | high | high | tiles under 2/255 of medium variation are skipped | 4 scenes x 21 known changes: light only 0.95-1.03, loss 0.92 or less |
+| softened tiles | textured tiles with medium variation under half while mean brightness moved 10% or less | 0-100% | medium | low | haze of the same brightness as the scene | strong background blur |
+| local noise | tiles with fine RMS >= 3/255 and >= 2.4x medium | 0-100%, alert from 5% | high | high | dithering; grain already denoised is missed | grain on a quarter of the frame; leaves, text, pixel art |
+| lone bright pixels | brighter than 8 calm neighbours by 0.20 | per MP, alert from 100 | high | medium | stars, snow; fireflies over busy texture are missed | 400 planted pixels |
 | edges retained / added | edges with a match within 1 px, after comparability check | 0-100% | medium | medium | sub-pixel motion, contrast near the threshold | identical, blur, shift |
 | frequency bands | share of luma variance below 0.1, 0.1-0.25, from 0.25 cycles/px (Hann FFT) | 0-100% | medium | medium | noise and aliasing look like detail | sinusoids, noise, blur |
 | periodic candidates | isolated spectral spikes | period px | medium | low | regular geometry is periodic too | sinusoid, step |
@@ -66,3 +70,14 @@ Meaning and limits of each field: [video_and_temporal.md](video_and_temporal.md)
 
 ## Audio and audio-video
 Definitions, thresholds and limits are in [audio_analysis.md](audio_analysis.md).
+
+## Added in 5.8.0
+
+| Figure | How | Do not read as |
+|---|---|---|
+| `color.banding_staircase_pct`, `_step` | share of the frame inside three or more steps in the same direction, of similar size, over plateaus of similar width | visible banding: a 1-level step is the finest 8 bits can do |
+| `color.flat_facets_detected` | flat areas with a small step beside them, without that repetition | banding: low-poly faces do this |
+| `input_quality.block_grid_support` | share of the 8 px boundaries that stand out from both neighbours; compression needs 0.28 or more besides the ratio | proof of no compression: high-quality JPEG can stay under it |
+| `fps.locked_to_refresh_hz` | 95% of the frames within 3% of a known refresh rate | the game costs that much, or that little |
+| `fps.zero_duration_rows` | rows of exactly 0.0 ms | lost frames |
+| `comparability.still_geometry` | the areas that match did not move | same camera proved: a fixed HUD does it too |

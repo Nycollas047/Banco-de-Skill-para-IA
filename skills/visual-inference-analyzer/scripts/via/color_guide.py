@@ -121,9 +121,28 @@ def build_plan(
     return {"status": "ok", "source": source, "roles": roles}
 
 
-def findings(current: dict[str, Any], reference: dict[str, Any] | None) -> list[dict[str, Any]]:
+DOMINANT_PCT = 55.0
+
+
+def smooth_top(rgb: np.ndarray) -> np.ndarray:
+    """Smooth area that hangs from the top edge, column by column: a sky, most of the time. VIA does not know what it is."""
+    from PIL import Image
+
+    height, width = rgb.shape[:2]
+    small = np.asarray(Image.fromarray(rgb).resize((max(8, min(320, width)), max(8, round(height * min(320, width) / width))),
+                                                   Image.Resampling.BOX), dtype=np.float32)
+    down = np.abs(np.diff(small, axis=0, prepend=small[:1])).max(axis=2)
+    side = np.abs(np.diff(small, axis=1, prepend=small[:, :1])).max(axis=2)
+    open_sky = np.logical_and.accumulate(np.maximum(down, side) <= 6.0, axis=0)
+    return np.asarray(Image.fromarray(open_sky.astype(np.uint8) * 255).resize((width, height), Image.Resampling.NEAREST)) > 0
+
+
+def findings(current: dict[str, Any], reference: dict[str, Any] | None, *, sky_pct: float | None = None) -> list[dict[str, Any]]:
     """Color facts worth acting on, each with its figures."""
     rows: list[dict[str, Any]] = []
+    if not reference and current["families"] and current["families"][0]["share_pct"] >= DOMINANT_PCT:
+        rows.append({"id": "dominant", "hue": current["families"][0]["hue"], "yours_pct": current["families"][0]["share_pct"],
+                     "smooth_top_pct": sky_pct})
     if reference:
         for family in reference["families"]:
             have = hm.family_share(current, family["hue"])
@@ -133,6 +152,11 @@ def findings(current: dict[str, Any], reference: dict[str, Any] | None) -> list[
             want = hm.family_share(reference, family["hue"])
             if family["share_pct"] >= 40 and want < 0.6 * family["share_pct"]:
                 rows.append({"id": "excess", "hue": family["hue"], "target_pct": round(want, 1), "yours_pct": family["share_pct"]})
+        if not rows and current["families"] and reference["families"]:
+            # The 30 degree windows overlap, so a turned hue can pass both tests above.
+            mine, wanted_hue = current["families"][0]["hue"], reference["families"][0]["hue"]
+            if hm.hue_gap(mine, wanted_hue) >= 15:
+                rows.append({"id": "turned", "hue": mine, "target_hue": wanted_hue, "gap_deg": round(hm.hue_gap(mine, wanted_hue))})
     dark, bright = current["tones"]["shadows"], current["tones"]["highlights"]
     if current["families"] and dark["hue"] is not None and bright["hue"] is not None and hm.hue_gap(dark["hue"], bright["hue"]) < 20:
         wanted = True
@@ -196,6 +220,9 @@ def markdown(result: dict[str, Any], *, lang: str = "pt") -> str:
         if data:
             parts = ", ".join(f"{hue_name(f['hue'], lang)} {f['share_pct']:.0f}%" for f in data["families"]) or t("sem cor dominante", "no dominant color")
             lines.append(f"- **{title}**: {_SCHEMES[data['scheme']][i]} ({parts})")
+    if result.get("distance_deg") is not None:
+        lines.append(t(f"- **Distância de cor**: {result['distance_deg']:.0f}° até a referência (0° é igual; 180° é o oposto).",
+                       f"- **Color distance**: {result['distance_deg']:.0f}° from the reference (0° is equal; 180° is opposite)."))
     if result["findings"]:
         lines += ["", f"## {t('O que ajustar', 'What to adjust')}", ""]
     for row in result["findings"]:
@@ -207,12 +234,30 @@ def markdown(result: dict[str, Any], *, lang: str = "pt") -> str:
             name = hue_name(row["hue"], lang)
             lines.append(t(f"- **{name.capitalize()} demais**: {row['yours_pct']:.0f}% da cor na sua, {row['target_pct']:.0f}% na referência.",
                            f"- **Too much {name}**: {row['yours_pct']:.0f}% of the color in yours, {row['target_pct']:.0f}% in the reference."))
+        elif row["id"] == "dominant":
+            name, top = hue_name(row["hue"], lang), row["smooth_top_pct"] or 0.0
+            lines.append(t(f"- **{name.capitalize()} já domina** ({row['yours_pct']:.0f}% da cor): não some mais dela. Ganhe contraste com a cor do acento no foco.",
+                           f"- **{name.capitalize()} already dominates** ({row['yours_pct']:.0f}% of the color): add no more of it. Get contrast from the accent on the focus."))
+            if top >= 10.0:
+                lines.append(t(f"- **{top:.0f}% da tela é uma área lisa presa ao topo**, provavelmente céu, e pesa nessa conta. Rode de novo com `--ignore-sky` para ler só o cenário.",
+                               f"- **{top:.0f}% of the frame is a smooth area joined to the top**, probably sky, and it weighs on this reading. Run again with `--ignore-sky` to read the scenery alone."))
+        elif row["id"] == "turned":
+            a, b = hue_name(row["hue"], lang), hue_name(row["target_hue"], lang)
+            lines.append(t(f"- **Cor principal girada**: a sua é {a} ({row['hue']:.0f}°), a da referência é {b} ({row['target_hue']:.0f}°). Faltam {row['gap_deg']}°.",
+                           f"- **Main color is turned**: yours is {a} ({row['hue']:.0f}°), the reference is {b} ({row['target_hue']:.0f}°). {row['gap_deg']}° to go."))
+        elif row["id"] == "stray":
+            name, where = hue_name(row["hue"], lang), "; ".join(f"x {p['x_pct']}% y {p['y_pct']}%" for p in row["places"])
+            lines.append(t(f"- **Pontinhos de cor estranha à cena** ({name}, {row['area_pct']:.2f}% da imagem): olhe em {where}. Pode ser proposital (fogo, item, vidro) ou efeito sem tratamento de cor.",
+                           f"- **Small spots of a foreign color** ({name}, {row['area_pct']:.2f}% of the picture): look at {where}. They may be meant (fire, item, glass) or an effect that skips the grading."))
         elif row["id"] == "same_tint":
             lines.append(t(f"- **Sombra e luz têm a mesma cor** ({hue_name(row['light_hue'], lang)}): a cena vira um filtro só. Dê à sombra a cor da tabela.",
                            f"- **Shadow and light share one color** ({hue_name(row['light_hue'], lang)}): the scene reads as one filter. Give the shadow its color from the table."))
         else:
             lines.append(t(f"- **{row['yours_pct']:.0f}% da imagem está quase preta**: cor não aparece ali. Suba a sombra primeiro, em outro passo.",
                            f"- **{row['yours_pct']:.0f}% of the picture is nearly black**: color cannot show there. Lift the shadows first, as a separate step."))
+    if any(row["id"] in ("missing", "excess") for row in result["findings"]):
+        lines += ["", t("As porcentagens desta lista contam até 30° para cada lado de uma cor. Cores vizinhas se sobrepõem: não some.",
+                        "The shares in this list count up to 30° on each side of a color. Neighbouring colors overlap: do not add them.")]
     lines += ["", f"## {t('Cores para usar', 'Colors to use')}", "",
               f"| {t('Onde', 'Where')} | {t('Cor', 'Color')} | Hex | {t('Valor para o shader (linear, brilho 1)', 'Shader value (linear, luminance 1)')} | {t('Aplicar em', 'Apply to')} |", "|---|---|---|---|---|"]
     for role in plan["roles"]:

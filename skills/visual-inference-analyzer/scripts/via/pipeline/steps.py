@@ -94,6 +94,9 @@ def run_sharpness(ctx: ImageContext) -> None:
         lang=ctx.options.args.lang,
         exclude_mask=ctx.exclude_mask,
     )
+    from via.analyzers.local_noise import measure_local_noise
+
+    ctx.metrics["local_noise"] = measure_local_noise(cache.luma_f32, ctx.exclude_mask)
 
 
 def run_photometric(ctx: ImageContext) -> None:
@@ -149,6 +152,10 @@ def run_color(ctx: ImageContext) -> None:
         is_lossy_source=bool(ctx.prep_meta.get("lossy_input", False)),
         exclude_mask=ctx.exclude_mask,
     )
+    from via.analyzers.stray import find_stray_color
+
+    result["stray"] = find_stray_color(ctx.arr, exclude_mask=ctx.exclude_mask)
+    result["stray_area_pct"] = result["stray"]["area_pct"]
     ctx.metrics["color"] = result
     ctx.warnings.extend(result.get("warnings", []))
 
@@ -241,10 +248,19 @@ def _pixel_diff(ctx: ImageContext) -> dict[str, Any]:
     diff["comparability"] = pair
     dx, dy = pair["applied_shift_xy"]
     height, width = pair_ref.shape
-    diff["region_differences"] = region_differences(
-        pair_ref[max(0, -dy) : min(height, height - dy), max(0, -dx) : min(width, width - dx)],
-        pair_cand[max(0, dy) : min(height, height + dy), max(0, dx) : min(width, width + dx)],
-    )
+    shared_ref = pair_ref[max(0, -dy) : min(height, height - dy), max(0, -dx) : min(width, width - dx)]
+    shared_cand = pair_cand[max(0, dy) : min(height, height + dy), max(0, dx) : min(width, width + dx)]
+    diff["region_differences"] = region_differences(shared_ref, shared_cand)
+    if pair["verdict"] == "comparable":
+        from via.analyzers.detail_scale import compare_detail, direction
+
+        structure, _ = compare_detail(shared_ref, shared_cand)
+        structure["direction"] = direction(structure)
+        diff["detail_structure"] = structure
+        for key in ("fine_structure_ratio", "detail_contrast_ratio", "tiles_lost_pct", "tiles_gained_pct",
+                    "tiles_softened_pct", "tiles_faded_out_pct"):
+            diff[key] = structure[key]
+        diff["detail_direction"] = structure["direction"]
     if pair["verdict"] != "comparable":
         ctx.warnings.append(
             f"Comparability: {pair['verdict']} - per-pixel metrics are not reliable. "
@@ -639,6 +655,9 @@ def run_vignette(ctx: ImageContext) -> None:
             result = {**result, "ratio_delta": None, "comparison_note": refusal}
         else:
             result = {**result, **vignette.compare_vignette(ctx.reference.vignette, result)}
+            if ctx.pair is None and ctx.reference.luma is not None:
+                border = vignette.edge_change(ctx.reference.luma, ctx.cache.luma_f32, exclude_mask=ctx.exclude_mask)
+                result.update(border=border, border_change_pct=border["border_change_pct"])
     ctx.metrics["vignette"] = result
 
 

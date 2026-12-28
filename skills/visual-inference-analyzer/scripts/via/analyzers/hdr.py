@@ -15,6 +15,11 @@ from PIL import Image, UnidentifiedImageError
 # ITU-R BT.2408 HDR Reference White luminance (cd/m^2 = nits)
 REFERENCE_WHITE_NITS = 203.0
 
+# A colour counts as outside sRGB only when it is lit enough to be seen and clearly past the edge. With a floor of
+# 0.05 nits and a margin of 0.001, 10% of an SDR game re-encoded as HDR counted; with these two, at most 0.12% did.
+GAMUT_FLOOR_NITS = 1.0
+GAMUT_MARGIN = 0.05
+
 # SMPTE ST 2084 / ITU-R BT.2100 PQ EOTF constants
 _PQ_M1 = 2610.0 / 16384.0
 _PQ_M2 = (2523.0 / 4096.0) * 128.0
@@ -585,9 +590,7 @@ def _compute_hdr_pixel_metrics(
             srgb_lin = flat_rgb @ mat.T
             min_comp = np.min(srgb_lin, axis=1)
             max_comp = np.max(srgb_lin, axis=1)
-            # Ignore pitch-black pixels (< 0.05 nits) to avoid quantization noise
-            active = y_flat >= 0.05
-            outside = active & (min_comp < (-1e-3 * np.maximum(max_comp, 1e-6)))
+            outside = (y_flat >= GAMUT_FLOOR_NITS) & (min_comp < (-GAMUT_MARGIN * np.maximum(max_comp, 1e-6)))
             wide_gamut_pct = 100.0 * float(np.sum(outside)) / float(y_flat.size)
 
     return {

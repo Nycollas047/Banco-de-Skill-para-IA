@@ -216,7 +216,7 @@ def _build_parser() -> _StructuredArgumentParser:
     parser.add_argument(
         "--check-hdr",
         action="store_true",
-        help="Force HDR verification (PQ/HLG metadata, peak nits, >203 nits %%, wide gamut) even on 8-bit inputs.",
+        help="Force HDR verification (PQ/HLG metadata, peak nits, >203 nits %%, wide gamut) on images, even 8-bit, or on --video.",
     )
     parser.add_argument(
         "--multiscene-targets", action=_Once,
@@ -429,6 +429,9 @@ def _build_parser() -> _StructuredArgumentParser:
     shots.add_argument("--diff-reports", action=_Once, nargs=2, type=Path, default=None, metavar=("OLD", "NEW"), help="Table of changes between two --report files.")
     shots.add_argument("--gpu-passes", action=_Once, type=Path, default=None, help="JSON with GPU time per pass, shown next to the comparison as declared telemetry.")
     shots.add_argument("--same-camera-only", action=_Once, default=None, metavar="NAMES", help="With --compare-dirs: comma-separated scenes whose camera you vouch for, instead of all of them.")
+    shots.add_argument("--noise-dir", action=_Once, type=Path, default=None, metavar="DIR", help="With --compare-dirs: a second capture of the BEFORE version, same file names. Changes it also shows are marked as noise.")
+    shots.add_argument("--target-dir", action=_Once, type=Path, default=None, metavar="DIR", help="With --compare-dirs: pictures of the look you want, same file names. Says whether the color got closer.")
+    shots.add_argument("--jobs", type=int, default=1, metavar="N", help="With --compare-dirs: scenes analyzed at the same time (1 to 16). Each one uses its own memory.")
     art = parser.add_argument_group("v5 art direction")
     art.add_argument(
         "--suggest", action="store_true",
@@ -440,6 +443,10 @@ def _build_parser() -> _StructuredArgumentParser:
         "--palette", action="store_true",
         help="Color guide: neighbouring hues for shadow, middle and bright areas plus an accent, as shader values that keep brightness. "
              "Takes your picture and, optionally, a color reference of any scene.",
+    )
+    art.add_argument(
+        "--ignore-sky", action="store_true",
+        help="With --palette: leave out the smooth area joined to the top edge of your picture, so a big sky does not decide the colors.",
     )
     art.add_argument("--base-color", action=_Once, default=None, metavar="#RRGGBB", help="With --palette: build the colors around this one.")
     art.add_argument("--subject", action=_Once, default=None, metavar="X,Y,W,H", help="With --suggest: box of the main character or object, in percent.")
@@ -454,6 +461,8 @@ def _build_parser() -> _StructuredArgumentParser:
     video.add_argument(
         "--video-max-frames", type=int, default=240, help=f"Frames in the window (3..{MAX_FRAMES_LIMIT}, default 240)."
     )
+    video.add_argument("--hdr-samples", type=int, default=24, metavar="N",
+                       help="With --video and --check-hdr: frames read over the whole file (4..240). More frames find a shorter peak.")
     video.add_argument("--video-width", type=int, default=640, help="Analysis width, never upscales (64..1920).")
     video.add_argument(
         "--sync-mark", action="append", default=None, metavar="VIDEO_S:LOG_S",
@@ -586,7 +595,7 @@ def _make_plan(args: argparse.Namespace, analyzers: set[str], is_default_all: bo
 
 # Options the scene and texture tools accept; anything else set beside them is refused, never ignored.
 _SCENE_TOOL_OPTIONS = {"images", "scenelang", "boxes", "previous_round", "scene_draft", "texture", "texture_request",
-                       "out_dir", "overwrite", "json", "mood"}
+                       "out_dir", "overwrite", "json", "mood", "summary", "json_out"}
 
 
 def _scene_tool(args: argparse.Namespace) -> str | None:
@@ -672,7 +681,7 @@ def _check_media_options(args: argparse.Namespace) -> None:
             ("--regions", args.regions is not None), ("--goals", args.goals is not None), ("--auto-align", args.auto_align),
             ("--crop", args.crop is not None), ("--exclude-rect", args.exclude_rect is not None),
             ("--roi", args.roi != "auto"), ("--neutral-sample", args.neutral_sample is not None),
-            ("--check-hdr", args.check_hdr), ("--source-lossy", args.source_lossy), ("--same-camera", args.same_camera),
+            ("--check-hdr", args.check_hdr and args.video is None), ("--source-lossy", args.source_lossy), ("--same-camera", args.same_camera),
             ("--scene", args.scene is not None), ("--foliage", args.foliage), ("--suggest", args.suggest),
             ("--mood", args.mood is not None), ("--subject", args.subject is not None), ("--export-lut", args.export_lut is not None),
             ("--same-camera-only", args.same_camera_only is not None), ("--multiscene-targets", args.multiscene_targets is not None),
@@ -691,6 +700,8 @@ def _check_media_options(args: argparse.Namespace) -> None:
         raise ValidationError("bad_video_option", "--video-start must be zero or more seconds.")
     if not 3 <= args.video_max_frames <= MAX_FRAMES_LIMIT:
         raise ValidationError("bad_video_option", f"--video-max-frames must be 3..{MAX_FRAMES_LIMIT}.")
+    if not 4 <= args.hdr_samples <= 240:
+        raise ValidationError("bad_video_option", "--hdr-samples must be 4..240.")
     if not 64 <= args.video_width <= 1920:
         raise ValidationError("bad_video_option", "--video-width must be 64..1920.")
 
@@ -784,6 +795,7 @@ def _run_sequence(args: argparse.Namespace) -> int:
         if args.fps_csv is not None:
             available += ("frame_pacing",)
         maps = _media_maps(args, available, warnings)
+        args.hdr_video = args.video is not None and (args.check_hdr or "hdr_brightness" in (args.claims or ()))
         payload.update(registry.load("motion")(args, grid=parse_grid(args.grid), maps=maps - {"frame_pacing"}))
         payload["warnings"] = warnings + payload["warnings"]
         if args.fps_csv is not None:
@@ -1055,6 +1067,11 @@ _BATCH_ART = ("suggest", "mood", "subject", "export_lut")
 _BATCH_VALUES = ("crop", "style", "analysis_width", "grid", "align_mode", "max_megapixels", "lang")
 
 
+def _folder_only(args: argparse.Namespace) -> list[str]:
+    return [flag for flag, used in (("--noise-dir", args.noise_dir is not None), ("--target-dir", args.target_dir is not None),
+                                    ("--jobs", args.jobs != 1)) if used]
+
+
 def _run_batch(args: argparse.Namespace) -> int:
     """--compare-dirs and --diff-reports run on their own: nothing else is read."""
     from via import batch
@@ -1069,9 +1086,11 @@ def _run_batch(args: argparse.Namespace) -> int:
             ("--radiograph", args.radiograph is not None), ("--report", args.report is not None),
             ("--verify", args.verify is not None), ("--answer", args.answer), ("--json-out", args.json_out is not None),
             ("--capture-meta", args.capture_meta is not None), ("--regions", args.regions is not None),
-            ("--analyzers", args.analyzers != "all"), ("--maps", args.maps is not None),
+            ("--maps", args.maps is not None),
         ) if used
     ]
+    if args.diff_reports and args.analyzers not in (None, "all"):
+        others.append("--analyzers")
     if others:
         raise ValidationError("unsupported_option", "Folder and report comparison run alone; remove " + ", ".join(others) + ".")
     if used := ["--" + n.replace("_", "-") for n in _BATCH_ART if getattr(args, n)]:
@@ -1083,6 +1102,10 @@ def _run_batch(args: argparse.Namespace) -> int:
         vouched = [name.strip() for name in args.same_camera_only.split(",") if name.strip()]
         if not vouched:
             raise ValidationError("bad_scene_names", "--same-camera-only needs at least one scene name.")
+    if not 1 <= args.jobs <= 16:
+        raise ValidationError("bad_jobs", "--jobs must be 1 to 16.")
+    if args.diff_reports and (used := _folder_only(args)):
+        raise ValidationError("unsupported_option", f"{', '.join(used)} need --compare-dirs.")
     passes = load_passes(args.gpu_passes) if args.gpu_passes is not None else None
     if args.diff_reports:
         result = batch.diff_reports(*args.diff_reports, same_camera=args.same_camera)
@@ -1096,7 +1119,8 @@ def _run_batch(args: argparse.Namespace) -> int:
             extra += ["--exclude-rect", rect]
         result = batch.compare_dirs(
             *args.compare_dirs, passthrough=extra, same_camera=args.same_camera, scene=args.scene,
-            out_dir=args.out_dir, auto_regions=args.auto_regions, same_camera_only=vouched,
+            out_dir=args.out_dir, auto_regions=args.auto_regions, same_camera_only=vouched, analyzers=args.analyzers or "all",
+            noise=args.noise_dir, target=args.target_dir, jobs=args.jobs,
         )
     if passes:
         result["gpu_passes"] = passes
@@ -1117,11 +1141,17 @@ def _run(args: argparse.Namespace) -> int:
         return run_palette(args, _build_parser())
     if args.base_color is not None:
         raise ValidationError("unsupported_option", "--base-color needs --palette.")
+    if args.ignore_sky:
+        raise ValidationError("unsupported_option", "--ignore-sky needs --palette.")
     bridge = _scene_tool(args)
     if bridge is not None:
         result = registry.load(bridge)(args)
         payload = {"version": __version__, **result}
-        if args.json or "summary_pt" not in result:
+        if args.json_out is not None:
+            atomic_write_json(payload, args.json_out)
+        if args.summary and "summary_pt" in result:
+            print("\n".join([*result["summary_pt"], *(f"Aviso: {w}" for w in result["warnings"])]))
+        elif args.json or "summary_pt" not in result:
             print(dumps_strict_json(payload))
         else:
             print("\n".join([*result["summary_pt"], *(f"Aviso: {w}" for w in result["warnings"]),
@@ -1140,6 +1170,8 @@ def _run(args: argparse.Namespace) -> int:
     _check_sync(args)
     if args.compare_dirs or args.diff_reports:
         return _run_batch(args)
+    if used := _folder_only(args):
+        raise ValidationError("unsupported_option", f"{', '.join(used)} need --compare-dirs.")
     if args.auto_regions:
         raise ValidationError("unsupported_option", "--auto-regions needs --compare-dirs.")
     if args.scene is not None:

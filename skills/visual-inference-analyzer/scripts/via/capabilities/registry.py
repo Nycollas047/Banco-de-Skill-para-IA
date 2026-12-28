@@ -176,7 +176,7 @@ CAPABILITIES: tuple[Capability, ...] = (
         stage="post",
         limitations=(
             "Untagged or 8-bit SDR input is reported as unverifiable or SDR only.",
-            "Real HDR captures remain untested.",
+            "Tried on frames of two HDR videos; direct HDR game captures remain untested.",
         ),
     ),
     Capability(
@@ -588,6 +588,22 @@ CAPABILITIES: tuple[Capability, ...] = (
         limitations=("The history of the file before this encode is not recoverable.",),
     ),
     Capability(
+        name="hdr_video",
+        category="hdr",
+        purpose="Nits, black area and wide gamut of a PQ or HLG video, on frames spread over the whole file",
+        inputs=("video",),
+        outputs=("hdr",),
+        cost_tier="medium",
+        runner="via.analyzers.hdr_video:measure_hdr_video",
+        maturity="tested",
+        stage="standalone",
+        memory_strategy="streaming",
+        requirements=("binary:ffmpeg", "binary:ffprobe"),
+        assumptions=("The curve, primaries and matrix the file declares are right.",),
+        failure_modes=("A flash between two sampled frames is missed.", "Compression creates single pixels far above the real peak."),
+        limitations=("Nits as encoded, not what a screen shows.", "Dolby Vision and HDR10+ metadata are noticed, not applied."),
+    ),
+    Capability(
         name="motion",
         category="temporal",
         purpose="Optical flow, camera motion, repeated frames, temporal outliers and luminance rhythm",
@@ -768,7 +784,7 @@ def plan(
     for cap in CAPABILITIES:
         name = cap.name
         absent = [kind for kind in cap.inputs if not have[kind]]
-        if has_video and name not in ("media_probe", "motion", "audio", "av_sync", "fps", "log_video_sync", "replay_plan"):
+        if has_video and name not in ("media_probe", "hdr_video", "motion", "audio", "av_sync", "fps", "log_video_sync", "replay_plan"):
             skipped[name] = "--video takes only a frametime log beside it"
         elif has_audio and not has_video and name != "audio":
             skipped[name] = "--audio runs alone"
@@ -780,6 +796,8 @@ def plan(
             skipped[name] = "--frames runs alone"
         elif absent:
             skipped[name] = "needs " + "; ".join(INPUT_KINDS[kind] for kind in absent)
+        elif name == "hdr_video" and not check_hdr:
+            skipped[name] = "needs --check-hdr"
         elif name == "log_video_sync" and not has_sync_marks:
             skipped[name] = "needs --sync-mark"
         elif name == "palette":

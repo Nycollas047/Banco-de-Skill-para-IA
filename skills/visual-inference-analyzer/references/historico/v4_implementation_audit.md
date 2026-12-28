@@ -76,7 +76,7 @@ Testes: 155 aprovados. Comparação com a 3.0.0 usando `--added-maps luminance`:
 - as mensagens de erro de `--analyzers` e `--maps` listam os nomes novos.
 
 `--plan` com `--frames` e imagens agora dá o mesmo erro da execução real.
-Detalhes: [edges_and_colormaps.md](edges_and_colormaps.md).
+Detalhes: [edges_and_colormaps.md](../edges_and_colormaps.md).
 
 ## Plano proposto (uma entrega revisável por etapa)
 1. Fundação: saídas de referência, contrato de capacidade, registry, divisão de `run_cli`.
@@ -104,7 +104,7 @@ Limitações encontradas:
 - reamostrar B no alinhamento remove detalhe fino e rebaixa as métricas do par;
 - área comum menor que 192×144 px não recebe verdict de comparabilidade.
 
-Detalhes: [frequency_registration_regions.md](frequency_registration_regions.md).
+Detalhes: [frequency_registration_regions.md](../frequency_registration_regions.md).
 
 ## Etapa 4 (vídeo e análise temporal): feita, experimental
 
@@ -121,7 +121,7 @@ Detalhes: [frequency_registration_regions.md](frequency_registration_regions.md)
 Testes: 214 aprovados. Comparação com a 3.0.0 (`--added-maps luminance`): as mesmas 3 diferenças
 intencionais em 72 cenários. `--frames` sem `--motion` mantém a saída anterior.
 
-Detalhes e custos: [video_and_temporal.md](video_and_temporal.md).
+Detalhes e custos: [video_and_temporal.md](../video_and_temporal.md).
 
 ## Etapa 5 (áudio e sincronia): feita
 
@@ -138,7 +138,7 @@ Detalhes e custos: [video_and_temporal.md](video_and_temporal.md).
 | Validação com gravações reais | não feita |
 
 Testes: 251 aprovados (também em ambiente limpo). Comparação com a 3.0.0 (`--added-maps luminance`): as
-mesmas 3 diferenças intencionais em 72 cenários. Detalhes: [audio_analysis.md](audio_analysis.md).
+mesmas 3 diferenças intencionais em 72 cenários. Detalhes: [audio_analysis.md](../audio_analysis.md).
 
 ## Etapa 6 (verificador, evidências e desempenho): feita
 
@@ -147,11 +147,11 @@ mesmas 3 diferenças intencionais em 72 cenários. Detalhes: [audio_analysis.md]
 | Relatório de evidências para vídeo, sequências e áudio (L1–L2) | implementado e testado |
 | Verificador com 20 alegações e auditoria dos diagnósticos | implementado e testado (regras; sem calibração humana) |
 | `--verify`, `--list-claims`, `--from-report` | implementado e testado |
-| Benchmarks de 720p a 4K, sequências, vídeo, áudio e A/B | executados ([performance.md](performance.md)) |
+| Benchmarks de 720p a 4K, sequências, vídeo, áudio e A/B | executados ([performance.md](../performance.md)) |
 | Regressão de tempo e memória contra a 3.0.0 em 1080p | não houve nos casos medidos |
 
 Testes: 282 aprovados. Comparação com a 3.0.0 (`--added-maps luminance`): as mesmas 3 diferenças
-intencionais em 72 cenários. Detalhes: [evidence_model.md](evidence_model.md).
+intencionais em 72 cenários. Detalhes: [evidence_model.md](../evidence_model.md).
 
 ## Correções e saída de resposta (`via-4-correcoes`)
 
@@ -179,7 +179,7 @@ verificador passaram a valer para mídia. Nenhum teste foi removido.
 
 ### Saída de resposta
 
-`--answer` e `answer_contract` ([evidence_model.md](evidence_model.md)). Teste de leitura: dois
+`--answer` e `answer_contract` ([evidence_model.md](../evidence_model.md)). Teste de leitura: dois
 leitores (um modelo pequeno, sem acesso ao código) responderam cinco perguntas sobre uma captura de
 jogo. Com o `--json` antigo, o leitor afirmou halo de nitidez; com `--answer`, disse que não dá para
 afirmar, e deixou de chamar a imagem de desfocada. As outras três respostas já eram cautelosas nos dois.
@@ -313,7 +313,7 @@ Nada validado com gabarito real.
 | Vídeo lido só em parte | `coverage` e aviso em `--summary`, `--answer` e `--report` |
 | Tabela de pastas | gravidade alterada, avisos do par e `--same-camera-only` |
 
-Dados e limites: [art_direction.md](art_direction.md).
+Dados e limites: [art_direction.md](../art_direction.md).
 
 Testes: 433 aprovados. Comparação com a versão anterior (1de15fc), 72 casos, com o número da versão fixado: 3
 diferenças intencionais (a lista de analisadores e a de mapas nas mensagens de erro, e o fim da promoção a P0
@@ -322,7 +322,7 @@ num par que não corresponde).
 ## Versão 5.1.0 (2026-12-27): guia de cores
 
 `--palette` implementado e testado (sintético), **experimental**, conferido em um teste real de shader com seis cenas.
-Sem avaliação por pessoas. Detalhes: [color_guide.md](color_guide.md).
+Sem avaliação por pessoas. Detalhes: [color_guide.md](../color_guide.md).
 Testes: 449 aprovados. Comparação com a 5.0.0, versão fixada: 72 casos, 0 diferenças.
 
 ## Versão 5.1.1 (2026-12-27): falhas P0 da auditoria externa
@@ -456,3 +456,183 @@ materiais femininos.
 
 Limites: imagens só sintéticas; caixas são retângulos e quem as marca é o modelo ou a pessoa; os limiares de
 emenda são heurísticos; ritmo quebrado sem degrau de cor só se vê no mosaico.
+
+## Branch `via-5.6.0` (2026-12-27): correções da issue 3 (rodada H de um shader)
+
+| Item da issue 3 | Situação |
+|---|---|
+| 1. `SCN-SUNSET-COOL` reprovava a referência | corrigido: cor discreta com luz quente passa; `--target-dir` compara com o visual desejado |
+| 2. "Cenário faltando passa como comparável" | **diagnóstico da issue errado**: era vinheta mudando entre capturas. `FID-BORDER` avisa. Cenário não carregado continua sem detector |
+| 3. Pontos pequenos de cor estranha | `COL-STRAY`, com os lugares para olhar; também no `--palette` |
+| 4. Forma errada | passo visual obrigatório no fluxo do SKILL.md; VIA não mede forma |
+| 5. Porcentagens que se sobrepõem | distância em graus, aviso de sobreposição e "cor principal girada" |
+| 6. Piso de ruído | `--noise-dir` |
+| 7. Direção das medidas | seção "Como ler" e rótulo da suavidade |
+| 8. Trabalho delegado | regra no portão de aprovação |
+| 9. Processos em paralelo | `--jobs`, relatório único e idêntico ao de um processo |
+
+Conferido em capturas reais de um jogo (17 pares, 5 repetições) e 6 imagens de referência; os limiares novos saíram
+dessas mesmas imagens, então não há validação independente.
+
+Esta linha e a "Versão 5.6.0 (2026-12-28)" abaixo partiram ambas da 5.5.0 com o mesmo número. Foram juntadas na 5.10.0.
+
+## Versão 5.6.0 (2026-12-28): conclusões erradas que levavam a mudar o projeto
+
+| Problema na 5.5.0 | Agora |
+|---|---|
+| Com `--analyzers all,edge,frequency`, cena mais escura, sombra de contato ou névoa viravam "menos detalhe fino" | direção medida por bloco com a luz cancelada |
+| Ruído em um quarto do quadro lia "nenhum" | `local_noise` por bloco e alerta `SHP-NOISE-LOCAL` (P2) |
+| Névoa, neve e caverna recebiam `PHO-FLAT` P1 e meta de entropia >= 6,0 | P2 sem estilo realista declarado; a meta numérica saiu |
+| Um canal de cor saturado era destaque estourado P1 | P2 quando o brilho não está cortado |
+| Degraus pequenos em área escura eram P1 | P1 exige degrau médio de 4 níveis ou área grande |
+| Sem ferramenta para contato, profundidade, malha, sombra, raios e custo | `scripts/scene_tools.py` |
+
+`scripts/self_check.py` traz 14 respostas conhecidas. Tudo foi conferido em material sintético; falta calibrar com jogos e pessoas.
+O pacote recebido não trazia a pasta `evaluations`: a suíte antiga não foi executada nesta versão.
+
+## Versão 5.6.1 (2026-12-28): primeira calibração com jogo real
+
+Material: vídeo comprimido de Digimon World: Reloaded, 1280x716. A `contact` da 5.6.0 negou 2 de 11 sombras nítidas e não julgou 5,
+porque media só o centro sob os pés e as sombras do jogo caem inclinadas. Refeita: procura uma mancha ligada aos pés em qualquer direção.
+Nova `ground`: compara um quadro com o fundo reconstruído de um trecho com câmera parada.
+
+## Versão 5.7.0 (2026-12-28): perspectiva
+
+`scripts/perspective.py`: pontos de fuga, horizonte, câmera, grade, caixas e planta, em SVG e PNG. Só NumPy e Pillow.
+Em 4 câmeras sintéticas, inclinação com erro de até 0,7 grau e distância focal de até 2%. Testado; não validado com pessoas.
+Marcar as arestas depende do agente: a ferramenta ajusta a marca, mas não sabe a que objeto ela pertence.
+
+## Versão 5.8.0 (2026-12-28): os nove problemas do relatório do Carrinho vs IA
+
+| Problema relatado na 5.5.0 | Conferência | Agora |
+|---|---|---|
+| 1. acentos viram quadrado no PNG | confirmado: a fonte de reserva do Pillow não tem acentos | procura fonte instalada que tenha; sem nenhuma, escreve sem acento |
+| 2. compressão suspeita em PNG limpo | confirmado com desenho alinhado a 8 px (nota 729 para limite 1,07) | exige a marca em 28% ou mais das divisas |
+| 3. céu decide a paleta | confirmado | aviso de cor dominante e `--ignore-sky` |
+| 4. não vê defeito de conteúdo | confirmado: é limite de método | dito em `must_mention` do `--answer` |
+| 5. faixa falsa em low-poly | confirmado: eram as faces das árvores | exige escada repetida; degrau de 1 nível nunca é P1 |
+| 6. transparência inexistente em `--texture` | confirmado | olha se o alfa esconde algo |
+| 7. opções recusadas | confirmado | `--summary` e `--json-out` em `--texture`; `--analyzers` em `--compare-dirs` |
+| 8. FPS travado e linhas de 0,0 ms | confirmado | aviso próprio para cada um |
+| 9. comparação negada com câmera parada | não reproduzido com água; o texto da regra permitia | diz que o que combina não se moveu; P2 |
+
+A suíte `evaluations` do GitHub foi executada pela primeira vez sobre as mudanças de 5.6.0 a 5.8.0. Achou 5 perdas da 5.6.0 no texto e nas evidências de
+`detail_loss`, restauradas.
+
+Perspectiva: tipo de projeção, câmera nivelada, eixos paralelos, anéis, altura em cabeças, busca de retas e trava `weak`. Com a trava, a câmera de 40 graus
+antes atribuída à fábrica de Digimon World: Reloaded deixa de valer (margem de 24 a 66).
+
+Novo: `scene_tools.py pixels`. Limites: tudo conferido em imagens sintéticas; as capturas originais do Carrinho vs IA não foram recebidas.
+
+## Versão 5.9.0 (2026-12-28): organização, checklist e capturas reais do Carrinho vs IA
+
+| Item | Situação |
+|---|---|
+| `scripts/workspace.py`: pasta por projeto e por etapa, um passo por vez, importação de trabalho antigo | implementado, testado |
+| "Onde mudou" em `--compare-dirs` | implementado, testado; acha o borrão da etapa 3 |
+| Compressão falsa | a correção da 5.8.0 não bastou nas capturas reais; de 4 para 0 em 44 |
+| Faixa de 1 nível em área clara | sai do alerta e continua medida; de 41 alertas na 5.5.0 para 6, todos em cena escura |
+| `SKILL.md` curto; manual anterior inteiro em `full_manual.md` | feito, texto preservado |
+| `references/` com mapa, `estudo/` e `historico/` | feito; links conferidos por teste |
+| `perspective.py --find --svg` | implementado, testado |
+
+Limites: os cortes de 1,15 e 1,25 do padrão de 2 pixels vêm de um jogo e uma placa (RX 6500 XT). O limite de 64 níveis para área escura é regra, não medida
+com pessoas. O checklist não sabe se um texto é verdadeiro. Falta ver um modelo menos capaz usar o fluxo do começo ao fim.
+
+## Versão 5.10.0 (2026-12-28): junção das duas linhas, HDR em vídeo e calibração com vídeos reais
+
+| Item | Situação |
+|---|---|
+| Correções da branch `via-5.6.0` (issue 3) | juntadas, com os testes das duas linhas |
+| `auditoria-2026-12-24`, `v3-acceptance` e a cópia antiga deste diário | removidas; o texto está em `historico/` |
+| `--video --check-hdr`: nits, preto, gama ampla, metadados | implementado, testado; conferido contra zimg em dois vídeos reais |
+| Gama ampla em imagem HDR | corrigida: contava ruído de compressão (11,3% para 0,03% num jogo SDR convertido) |
+| Imagem HDR nos analisadores de SDR | aviso em `must_mention`; os limites não foram refeitos para HDR |
+| Vídeo SDR sobre HDR | resposta em nits bloqueada e aviso sobre rótulos "HDR ON/OFF" |
+| Quadro todo preto | um aviso (`IMG-BLACK`) no lugar de 2 a 4 alertas sem sentido |
+| Borrão em quadro de vídeo (`--source-lossy`) | no máximo P2 |
+| Quadros misturados pelo editor | primeira alternativa de `TMP-GHOST` |
+
+Material: 2 vídeos HDR (LG, Dolby), 2 vídeos SDR sobre HDR, 20 quadros e 7 trechos de Final Fantasy IX. Os limites novos saíram deste mesmo
+material. Não há validação independente, nem captura HDR direta de jogo.
+
+---
+
+<!-- Texto do antigo ate_a_v3.md, sem cortes -->
+
+# Histórico até a versão 3
+
+Dois documentos antigos, com o texto original.
+
+---
+
+# Auditoria da VIA 2.1.0 e correções da 2.1.1
+
+Primeira fase da especificação V3. **Auditoria parcial:** foram lidos o alinhamento A/B, a nitidez/desfoque,
+o cálculo de FPS e trechos dos diagnósticos. Não foram revisados linha a linha: spatial, photometric,
+color (banding), hdr, radiology, multiscene e render.
+
+| Categoria | Resultado |
+|---|---|
+| Testes | 2.1.0: 95 aprovados. 2.1.1: 99 aprovados (4 novos, que falham na 2.1.0) |
+| Testes lentos | 4K sob limite de memória (5,7 s) e várias imagens em sequência (4,8 s) |
+| Desempenho | Largura 1280: cerca de 0,5 a 0,6 s e 108 a 135 MB. Nativa: 1080p 1,0 s / 174 MB; 4K 3,8 a 4,0 s / 544 MB |
+| Determinismo | Mesma entrada, mesma saída (1 imagem 1080p) |
+| Robustez | Imagem uniforme, 1x1, tira 3000x8, 16 bits e alfa processadas; arquivo corrompido gera erro claro |
+| Arquitetura | `diagnostics.py` (cerca de 1600 linhas) e `cli.py` (cerca de 1200) concentram o acoplamento |
+
+## Corrigido na 2.1.1
+
+| Problema | Antes | Depois |
+|---|---|---|
+| Alinhamento recusava a mesma cena com luz muito diferente | correlação 0,35 a 0,43 (limite 0,45) | contraste local; aceita com deslocamento correto |
+| Alinhamento aceitava imagens diferentes | 2 de 36 pares | 0 de 36 pares |
+| Alarme de desfoque em captura sem desfoque | pontuação 15,72, limite 15 | 15 a 22 é inconclusivo |
+| "1% low" não via engasgos em exatamente 1% dos quadros | 58,8 FPS | mantido, mais `_mean_worst` = 20 FPS |
+
+## Limitações que continuam
+
+- O alinhamento só corrige translação: não corrige escala, rotação nem perspectiva. Aceitar um par não prova que
+  a câmera era a mesma.
+- A faixa 15 a 22 vem de 9 capturas de tela, a maioria quadros de vídeo, sem avaliação humana independente.
+  Desfoque leve (sigma 0,6) pode cair nela.
+- Nitidez depende da resolução de análise: a mesma imagem ampliada 2x marca 65 (severo).
+- PNG tirado de vídeo comprimido é tratado como sem perdas; desfoque e banding podem vir da compressão.
+- Nitidez exagerada fraca (25%) não é sinalizada na 2.1.0, e isso não foi alterado.
+- A confiança continua heurística, não calibrada.
+
+## Próximas fases propostas
+
+1. Qualidade da entrada: detectar compressão e redimensionamento em PNG e reduzir a confiança.
+2. Evidence Engine: cada número com método, região, parâmetros e limitações.
+3. Calibração com avaliações humanas independentes.
+4. Comparação com escala e perspectiva; depois, sequências de quadros.
+
+---
+
+# V3 acceptance criteria (specification section 21) — status on 2026-12-24
+
+**Status: 3.0.0 release candidate.** Criterion 2 is only partly met.
+
+| # | Criterion | Status | Evidence / gap |
+|---|---|---|---|
+| 1 | Tests run and documented | met | `pytest`: 2.1.0 had 95, 2.1.1 had 99, this version in `evaluations/` |
+| 2 | Fundamental metrics mathematically validated | **partial** | known values: MAE, PSNR, SSIM identity, entropy, clipping, contrast, Gini. Harris, halo, blur, banding, noise only have synthetic ladders and regression tests |
+| 3 | Input quality assessed | met | `input_quality`; thresholds in-sample; ICC profiles reported, not applied |
+| 4 | Inferences separated from measurements | met | report levels L1-L5 |
+| 5 | Limitations exposed | met | per input, per measurement, global |
+| 6 | Confidence levels justifiable | met as rules | listed reasons; **not** calibrated against people |
+| 7 | A/B detects incompatible inputs | met for tested cases | shift, zoom, rotation, different content, aspect; large lighting changes read `not_matched` |
+| 8 | Maps have legends and scales | met for scalar maps | diff, light_flow, sharpness, clipping, heatmap |
+| 9 | Memory measured | met | `benchmarks/run_benchmarks.py` |
+| 10 | Selective processing works | met | `--analyzers`; input quality always runs |
+| 11 | JSON documented and consistent | met | `report-schema.md`; previous fields unchanged on 9 screenshots |
+| 12 | Benchmarks reproducible | met | seeded input, median of 3 |
+
+## Not done
+
+- Perceptual calibration with independent human ratings (specification section 8).
+- Detectors for aliasing, shimmer and ghosting; flicker is experimental.
+- Scale/rotation correction (only detected), semantic foreground/background separation.
+- Real HDR captures and real DICOM files remain untested.
+- Full line-by-line audit of color, HDR, radiology, multiscene and render code.

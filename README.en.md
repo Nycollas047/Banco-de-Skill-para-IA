@@ -1,0 +1,56 @@
+[Português](README.md) · **English**
+
+# Skill Bank for AI
+
+Skills for AI assistants, part of a research project for studying Portuguese and code.
+A **skill** is a folder with a `SKILL.md` file: instructions (and sometimes programs) the AI follows for one kind of task.
+
+## Get the latest version
+
+| I want | Do this |
+| --- | --- |
+| Only `visual-inference-analyzer` **5.10.0**, ready to install | Download the `.zip` from [**Releases**](https://github.com/Nycollas047/Banco-de-Skill-para-IA/releases/latest) |
+| Every skill | **Code → Download ZIP**, or `git clone https://github.com/Nycollas047/Banco-de-Skill-para-IA.git` |
+
+Then follow [**Install and use**](docs/installation.en.md).
+
+## Catalog
+
+| Skill | Use it to | Example request | What was checked |
+| --- | --- | --- | --- |
+| [`visual-inference-analyzer`](docs/via.en.md) (VIA 5.10.0) | Analyze or compare images, video, audio, FPS and HDR | "Compare these two screenshots and tell me what changed" | Automated tests. Some features are experimental ([limits](docs/via.en.md#limits)) |
+| [`lexical-text-decomposer`](skills/lexical-text-decomposer/SKILL.md) | Study a text word by word, or code token by token | "Decompose: The bank is by the bank." | Recorded manual runs |
+| [`eco-code-ai`](skills/eco-code-ai/README.md) | Make software use fewer resources without losing quality | "Where does this code waste memory?" | 17 script tests; command measurement needs Linux and bubblewrap |
+| [`intelligent-file-architect`](skills/intelligent-file-architect/README.md) | Organize and rename files, with a log and undo | "Show the plan to organize this folder" | 29 tests, on Linux. **Careful:** `organize` also moves files out of subfolders; read the plan first |
+| [`universal-development-resource-scout`](skills/universal-development-resource-scout/README.md) | Find and compare libraries and resources, downloading nothing | "Find a lightweight Rust image library" | 34 offline tests. **Known bug:** the script only works with `--format json` |
+| [`skill-pointer`](skills/skill-pointer/SKILL.md) | Know which skill to use in each phase and when to stop | "Which skills should I use for this project?" | Expected scenarios, no recorded results |
+
+```
+skill-pointer (chooses)
+ ├─▶ visual-inference-analyzer              image, video, audio
+ ├─▶ lexical-text-decomposer                text and code
+ ├─▶ eco-code-ai                            performance and energy
+ ├─▶ intelligent-file-architect             files and folders
+ └─▶ universal-development-resource-scout   libraries and resources
+```
+
+## Folders
+
+```
+skills/     the skills, one folder each
+modelos/    starting point for a new skill
+scripts/    banco.py: create, validate and package
+docs/       guides in Portuguese and English
+```
+
+## Guides
+
+- [Install and use](docs/installation.en.md)
+- [VIA guide](docs/via.en.md)
+- [Create a skill](docs/creating-a-skill.en.md)
+
+The instructions inside each skill (what the AI reads) were not translated: they are in Portuguese, English or both. Some linked skill pages are in Portuguese only.
+
+## License
+
+[MIT](LICENSE): anyone may use, copy, modify and redistribute it, keeping the copyright and license notice.

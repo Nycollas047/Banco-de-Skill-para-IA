@@ -598,6 +598,9 @@ def _convert_mode_safely(
     )
     if has_transparency:
         rgba = img.convert("RGBA")
+        if rgba.getchannel("A").getextrema()[0] == 255:
+            meta["alpha_channel_opaque"] = True  # game captures often carry an alpha that hides nothing
+            return rgba.convert("RGB"), meta
         matte = Image.new("RGBA", rgba.size, (*matte_rgb, 255))
         composited = Image.alpha_composite(matte, rgba).convert("RGB")
         meta["has_alpha"] = True

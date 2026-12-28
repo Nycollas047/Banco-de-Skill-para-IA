@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 
 from via.analyzers.semantic_roi import measure_region
 from via.bridge import loader
@@ -180,7 +180,9 @@ def _overlay(image: Image.Image, rows: list[dict[str, Any]], failed_ids: set[str
     draw = ImageDraw.Draw(out)
     width, height = out.size
     line = max(2, width // 400)
-    font = ImageFont.load_default(size=max(12, width // 70))
+    from via.render import load_font
+
+    font = load_font(max(12, width // 70))
 
     def corners(box):
         x, y, w, h = box

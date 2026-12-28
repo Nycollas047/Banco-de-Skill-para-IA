@@ -188,9 +188,10 @@ def _analyze_one(
     ctx.metrics["diagnostics"] = build_diagnostics(ctx.metrics, style=args.style, mode=mode, lang=args.lang)
 
     if args.scene:
-        from via.scene import apply_scene
+        from via.scene import apply_scene, warm_share
 
-        apply_scene(ctx.metrics, args.scene)
+        warm = warm_share(ctx.arr, ctx.exclude_mask) if args.scene == "sunset" else None
+        apply_scene(ctx.metrics, args.scene, warm)
 
     if maps and args.out_dir is not None:
         from via.pipeline.artifacts import render_artifacts
