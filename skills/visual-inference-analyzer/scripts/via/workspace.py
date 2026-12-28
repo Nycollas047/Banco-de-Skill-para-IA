@@ -497,7 +497,10 @@ def add_items(work: Workspace, texts: list[str], priority: str | None, check: st
     for raw in texts:
         match = re.match(r"\s*(P[012])\s*:\s*", raw, re.IGNORECASE)
         level = match.group(1).upper() if match else (priority or "P1")
-        text = _note(raw[match.end():] if match else raw, "Item")
+        text = " ".join((raw[match.end():] if match else raw).split())
+        if len(text) < _MIN_NOTE:
+            raise ValidationError("note_needed", f'Item curto demais: "{text}". Diga o que está errado e onde '
+                                  f"(mínimo {_MIN_NOTE} letras). Nada foi registrado.")
         if " ".join(text.lower().split()) in known:
             raise ValidationError("already_there", f"Item repetido: {text}. Nada foi registrado.")
         known.add(" ".join(text.lower().split()))
