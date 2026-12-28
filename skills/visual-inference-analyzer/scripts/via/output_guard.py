@@ -47,8 +47,17 @@ def _is_earlier_result(path: Path) -> bool:
 def check_outputs(args: argparse.Namespace) -> None:
     """Run before any analysis, so a bad output name costs nothing and writes nothing."""
     for name in ("report", "json_out", "export_lut", "multiscene_history"):
-        if getattr(args, name, None) is not None:
-            ensure_not_input(getattr(args, name))
+        value = getattr(args, name, None)
+        if value is None:
+            continue
+        if str(value) == "-":
+            flag = "--" + name.replace("_", "-")
+            raise ValidationError(
+                "bad_output_path",
+                f"{flag} takes a file name; '-' does not mean the screen. Leave {flag} out to read the result on screen "
+                "(--json prints an image report as JSON).",
+            )
+        ensure_not_input(value)
     for name in ("report", "json_out"):
         path = getattr(args, name, None)
         if path is None or args.overwrite or not path.is_file():

@@ -60,6 +60,7 @@ def measure_tone(
         "contrast_p95_p05": round(p95 - p05, 4),
         "contrast_p99_p01": round(p99 - p01, 4),
         "entropy_bits": round(float(-(share[share > 0] * np.log2(share[share > 0])).sum()), 3),
+        "entropy_scale": f"0-{np.log2(HIST_BINS):g} bits ({HIST_BINS} luma bins); not comparable with the 8-bit entropy of 'photometric'",
         "shadow_pct": round(100.0 * shadows, 2),
         "midtone_pct": round(100.0 * (1.0 - shadows - highlights), 2),
         "highlight_pct": round(100.0 * highlights, 2),

@@ -1,6 +1,6 @@
 **Português** · [English](via.en.md)
 
-# Guia da VIA (Visual Inference Analyzer) 5.10.0
+# Guia da VIA (Visual Inference Analyzer) 5.10.1
 
 [← Voltar ao catálogo](../README.md)
 

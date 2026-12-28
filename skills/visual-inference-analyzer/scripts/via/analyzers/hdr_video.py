@@ -7,6 +7,7 @@ the declared curve. Nothing is tone mapped.
 
 from __future__ import annotations
 
+import bisect
 import json
 import subprocess
 from pathlib import Path
@@ -141,6 +142,36 @@ def _refusal(info: dict[str, Any]) -> tuple[str, str] | None:
     return None
 
 
+def _sample_times(duration: float, stamps: list[float], samples: int) -> tuple[list[tuple[float, float]], str | None]:
+    """``(time to seek, time to report)`` for each sample, from the real time of every frame.
+
+    A seek returns the first frame at or after the time asked, so a time after the last frame's stamp finds
+    nothing. A clip with no more frames than samples is read frame by frame, also at a variable rate.
+    Without stamps the samples are only spread over the declared duration.
+    """
+    spread = [duration * (index + 0.5) / samples for index in range(samples)]
+    if not stamps:
+        return [(t, t) for t in spread], None
+
+    def seek(index: int) -> float:  # halfway to the frame before: rounding cannot skip the wanted one
+        return max(0.0, (stamps[index - 1] + stamps[index]) / 2.0) if index else 0.0
+
+    if len(stamps) <= samples:
+        note = f"The clip holds {len(stamps)} frames, fewer than the {samples} samples: each was read once."
+        return [(seek(i), t) for i, t in enumerate(stamps)], note if len(stamps) < samples else None
+    picked = [min(bisect.bisect_left(stamps, t), len(stamps) - 1) for t in spread]
+    return [(seek(i), stamps[i]) for i in picked], None
+
+
+def _frame_seconds(path: Path, info: dict[str, Any]) -> list[float]:
+    """Time of every shown frame, counted from the start of the file like ffmpeg's ``-ss``; [] if any lacks one."""
+    from via.analyzers.media_probe import frame_timestamps_ms
+
+    origin = info["container_start_time_s"] or 0.0
+    shown = [t / 1000.0 - origin for t in frame_timestamps_ms(path) if t / 1000.0 >= origin - 0.0005]
+    return sorted(set(shown))  # a seek cannot tell apart two frames with one stamp
+
+
 def measure_hdr_video(path: Path, info: dict[str, Any], samples: int = DEFAULT_SAMPLES) -> dict[str, Any]:
     """HDR reading of a video from its ``probe_video`` facts."""
     result: dict[str, Any] = {"hdr_status": "", "status_message": "", "transfer_function": _CURVES.get(info["color_transfer"]),
@@ -167,9 +198,11 @@ def measure_hdr_video(path: Path, info: dict[str, Any], samples: int = DEFAULT_S
     table = _tables() if curve == "PQ" else None
 
     rows, lost = [], 0
-    for index in range(samples):
-        at_s = duration * (index + 0.5) / samples
-        planes = _decode(path, info, at_s)
+    times, note = _sample_times(duration, _frame_seconds(path, info), samples)
+    if note:
+        notes.append(note)
+    for seek_s, at_s in times:
+        planes = _decode(path, info, seek_s)
         if planes is None:
             lost += 1
             continue
@@ -177,7 +210,7 @@ def measure_hdr_video(path: Path, info: dict[str, Any], samples: int = DEFAULT_S
         nits = table[(rgb * 65535.0 + 0.5).astype(np.uint16)] if table is not None else _hlg_eotf_nits(rgb, _LUMA_COEFFS[primaries]).astype(np.float32)
         rows.append({"t_s": round(at_s, 3), **{k: round(v, 3) for k, v in frame_figures(nits, primaries).items()}})
     if lost:
-        notes.append(f"{lost} of {samples} sampled frames could not be decoded.")
+        notes.append(f"{lost} of {len(times)} sampled frames could not be decoded.")
     if not rows:
         result.update(hdr_status="unverifiable", status_message="HDR is declared, but no sampled frame could be decoded.")
         return result

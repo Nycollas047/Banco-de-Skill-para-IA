@@ -157,6 +157,7 @@ def compute_light_entropy_color(
             temp_label = temp_en if lang == "en" else temp_pt
             empty_diag: dict[str, Any] = {
                 "entropy_bits": 0.0,
+                "entropy_scale": "0-8 bits (256 luma bins)",
                 "otsu_threshold": 128,
                 "otsu_uniform": True,
                 "otsu_bimodality_eta": 0.0,
@@ -346,6 +347,7 @@ def compute_light_entropy_color(
 
     diag: dict[str, Any] = {
         "entropy_bits": round(entropy_bits, 2) + 0.0,
+        "entropy_scale": "0-8 bits (256 luma bins)",
         "otsu_threshold": otsu_t,
         "otsu_uniform": otsu_uniform,
         "otsu_bimodality_eta": otsu_eta,

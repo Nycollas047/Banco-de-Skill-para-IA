@@ -642,3 +642,21 @@ color (banding), hdr, radiology, multiscene e render.
 - Scale/rotation correction (only detected), semantic foreground/background separation.
 - Real HDR captures and real DICOM files remain untested.
 - Full line-by-line audit of color, HDR, radiology, multiscene and render code.
+
+## Versão 5.10.1 — relato de campo de um agente (2026-12-28)
+
+Reproduzido e corrigido, com testes em `evaluations/v4/test_gemini_report_2026_12_28.py`:
+
+- `cLLI` e `mDCV` (nomes da 3ª edição do PNG) eram ignorados; os nomes antigos continuam aceitos.
+- PNG de 16 bits com filtro Average ou Paeth acima de 524.288 px caía para 8 bits. A leitura agora é
+  exata em qualquer tamanho, por anti-diagonais em NumPy.
+- A amostragem HDR de vídeo pedia um instante depois do último quadro e perdia a amostra. As amostras
+  agora seguem o tempo real de cada quadro, também em taxa variável (apontado na revisão do pull request 6).
+- `--json-out -` criava um arquivo chamado `-`; agora é recusado.
+- `tonal_and_light.entropy_bits` (0-8) e `tone.entropy_bits` (0-6) passam a declarar `entropy_scale`.
+
+Relatado e não alterado: `--suggest --answer` é recusado de propósito; `--json-out` grava as medições e não o
+texto de `--answer`, igual em imagem e vídeo (use `--report` e `--from-report`).
+
+Pendente: `--palette` sem filtro por região; aviso de moldura do `--texture` em ladrilho ornamentado; contato
+`unknown` em piso muito texturizado; sintaxes diferentes para áreas entre os comandos de `scene_tools.py`.

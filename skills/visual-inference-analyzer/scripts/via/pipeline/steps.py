@@ -34,7 +34,7 @@ def should_auto_check_hdr(image_path: Path, prep_meta: dict[str, Any]) -> bool:
                 # PNG IHDR bit depth is at byte offset 24
                 if hdr[24] > 8:
                     return True
-                # Quick chunk-header scan (no IDAT decompression) for cICP / mDCv / cLLi
+                # Quick chunk-header scan (no IDAT decompression) for cICP / mDCV / cLLI (and the draft names mDCv, cLLi)
                 fh.seek(8)
                 for _ in range(32):
                     ch_hdr = fh.read(8)
@@ -42,7 +42,7 @@ def should_auto_check_hdr(image_path: Path, prep_meta: dict[str, Any]) -> bool:
                         break
                     ch_len = int.from_bytes(ch_hdr[:4], "big")
                     ch_type = ch_hdr[4:8]
-                    if ch_type in (b"cICP", b"mDCv", b"cLLi"):
+                    if ch_type in (b"cICP", b"mDCV", b"mDCv", b"cLLI", b"cLLi"):
                         return True
                     if ch_type in (b"IDAT", b"IEND"):
                         break
