@@ -664,6 +664,8 @@ def _check_media_options(args: argparse.Namespace) -> None:
             )
         if args.probe_only and args.fps_csv is not None:
             raise ValidationError("video_exclusive", "--probe-only reads metadata only: drop --fps-csv.")
+        if args.probe_only and (args.check_hdr or args.hdr_samples != 24):
+            raise ValidationError("video_exclusive", "--probe-only reads metadata only: drop --check-hdr and --hdr-samples.")
     elif args.audio is not None:
         if (
             args.images or args.frames is not None or args.timestamps is not None

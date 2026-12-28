@@ -57,6 +57,19 @@ def _digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _check_inside(root: Path, stages: list[Any]) -> None:
+    """A workspace received from someone else must not make VIA write anywhere but inside it."""
+    home = root.resolve()
+    for stage in stages:
+        folder = stage.get("folder") if isinstance(stage, dict) else None
+        target = (root / folder).resolve() if isinstance(folder, str) else home
+        if target == home or not target.is_relative_to(home):
+            raise ValidationError("outside_workspace", f"{STATE} aponta uma etapa para fora de {root}: {folder!r}. Nada foi gravado.")
+    for entry in root.rglob("*"):
+        if entry.is_symlink() and not entry.resolve().is_relative_to(home):
+            raise ValidationError("outside_workspace", f"{entry} é um atalho para fora de {root}. Nada foi gravado.")
+
+
 class Workspace:
     def __init__(self, root: Path, state: dict[str, Any]):
         self.root, self.state = root, state
@@ -72,6 +85,7 @@ class Workspace:
             assert isinstance(state["stages"], list) and state["stages"]
         except (ValueError, KeyError, AssertionError, TypeError) as exc:
             raise ValidationError("bad_state", f"{path} está danificado. Os arquivos das etapas continuam no lugar; não apague nada.") from exc
+        _check_inside(root, state["stages"])
         return cls(root, state)
 
     def save(self) -> None:

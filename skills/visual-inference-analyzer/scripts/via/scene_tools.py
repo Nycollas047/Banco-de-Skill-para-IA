@@ -326,6 +326,8 @@ def depth(path: str, x_pct: float, y_pct: float, width_pct: float, near: float, 
         z = near * far / np.maximum(far - raw * (far - near), 1e-12)
     else:
         z = near + raw * (far - near)
+    # NaN or infinity means "no depth here"; the reversed formula would turn infinity into a plausible zero.
+    z[~np.isfinite(raw)] = np.nan
     height, width = z.shape
     cx, cy, w = x_pct / 100 * width, y_pct / 100 * height, width_pct / 100 * width
     x0, x1 = max(0, int(cx - 0.25 * w)), min(width, int(cx + 0.25 * w) + 1)
@@ -335,14 +337,23 @@ def depth(path: str, x_pct: float, y_pct: float, width_pct: float, near: float, 
     out: dict[str, Any] = {"kind": "measured_from_depth", "state": "unknown", "assumed": {"near": near, "far": far, "layout": layout}}
     if feet.size < 4 or ground.shape[0] < 4:
         return {**out, "reason": "the feet are too close to the border of the map"}
-    if float(ground.max() - ground.min()) <= 1e-6 * float(ground.mean()) or float(np.median(raw[row + 2 : row + 12, x0:x1])) in (0.0, 1.0):
+    rows = np.arange(ground.shape[0]) + row + 2
+    usable = np.isfinite(ground).sum(axis=1) * 2 >= ground.shape[1]
+    if np.isfinite(feet).sum() * 2 < feet.size or usable.sum() < 4:
+        return {**out, "reason": "too many invalid depth values (NaN or infinity) at the feet or on the ground below them"}
+    ignored = int((~np.isfinite(feet)).sum() + (~np.isfinite(ground)).sum())
+    if ignored:
+        out["invalid_samples_ignored"] = ignored
+    feet, ground, rows = feet[np.isfinite(feet)], ground[usable], rows[usable]
+    near_raw = raw[row + 2 : row + 12, x0:x1]
+    if float(np.nanmax(ground) - np.nanmin(ground)) <= 1e-6 * float(np.nanmean(ground)) or float(np.median(near_raw[np.isfinite(near_raw)])) in (0.0, 1.0):
         return {**out, "state": "no_ground_depth",
                 "reads_as": "The ground has no depth of its own (a flat or empty value). A painted background does this: shadows, "
                             "occlusion and ambient occlusion computed from depth cannot work there."}
     # On a flat floor 1/z is linear in screen y, so fit that and extend it up to the feet.
-    rows = np.arange(ground.shape[0]) + row + 2
-    slope, base = np.polyfit(rows, np.median(1.0 / ground, axis=1), 1)
-    residual = float(np.std(np.median(1.0 / ground, axis=1) - (slope * rows + base)))
+    inverse = np.nanmedian(1.0 / ground, axis=1)
+    slope, base = np.polyfit(rows, inverse, 1)
+    residual = float(np.std(inverse - (slope * rows + base)))
     at_feet = slope * row + base
     if at_feet <= 0:
         return {**out, "reason": "the ground below the feet is not a flat surface"}

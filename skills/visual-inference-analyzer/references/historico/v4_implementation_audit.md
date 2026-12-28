@@ -581,6 +581,12 @@ color (banding), hdr, radiology, multiscene e render.
 | Robustez | Imagem uniforme, 1x1, tira 3000x8, 16 bits e alfa processadas; arquivo corrompido gera erro claro |
 | Arquitetura | `diagnostics.py` (cerca de 1600 linhas) e `cli.py` (cerca de 1200) concentram o acoplamento |
 
+### Correções depois da revisão automática (mesma versão 5.10.0, 2026-12-28)
+
+- `workspace.py` recusa etapa ou atalho que leve para fora da pasta (`outside_workspace`), antes de gravar.
+- `scene_tools.py depth`: NaN e infinito contam como sem profundidade; poucos buracos são ignorados e contados, muitos dão `unknown`.
+- `--probe-only` com `--check-hdr` ou `--hdr-samples` agora é recusado (antes o HDR era ignorado sem aviso).
+
 ## Corrigido na 2.1.1
 
 | Problema | Antes | Depois |
