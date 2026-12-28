@@ -19,6 +19,7 @@ _MIN_GAP = 50.0  # degrees away from every family
 _MIN_AREA_PCT, _MAX_AREA_PCT = 0.05, 3.0  # below: a few pixels; above: a color of the scene
 _GRID = (9, 16)
 _MAX_WIDTH = 1600
+_LINEAR = hm.to_linear(np.arange(256) / 255.0)  # the same curve, looked up instead of raised per pixel
 
 
 def find_stray_color(rgb: np.ndarray, *, exclude_mask: np.ndarray | None = None) -> dict[str, Any]:
@@ -32,14 +33,14 @@ def find_stray_color(rgb: np.ndarray, *, exclude_mask: np.ndarray | None = None)
         return {**result, "measurable": False}
     result["measurable"] = True
     # The families need few pixels; the spots need them all, but only the colored ones.
-    sample = hm.linear_to_lch(hm.to_linear(rgb[::4, ::4][valid[::4, ::4]] / 255.0))
+    sample = hm.linear_to_lch(_LINEAR[rgb[::4, ::4][valid[::4, ::4]]])
     chroma = sample[:, 1]
     found = hm.families(sample[:, 2], chroma) if chroma.size and float(chroma.mean()) >= hm._GRAY else []
     colored = valid & (rgb.max(axis=2).astype(np.int16) - rgb.min(axis=2) > 40)
     ys, xs = np.nonzero(colored)
     if not ys.size:
         return result
-    lch = hm.linear_to_lch(hm.to_linear(rgb[ys, xs] / 255.0))
+    lch = hm.linear_to_lch(_LINEAR[rgb[ys, xs]])
     keep = lch[:, 1] > _MIN_CHROMA
     for family in found:
         keep &= np.abs((lch[:, 2] - family["hue"] + 180.0) % 360.0 - 180.0) > _MIN_GAP
