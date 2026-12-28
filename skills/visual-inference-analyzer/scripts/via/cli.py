@@ -385,7 +385,7 @@ def _build_parser() -> _StructuredArgumentParser:
         "--json-out",
         type=Path,
         default=None,
-        help="Atomically write strict JSON output to this file path.",
+        help="Atomically write the measurements as strict JSON to this file (not '-'). The text of --answer, --summary, --query and --verify is only printed: use --report to save a file that --from-report can answer from.",
     )
     v3 = parser.add_argument_group("evidence, sequences and capture environment")
     v3.add_argument("--report", type=Path, default=None, help="Write the evidence report (L1-L5 JSON) to this path.")

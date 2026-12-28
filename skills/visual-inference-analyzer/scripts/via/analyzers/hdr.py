@@ -155,7 +155,7 @@ def _parse_icc_profile_bytes(icc_bytes: bytes) -> dict[str, Any]:
 
 
 def _parse_png_chunks(raw: bytes) -> dict[str, Any]:
-    """Pure-Python PNG chunk parser for IHDR, cICP, iCCP, mDCv, cLLi, sRGB, gAMA, cHRM, and IDAT."""
+    """Pure-Python PNG chunk parser for IHDR, cICP, iCCP, mDCV, cLLI (and draft names mDCv, cLLi), sRGB, gAMA, cHRM, and IDAT."""
     meta: dict[str, Any] = {
         "width": None,
         "height": None,
@@ -199,7 +199,7 @@ def _parse_png_chunks(raw: bytes) -> dict[str, Any]:
                 "matrix": int(mat),
                 "full_range": int(full),
             }
-        elif ctype == b"mDCv" and len(data) >= 24:
+        elif ctype in (b"mDCV", b"mDCv") and len(data) >= 24:  # PNG 3rd edition, then the draft name
             rx, ry, gx, gy, bx, by, wx, wy, max_lum, min_lum = struct.unpack(">HHHHHHHHII", data[:24])
             meta["mdcv"] = {
                 "primaries": {
@@ -211,7 +211,7 @@ def _parse_png_chunks(raw: bytes) -> dict[str, Any]:
                 "max_luminance_nits": _safe_float(max_lum / 10000.0, ndigits=2),
                 "min_luminance_nits": _safe_float(min_lum / 10000.0, ndigits=6),
             }
-        elif ctype == b"cLLi" and len(data) >= 8:
+        elif ctype in (b"cLLI", b"cLLi") and len(data) >= 8:
             max_cll_raw, max_fall_raw = struct.unpack(">II", data[:8])
             meta["clli"] = {
                 "max_cll": _safe_float(max_cll_raw / 10000.0, ndigits=2),
@@ -246,6 +246,29 @@ def _parse_png_chunks(raw: bytes) -> dict[str, Any]:
             break
 
     return meta
+
+
+def _unfilter_by_diagonals(filters: np.ndarray, data: np.ndarray) -> np.ndarray:
+    """Exact inverse of the five PNG filters for an ``(height, width, bytes_per_pixel)`` scanline array.
+
+    A pixel needs only its left, upper and upper-left neighbours, so all pixels of one anti-diagonal are
+    independent and are rebuilt together: ``height + width - 1`` NumPy steps instead of one per byte.
+    """
+    h, w, bpp = data.shape
+    raw = data.reshape(h * w, bpp)
+    out = np.zeros(((h + 1) * (w + 1), bpp), dtype=np.uint8)  # one row and column of zeros around the image
+    kinds = filters.astype(np.intp)
+    rows = np.arange(h)
+    for d in range(h + w - 1):
+        ys = rows[max(0, d - w + 1):min(h, d + 1)]
+        at = ys * w + (w + 2 + d)  # position of pixel (ys, d - ys) in ``out``
+        kind = kinds[ys][:, None]
+        a, b, c = (out[at - step].astype(np.int16) for step in (1, w + 1, w + 2))
+        pa, pb, pc = np.abs(b - c), np.abs(a - c), np.abs(a + b - 2 * c)
+        paeth = np.where((pa <= pb) & (pa <= pc), a, np.where(pb <= pc, b, c))
+        predicted = np.select([kind == 1, kind == 2, kind == 3, kind == 4], [a, b, (a + b) >> 1, paeth], 0)
+        out[at] = (raw[ys * (w - 1) + d] + predicted) & 0xFF
+    return out.reshape(h + 1, w + 1, bpp)[1:, 1:]
 
 
 def _decode_png_16bit_rgb_float(meta: dict[str, Any]) -> tuple[np.ndarray | None, str | None]:
@@ -298,49 +321,10 @@ def _decode_png_16bit_rgb_float(meta: dict[str, Any]) -> tuple[np.ndarray | None
                 cur = ((row.astype(np.uint16) + prev.astype(np.uint16)) & 0xFF).astype(np.uint8)
             recon_bytes[y] = cur
             prev = cur
+    elif int(filters.max()) > 4:
+        return None, f"Unsupported PNG filter type {int(filters.max())}."
     else:
-        # Filters 3 (Average) / 4 (Paeth): exact 16-bit decode up to 512k pixels, else fall back to Pillow
-        if w * h > 524_288:
-            return None, (
-                "Large 16-bit PNG uses Average/Paeth scanline filtering; fell back to Pillow 8-bit "
-                "pixel decoding for speed (metadata and transfer function remain exact)."
-            )
-        recon_bytes = np.empty((h, stride), dtype=np.uint8)
-        prev_ba = bytearray(stride)
-        for y in range(h):
-            ft = int(filters[y])
-            row_ba = bytearray(data[y].tobytes())
-            if ft == 0:
-                cur_ba = row_ba
-            elif ft == 1:
-                cur_ba = bytearray(stride)
-                for i in range(stride):
-                    a = cur_ba[i - bpp] if i >= bpp else 0
-                    cur_ba[i] = (row_ba[i] + a) & 0xFF
-            elif ft == 2:
-                cur_ba = bytearray((row_ba[i] + prev_ba[i]) & 0xFF for i in range(stride))
-            elif ft == 3:
-                cur_ba = bytearray(stride)
-                for i in range(stride):
-                    a = cur_ba[i - bpp] if i >= bpp else 0
-                    b = prev_ba[i]
-                    cur_ba[i] = (row_ba[i] + ((a + b) >> 1)) & 0xFF
-            elif ft == 4:
-                cur_ba = bytearray(stride)
-                for i in range(stride):
-                    a = cur_ba[i - bpp] if i >= bpp else 0
-                    b = prev_ba[i]
-                    c = prev_ba[i - bpp] if i >= bpp else 0
-                    p = a + b - c
-                    pa = abs(p - a)
-                    pb = abs(p - b)
-                    pc = abs(p - c)
-                    pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
-                    cur_ba[i] = (row_ba[i] + pr) & 0xFF
-            else:
-                return None, f"Unsupported PNG filter type {ft}."
-            recon_bytes[y] = np.frombuffer(cur_ba, dtype=np.uint8)
-            prev_ba = cur_ba
+        recon_bytes = _unfilter_by_diagonals(filters, data.reshape(h, w, bpp))
 
     u16 = np.frombuffer(recon_bytes.tobytes(), dtype=">u2").reshape(h, w, channels)
     if channels == 1:
@@ -700,7 +684,7 @@ def hdr_state(result: dict[str, Any]) -> str:
 def analyze_hdr(image_path: str | Path) -> dict[str, Any]:
     """Verify HDR transfer metadata, bit depth, luminance (nits), and wide-gamut usage.
 
-    Supports pure-Python PNG chunk inspection (``IHDR``, ``cICP``, ``iCCP``, ``mDCv``, ``cLLi``,
+    Supports pure-Python PNG chunk inspection (``IHDR``, ``cICP``, ``iCCP``, ``mDCV``, ``cLLI``,
     ``sRGB``, ``cHRM``) with native 16-bit PNG decoding, plus graceful handling of AVIF/HEIF/JXR
     and explicit ``unverifiable`` / ``sdr_only`` reporting for 8-bit SDR or untagged images.
     """
