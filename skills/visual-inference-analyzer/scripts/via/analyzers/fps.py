@@ -113,6 +113,7 @@ _LISTED_EVENTS = 20
 _ROW_PER_FRAME = (0.67, 1.5)
 
 # Standard video/YouTube container frame rates (fps)
+_REFRESH_RATES_HZ = (30, 40, 45, 48, 50, 60, 72, 75, 90, 100, 120, 144, 165, 180, 240, 360)
 _VIDEO_CADENCES_FPS: tuple[float, ...] = (
     23.976,
     24.0,
@@ -468,6 +469,13 @@ def _classify_format(
     return "generic"
 
 
+def _is_zero(text: str, delim: str) -> bool:
+    try:
+        return float(text.strip().replace(",", ".") if delim != "," else text) == 0.0
+    except ValueError:
+        return False
+
+
 def _parse_positive_float(raw_val: str, delimiter: str) -> float | None:
     """Parse a positive finite float, tolerating European decimal commas on `;`-delimited files."""
     s = raw_val.strip()
@@ -558,6 +566,7 @@ def analyze_fps_csv(
 
     detected_format = _classify_format(headers, preamble, source_hint)
     dropped_invalid = 0
+    zero_rows = 0
     data_lines = [ln for ln in lines[header_idx + 1 :] if not _is_comment_line(ln)]
     identity = [_column(headers, names) for names in (_PROGRAM_COLS, _PID_COLS, _SWAPCHAIN_COLS)]
     fps_idx = _column(headers, _FPS_COLS) if mode != "fps" else None
@@ -601,6 +610,7 @@ def analyze_fps_csv(
         val = _parse_positive_float(row[col_idx], delim) if col_idx < len(row) else None
         if val is None and not technologies:
             dropped_invalid += 1
+            zero_rows += _is_zero(row[col_idx], delim) if col_idx < len(row) else 0
             continue
         ids = tuple(row[i].strip() if i is not None and i < len(row) else "" for i in identity)
         shown = _number_or_nan(row, display_idx, delim)
@@ -749,6 +759,21 @@ def analyze_fps_csv(
         warnings_list.append(
             f"Skipped {dropped_invalid} malformed, non-finite, or non-positive data row(s)."
         )
+    if zero_rows:
+        warnings_list.append(
+            f"{zero_rows} of them read exactly 0.0 ms. In a browser log that is a coarse timer (two callbacks inside the same "
+            "0.1 ms or more), not lost frames; it says nothing against the game."
+        )
+
+    refresh = next((hz for hz in _REFRESH_RATES_HZ if abs(1000.0 / med_ft - hz) <= 0.01 * hz), None) if med_ft > 0 else None
+    near_refresh = float(np.mean(np.abs(ft - med_ft) <= 0.03 * med_ft)) if refresh else 0.0
+    locked = refresh is not None and n >= 100 and near_refresh >= 0.95 and not derived_from_fps and not video_hint
+    if locked:
+        warnings_list.append(
+            f"Pinned to {refresh} Hz: {100.0 * near_refresh:.0f}% of the frames last the same time, as VSync or a frame cap does. "
+            "The real cost of a frame and the headroom are hidden, so two versions that both read this rate are not shown to cost "
+            "the same. To compare cost, log with VSync and the cap off, or read GPU time per pass (--gpu-passes)."
+        )
 
     if n < 1000:
         warnings_list.append(
@@ -783,6 +808,8 @@ def analyze_fps_csv(
         "derived_from_fps": derived_from_fps,
         "sample_count": n,
         "dropped_invalid_rows": int(dropped_invalid),
+        "zero_duration_rows": int(zero_rows),
+        "locked_to_refresh_hz": refresh if locked else None,
         "duration_s": _safe_float(duration_s, ndigits=4),
         "avg_fps": _safe_float(avg_fps, ndigits=2),
         "median_fps": _safe_float(median_fps, ndigits=2),

@@ -94,6 +94,9 @@ def run_sharpness(ctx: ImageContext) -> None:
         lang=ctx.options.args.lang,
         exclude_mask=ctx.exclude_mask,
     )
+    from via.analyzers.local_noise import measure_local_noise
+
+    ctx.metrics["local_noise"] = measure_local_noise(cache.luma_f32, ctx.exclude_mask)
 
 
 def run_photometric(ctx: ImageContext) -> None:
@@ -241,10 +244,19 @@ def _pixel_diff(ctx: ImageContext) -> dict[str, Any]:
     diff["comparability"] = pair
     dx, dy = pair["applied_shift_xy"]
     height, width = pair_ref.shape
-    diff["region_differences"] = region_differences(
-        pair_ref[max(0, -dy) : min(height, height - dy), max(0, -dx) : min(width, width - dx)],
-        pair_cand[max(0, dy) : min(height, height + dy), max(0, dx) : min(width, width + dx)],
-    )
+    shared_ref = pair_ref[max(0, -dy) : min(height, height - dy), max(0, -dx) : min(width, width - dx)]
+    shared_cand = pair_cand[max(0, dy) : min(height, height + dy), max(0, dx) : min(width, width + dx)]
+    diff["region_differences"] = region_differences(shared_ref, shared_cand)
+    if pair["verdict"] == "comparable":
+        from via.analyzers.detail_scale import compare_detail, direction
+
+        structure, _ = compare_detail(shared_ref, shared_cand)
+        structure["direction"] = direction(structure)
+        diff["detail_structure"] = structure
+        for key in ("fine_structure_ratio", "detail_contrast_ratio", "tiles_lost_pct", "tiles_gained_pct",
+                    "tiles_softened_pct", "tiles_faded_out_pct"):
+            diff[key] = structure[key]
+        diff["detail_direction"] = structure["direction"]
     if pair["verdict"] != "comparable":
         ctx.warnings.append(
             f"Comparability: {pair['verdict']} - per-pixel metrics are not reliable. "

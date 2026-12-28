@@ -31,13 +31,24 @@ _REGISTRY: dict[str, tuple[str, str, str | None, str]] = {
     "sharpness.blur_score": ("0-100", "edge transition width, local sharpness and HF ratio", "Heuristic softness; 15-22 is inconclusive.", "sharpness"),
     "sharpness.edge_transition_width_px": ("analysis px", "median width of strong-edge transitions", "Wider transitions mean softer edges.", "sharpness"),
     "sharpness.estimated_noise_sigma": ("0-1 luma", "Immerkaer 3x3 high-pass kernel, median absolute response, strong edges excluded", "Estimated grain standard deviation.", "noise"),
+    "local_noise.noisy_tiles_pct": ("%", "32 px tiles whose variation sits almost only at pixel scale", "Grain in part of the frame, which the frame-wide median misses.", "noise"),
+    "local_noise.lone_bright_px_per_mp": ("per megapixel", "pixels brighter than all 8 neighbours by over 0.20", "Candidate fireflies; stars, snow and glints count too.", "noise"),
     "color.unique_colors_count": ("count", "distinct RGB triples", "Depends on resolution and compression.", "color"),
     "color.banding_score": ("0-1", "stair-step transitions inside smooth gradients", "Possible quantization steps; compression can cause them.", "banding"),
+    "color.banding_staircase_pct": ("%", "share of the frame inside a repeating staircase of even steps", "A gradient that ran out of tonal levels.", "banding"),
+    "color.banding_staircase_step": ("8-bit levels", "typical step of that staircase", None, "banding"),
     "color.banding_region_pct": ("%", "share of analyzed pixels in stair-step runs", None, "banding"),
     "roi.detail_density_ratio": ("ratio", "tracker density inside ROI / outside", "Above 1 = more detail inside the region.", "detail"),
     "fidelity.psnr_db": ("dB", "10*log10(255^2 / MSE) over RGB", "Pixel error on a log scale; not perceived quality.", "fidelity"),
     "fidelity.mae_0_255": ("0-255", "mean absolute RGB difference", "Average size of the pixel change.", "fidelity"),
     "fidelity.ssim_lite": ("-1 to 1", "Gaussian-window (sigma 1.5) SSIM on luma", "Structural similarity; 1 = identical.", "fidelity"),
+    "fidelity.fine_structure_ratio": ("B/A", "median over 32 px tiles of (fine / medium variation) in B over the same in A", "Fine detail with brightness and contrast cancelled out: near 1 = kept, below 0.90 = softer.", "fidelity"),
+    "fidelity.detail_contrast_ratio": ("B/A", "median over 32 px tiles of medium-scale variation, B over A", "Texture contrast: shadow, exposure and haze lower it without removing detail.", "fidelity"),
+    "fidelity.tiles_lost_pct": ("%", "textured tiles that kept under 80% of their fine detail", "Where detail went away locally.", "fidelity"),
+    "fidelity.tiles_gained_pct": ("%", "textured tiles above 125% of their fine detail", "Noise, sharpening or detail; cannot tell which.", "fidelity"),
+    "fidelity.tiles_softened_pct": ("%", "textured tiles that lost half their texture while brightness stayed", "Strong blur or lost texture, for example depth of field.", "fidelity"),
+    "fidelity.tiles_faded_out_pct": ("%", "textured tiles of A too faint in B to judge", "Too dark, hazy or blurred to read the fine detail there.", "fidelity"),
+    "fidelity.detail_direction": ("less, more, mixed, none, unknown", "rules over the figures above", "The answer to whether fine detail changed.", "fidelity"),
     "edge.edge_density_pct": ("%", "thin edge pixels / usable pixels", "How much of the frame is edges; texture, noise and text count.", "detail"),
     "edge.edge_width_px_median": ("px", "half-peak gradient width across edges (heuristic)", "Higher = softer edges at this analysis resolution.", "sharpness"),
     "edge.axis_aligned_pct": ("%", "edge pixels within 11.25 deg of horizontal or vertical", "High in UI and architecture.", "detail"),
@@ -122,13 +133,13 @@ _REGION_METRICS = {
 _CATEGORY_BY_SECTION = {
     "spatial": "detail", "photometric": "tone", "sharpness": "sharpness", "color": "color",
     "roi": "detail", "fidelity": "fidelity", "hdr": "hdr", "neutral_sample": "color",
-    "camera_exif": "metadata", "tone": "tone", "chroma": "color", "ssim": "fidelity", "vignette": "tone", "look": "tone", "look_change": "tone", "integrity": "preconditions", "structure": "detail", "edge": "detail", "frequency": "detail", "registration": "metadata", "preconditions": "metadata", "geometry": "metadata", "input": "metadata",
+    "camera_exif": "metadata", "tone": "tone", "chroma": "color", "ssim": "fidelity", "vignette": "tone", "look": "tone", "look_change": "tone", "integrity": "preconditions", "structure": "detail", "local_noise": "noise", "edge": "detail", "frequency": "detail", "registration": "metadata", "preconditions": "metadata", "geometry": "metadata", "input": "metadata",
 }
 
 _SECTION_SOURCE = {
     "sharpness": "oversharpening", "photometric": "tonal_and_light", "fidelity": "pixel_diff_vs_ref",
     "roi": "roi", "color": "color", "hdr": "hdr", "neutral_sample": "neutral_sample",
-    "camera_exif": "camera_exif", "edge": "edges", "integrity": "integrity", "structure": "structure",
+    "camera_exif": "camera_exif", "edge": "edges", "integrity": "integrity", "structure": "structure", "local_noise": "local_noise",
     "frequency": "frequency", "registration": "registration", "tone": "tone", "chroma": "chroma", "ssim": "ssim", "vignette": "vignette", "look": "look", "look_change": "look_change",
 }
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import unicodedata
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -14,23 +16,71 @@ from via.analyzers.spatial import TIERS
 from via.core import atomic_save_png, resize_image_safe
 
 
+_FONT_NAMES = (
+    "DejaVuSans-Bold.ttf", "DejaVuSans.ttf", "NotoSans-Bold.ttf", "NotoSans[wght].ttf", "NotoSans-Regular.ttf",
+    "LiberationSans-Bold.ttf", "LiberationSans-Regular.ttf", "OpenSans-Bold.ttf", "Roboto-Bold.ttf", "Ubuntu-B.ttf",
+    "FreeSansBold.ttf", "Arial Bold.ttf", "arialbd.ttf", "segoeui.ttf", "Arial.ttf", "arial.ttf",
+)
+_FONT_FOLDERS = (
+    "/usr/share/fonts", "/usr/local/share/fonts", "/run/host/fonts", "~/.local/share/fonts", "~/.fonts",
+    "/System/Library/Fonts", "/Library/Fonts", "C:/Windows/Fonts",
+)
+_ACCENTS = "áâãàçéêíóôõú"
+
+
+class _PlainFont(ImageFont.FreeTypeFont):
+    """Pillow's own font has no accented letters and draws an empty box: write 'media', not a box, for 'média'."""
+
+    def getmask2(self, text, *args, **kwargs):
+        return super().getmask2(_unaccented(text), *args, **kwargs)
+
+    def getbbox(self, text, *args, **kwargs):
+        return super().getbbox(_unaccented(text), *args, **kwargs)
+
+    def getlength(self, text, *args, **kwargs):
+        return super().getlength(_unaccented(text), *args, **kwargs)
+
+
+def _unaccented(text: str) -> str:
+    text = text.translate({0x2192: "->", 0x2014: "-", 0x2013: "-", 0xD7: "x", 0x2265: ">=", 0x2264: "<=", 0xB7: "-"})
+    return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+
+
+def _writes_accents(font: ImageFont.FreeTypeFont) -> bool:
+    missing = bytes(font.getmask("\uffff"))
+    return all(bytes(font.getmask(letter)) != missing for letter in _ACCENTS)
+
+
+@lru_cache(maxsize=1)
+def _font_file() -> str | None:
+    """First installed font, in the order above, that really has the Portuguese letters."""
+    found: dict[str, str] = {}
+    for folder in _FONT_FOLDERS:
+        for root, _, files in os.walk(os.path.expanduser(folder)):
+            for name in files:
+                if name in _FONT_NAMES:
+                    found.setdefault(name, os.path.join(root, name))
+    for name in _FONT_NAMES:
+        if name in found:
+            try:
+                if _writes_accents(ImageFont.truetype(found[name], 16)):
+                    return found[name]
+            except OSError:
+                continue
+    return None
+
+
 @lru_cache(maxsize=32)
 def load_font(size: int) -> ImageFont.ImageFont | ImageFont.FreeTypeFont:
-    """Cached font loader avoiding repeated filesystem lookups."""
+    """Cached font that never draws an empty box for an accented letter."""
     clamped = max(8, int(size))
-    candidates = (
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-        "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans-Bold.ttf",
-        "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
-        "/usr/share/fonts/liberation-sans/LiberationSans-Bold.ttf",
-    )
-    for path in candidates:
-        if Path(path).exists():
-            try:
-                return ImageFont.truetype(path, clamped)
-            except OSError:
-                pass
-    return ImageFont.load_default()
+    path = _font_file()
+    if path is not None:
+        return ImageFont.truetype(path, clamped)
+    font = ImageFont.load_default(clamped)
+    if isinstance(font, ImageFont.FreeTypeFont) and not _writes_accents(font):
+        font.__class__ = _PlainFont
+    return font
 
 
 def _build_light_flow_lut() -> np.ndarray:

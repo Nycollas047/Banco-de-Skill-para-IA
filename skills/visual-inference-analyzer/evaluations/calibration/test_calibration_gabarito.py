@@ -728,9 +728,9 @@ def test_3_4_before_after_side_by_side_and_v21_version(tmp_path: Path) -> None:
     from PIL import Image
     import via
 
-    assert via.__version__ == "5.5.0"
+    assert via.__version__ == "5.9.0"
     pyproject_text = (PROJECT_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'version = "5.5.0"' in pyproject_text
+    assert 'version = "5.9.0"' in pyproject_text
 
     sc = make_rich_scene(480, 270, seed=42)
     p_ref = tmp_path / "before_ref.png"

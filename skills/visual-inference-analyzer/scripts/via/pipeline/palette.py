@@ -12,7 +12,7 @@ import numpy as np
 from via import __version__
 from via.core import ValidationError, dumps_strict_json, load_and_prepare_image, parse_max_megapixels, resolve_output_path
 
-_USES = {"images", "palette", "mood", "base_color", "exclude_rect", "out_dir", "json", "lang", "overwrite", "max_megapixels", "alpha_bg"}
+_USES = {"images", "palette", "mood", "base_color", "exclude_rect", "out_dir", "json", "lang", "overwrite", "max_megapixels", "alpha_bg", "ignore_sky"}
 
 
 def parse_base_color(text: str) -> tuple[float, float]:
@@ -60,6 +60,17 @@ def run_palette(args: argparse.Namespace, parser: argparse.ArgumentParser) -> in
 
         height, width = pictures[0].shape[:2]
         mask, _ = build_exclude_mask(width, height, parse_exclude_rects(args.exclude_rect))
+    if args.ignore_sky and not pictures:
+        raise ValidationError("unsupported_option", "--ignore-sky needs a picture.")
+    sky_pct = None
+    if pictures:
+        sky = color_guide.smooth_top(pictures[0])
+        sky_pct = round(100.0 * float(sky.mean()), 1)
+        if args.ignore_sky:
+            if not 3.0 <= sky_pct <= 75.0:
+                raise ValidationError("no_sky_found", f"--ignore-sky found {sky_pct}% of smooth area joined to the top edge, which is "
+                                      "not a usable sky. Leave it out by hand with --exclude-rect.")
+            mask = sky if mask is None else mask | sky
     current = hm.measure_harmony(pictures[0], exclude_mask=mask, keep_accent=True) if pictures else None
     reference = hm.measure_harmony(pictures[1]) if len(pictures) == 2 else None
     for measured, path in zip((current, reference), args.images):
@@ -69,7 +80,8 @@ def run_palette(args: argparse.Namespace, parser: argparse.ArgumentParser) -> in
     plan = color_guide.build_plan(current, reference, mood=mood, base=base)
     result: dict[str, Any] = {
         "version": __version__, "mode": "palette", "declared_mood": mood, "current": current, "reference": reference,
-        "findings": color_guide.findings(current, reference) if current else [], "plan": plan,
+        "findings": color_guide.findings(current, reference, sky_pct=None if args.ignore_sky else sky_pct) if current else [], "plan": plan,
+        "smooth_top_pct": sky_pct, "sky_ignored": bool(args.ignore_sky),
         "limits": "experimental: checked on one shader test (6 scenes, one game reference), read by one AI model, no human panel",
     }
     shown = None

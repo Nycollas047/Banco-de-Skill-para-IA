@@ -25,11 +25,6 @@ VERIFIER_VERSION = 1
 _BLUR_INCONCLUSIVE = (15.0, 22.0)
 # Rules of this verifier, not perceptual thresholds (references/evidence_model.md).
 _MIN_LOG_SAMPLES = 10
-_EDGES_KEPT_PCT = 95.0
-_FINE_POWER_TOLERANCE = 0.05
-_BLUR_SCORE_STEP = 5.0
-_MIN_HIGH_SHARE_PCT = 0.05  # below this the reference holds no fine detail to compare against
-_ADDED_EDGES_PCT = 10.0
 # At or below these, two images did not measurably differ. Rules of this verifier, not perceptual thresholds.
 _NO_CHANGE = {
     "tone.median_delta": 0.004, "tone.local_contrast_delta": 0.004, "tone.histogram_distance": 0.02,
@@ -368,91 +363,97 @@ def _pixel_difference(f: Facts) -> dict[str, Any]:
     )
 
 
-def _fine_detail_ratio(f: Facts, candidate: str) -> tuple[float | None, list[str]]:
-    """Candidate over reference share of fine-scale variance. A brightness or contrast gain cancels out."""
-    ids = ["img1:frequency.high_share_pct", f"{candidate}:frequency.high_share_pct"]
-    before, after = f.value(ids[0]), f.value(ids[1])
-    if before is None or after is None or before < _MIN_HIGH_SHARE_PCT:
-        return None, []
-    return after / before, ids
+_ADDED_EDGES_PCT = 10.0
 
 
-def _detail_direction(signals: dict[str, str]) -> str:
-    found = set(signals.values())
-    return "mixed" if len(found) > 1 else next(iter(found), "none")
+def _edge_and_spectrum(f: Facts, candidate: str) -> tuple[list[str], list[str], set[str]]:
+    """Edge and spectral figures as context: brightness, shadow and fog move them, so they decide nothing alone."""
+    evidence, caveats, signals = [], [], set()
+    shares = [f"img1:frequency.high_share_pct", f"{candidate}:frequency.high_share_pct"]
+    before, after = f.value(shares[0]), f.value(shares[1])
+    if before and after is not None:
+        evidence += shares
+        if abs(after / before - 1.0) > 0.05:
+            signals.add("less" if after < before else "more")
+    kept, added = f.value(f"{candidate}:edge.retained_pct"), f.value(f"{candidate}:edge.added_pct")
+    if kept is not None:
+        evidence.append(f"{candidate}:edge.retained_pct")
+        if kept < 95.0:
+            signals.add("less")
+    if added is not None:
+        evidence.append(f"{candidate}:edge.added_pct")
+        if added > _ADDED_EDGES_PCT:
+            caveats.append(f"{candidate}: {added:g}% of its edges are new. Noise, halos, sharpening or a brightness or contrast gain "
+                           "add edges; new edges are not recovered detail.")
+    return evidence, caveats, signals
 
 
 def _detail_loss(f: Facts) -> dict[str, Any]:
+    """Rests on fine / medium variation per tile. Edge counts, spectral share and blur score all move with
+    brightness, shadow or fog, so they are quoted but never decide the direction."""
     if gate := _pair_gate(f, "Loss of detail"):
         return gate
     evidence: list[str] = []
     caveats: list[str] = _pair_caveats(f)
-    signals: dict[str, dict[str, str]] = {}
-    for candidate in _comparable(f):
-        found = signals.setdefault(candidate, {})
-        resampled = bool(f.value(f"{candidate}:registration.applied"))
-        ratio, ids = _fine_detail_ratio(f, candidate)
-        if ratio is not None and not resampled:
-            evidence += ids
-            if abs(ratio - 1) > _FINE_POWER_TOLERANCE:
-                found["share of fine detail"] = "less" if ratio < 1 else "more"
-        kept = f.value(f"{candidate}:edge.retained_pct")
-        if kept is not None:
-            evidence.append(f"{candidate}:edge.retained_pct")
-            if kept < _EDGES_KEPT_PCT:
-                found["edges kept"] = "less"
-        added = f.value(f"{candidate}:edge.added_pct")
-        if added is not None:
-            evidence.append(f"{candidate}:edge.added_pct")
-            if added > _ADDED_EDGES_PCT:
-                caveats.append(
-                    f"{candidate}: {added:g}% of its edges are new. Noise, halos, sharpening or a brightness or "
-                    "contrast gain add edges; new edges are not recovered detail."
+    directions: dict[str, str] = {}
+    resampled: list[str] = []
+    sentences: list[str] = []
+    for c in _comparable(f):
+        found = f.value(f"{c}:fidelity.detail_direction")
+        context, notes, signals = _edge_and_spectrum(f, c)
+        if found is None:
+            if len(signals) > 1:
+                return _out(
+                    "insufficient_evidence", "Only edge and spectral figures are present.",
+                    f"{c}: edge and spectral figures disagree, and either can move with light alone. Loss of detail cannot be concluded.",
+                    evidence=context, caveats=["Signals disagree inside one image: run the fidelity analyzer again.", *notes],
                 )
-        before, after = f.value("img1:sharpness.blur_score"), f.value(f"{candidate}:sharpness.blur_score")
-        if before is not None and after is not None:
-            evidence += ["img1:sharpness.blur_score", f"{candidate}:sharpness.blur_score"]
-            if abs(after - before) > _BLUR_SCORE_STEP:
-                found["blur score"] = "less" if after > before else "more"
-        if resampled:
-            caveats.append(f"{candidate} was resampled by registration, which lowers fine detail by itself.")
-        if f.compressed(candidate) or f.compressed("img1"):
+            continue
+        evidence += context
+        caveats += notes
+        names = ("detail_direction", "fine_structure_ratio", "detail_contrast_ratio", "tiles_lost_pct", "tiles_gained_pct",
+                 "tiles_softened_pct", "tiles_faded_out_pct")
+        evidence += [i for n in names for i in f.ids(f"{c}:fidelity.{n}")]
+        ratio, contrast = f.value(f"{c}:fidelity.fine_structure_ratio"), f.value(f"{c}:fidelity.detail_contrast_ratio")
+        lost = f.value(f"{c}:fidelity.tiles_lost_pct") or 0.0
+        gained = f.value(f"{c}:fidelity.tiles_gained_pct") or 0.0
+        softened = f.value(f"{c}:fidelity.tiles_softened_pct") or 0.0
+        faded = f.value(f"{c}:fidelity.tiles_faded_out_pct") or 0.0
+        if f.value(f"{c}:registration.applied") and found in ("less", "mixed"):
+            caveats.append(f"{c} was resampled by registration, which lowers fine detail by itself.")
+            resampled.append(c)
+        if f.compressed(c) or f.compressed("img1"):
             caveats.append("Compression changes fine detail by itself.")
-    if not evidence:
-        return _needs("edge_or_frequency_metrics", "Run --analyzers all,edge,frequency.", "Loss of detail cannot be concluded.")
-    directions = {candidate: _detail_direction(found) for candidate, found in signals.items()}
-    sentences = []
-    for candidate, direction in directions.items():
-        names = ", ".join(f"{name}: {value}" for name, value in signals[candidate].items())
-        if direction == "less":
-            sentences.append(f"{candidate}: the measurements that moved point to less fine detail than the reference ({names}).")
-        elif direction == "more":
-            sentences.append(
-                f"{candidate}: the measurements that moved point to more fine variation ({names}); noise, halos and "
-                "aliasing do that too, so it is not proof of more real detail."
-            )
-        elif direction == "mixed":
-            sentences.append(
-                f"{candidate}: the measurements disagree ({names}); noise or halos can raise one while real detail falls."
-            )
+        directions[c] = found
+        shown = f"fine detail kept with light cancelled out: {ratio:.2f}x" if ratio is not None else "fine detail not readable"
+        where = f"{lost:g}% of textured areas lost it, {softened:g}% went soft under the same light"
+        if found == "less":
+            sentences.append(f"{c}: less fine detail than the reference ({shown}; {where}).")
+        elif found == "more":
+            sentences.append(f"{c}: more fine variation ({shown}; {gained:g}% of textured areas); noise, halos and aliasing "
+                             "do that too, so it is not proof of more real detail.")
+        elif found == "mixed":
+            sentences.append(f"{c}: some areas lost fine detail and others gained fine variation ({where}, {gained:g}% gained).")
+        elif found == "unknown":
+            sentences.append(f"{c}: cannot tell whether detail was lost; there is too little texture bright enough to compare. "
+                             "Do not report a loss.")
         else:
-            sentences.append(
-                f"{candidate}: no measured change above the rules (edges kept below {_EDGES_KEPT_PCT:g} %, share of fine "
-                f"detail ±{_FINE_POWER_TOLERANCE:.0%}, blur score ±{_BLUR_SCORE_STEP:g}); small local losses can still exist."
-            )
-    if "mixed" in directions.values():
-        caveats.append("Signals disagree inside one image: read each measurement, not a single verdict.")
+            sentences.append(f"{c}: no measured change of fine detail ({shown}); small local losses can still exist.")
+        if contrast is not None and contrast < 0.85 and found in ("none", "unknown"):
+            sentences.append(f"{c}: the same texture looks fainter ({contrast:.2f}x). Darkness, shadow or haze do that; it is not lost detail.")
+        if faded >= 20.0:
+            caveats.append(f"{c}: {faded:g}% of the textured areas are now too faint to judge.")
+    if not evidence:
+        return _needs("detail_structure", "Run the fidelity analyzer on a textured pair.", "Loss of detail cannot be concluded.")
     if "less" in directions.values() or "mixed" in directions.values():
         caveats.append(
-            "A lower render resolution scaled up and strong noise reduction both remove fine detail; "
+            "A lower render resolution scaled up, depth of field and strong noise reduction all remove fine detail; "
             "these measurements cannot tell them apart."
         )
-    allowed = " ".join(sentences) + " Then check the maps before naming a cause."
-    if any(f.value(f"{c}:registration.applied") for c in _comparable(f)):
-        allowed += " A loss cannot be separated from the resampling done to align the pair."
     out = _out(
-        "evidence_available", "The pair was judged comparable.", allowed, evidence=list(dict.fromkeys(evidence)),
-        caveats=list(dict.fromkeys(caveats)),
+        "evidence_available", "The pair was judged comparable.", " ".join(sentences)
+        + (" Part of the change can come from the resampling." if resampled else "") + " Before naming a cause, check the maps.",
+        evidence=list(dict.fromkeys(evidence)), caveats=list(dict.fromkeys(caveats)),
     )
     out["direction"] = directions
     return out

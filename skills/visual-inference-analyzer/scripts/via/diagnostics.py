@@ -280,6 +280,8 @@ def build_diagnostics(
             "banding_score": color.get("banding_score"),
             "banding_detected": bool(color.get("banding_detected", False)),
             "banding_region_pct": color.get("banding_region_pct"),
+            "banding_staircase_pct": color.get("banding_staircase_pct"),
+            "banding_staircase_step": color.get("banding_staircase_step"),
             "banding_step_edges_pct": color.get("banding_step_edges_pct"),
             "lossy_source_warning": bool(color.get("lossy_source_warning", False)),
         }
@@ -580,7 +582,7 @@ def build_diagnostics(
     if pair and pair.get("verdict") != "comparable":
         _add_diag(
             diag_id="FID-COMPARABILITY",
-            severity="P2" if pair["verdict"] == "insufficient_data" else "P1",
+            severity="P2" if pair["verdict"] == "insufficient_data" or pair.get("still_geometry") else "P1",
             category="fidelity",
             hypothesis=(
                 f"Per-pixel A/B numbers are not reliable for this pair ({pair['verdict']}): "
@@ -592,7 +594,11 @@ def build_diagnostics(
             extra_caps=[],
             extra_limits=[],
             rec_domain="capture_hygiene",
-            rec_action="Capture both frames from the same camera position, FOV and resolution; use --auto-align for pure shifts.",
+            rec_action=(
+                "If the camera did not move, declare it with --same-camera and compare whole-frame figures; per-pixel numbers then "
+                "describe the change of content." if pair.get("still_geometry") else
+                "Capture both frames from the same camera position, FOV and resolution; use --auto-align for pure shifts."
+            ),
             rec_verify="Re-run and confirm comparability.verdict is 'comparable'.",
         )
 
@@ -717,6 +723,27 @@ def build_diagnostics(
             rec_verify="Re-run with --analysis-width 0 and confirm isotropic_noise_sigma_255 drops below 2.8/255.",
             epistemic_status="probable",
             extra_fields={"noise_level": noise_level},
+        )
+
+    local = metrics.get("local_noise") or {}
+    if local.get("detected") and not (sharp or {}).get("noise_detected"):
+        _add_diag(
+            diag_id="SHP-NOISE-LOCAL",
+            severity="P2",
+            category="sharpness_noise",
+            hypothesis=(
+                f"Pixel-scale noise in part of the frame ({local['noisy_tiles_pct']:.1f}% of tiles, area x,y,w,h % = {local['box_pct']}; "
+                f"{local['lone_bright_px_per_mp']:.0f} lone bright pixels per megapixel). The frame-wide figure misses it."
+            ),
+            evidence_ids=["local_noise.noisy_tiles_pct", "local_noise.lone_bright_px_per_mp"],
+            alternatives=["Fine dithering, starry sky, snow, sand or grain painted into the texture."],
+            base_conf=0.55,
+            extra_caps=[(0.60, "style_auto_intent")] if style == "auto" else [],
+            extra_limits=["Noise already smoothed by a denoiser is not seen in a single frame."],
+            rec_domain="ray_tracing_or_capture",
+            rec_action="Zoom into that area. If it is ray-traced shadow, reflection or GI, check samples per pixel and the denoiser inputs before touching sharpness.",
+            rec_verify="Capture the same camera again and compare that area, still and in motion.",
+            epistemic_status="probable",
         )
 
     # 2b. Blur / Defocus Diagnosis (1.3: with mandatory alternative explanations — fog, DoF, motion blur)
@@ -1105,14 +1132,16 @@ def build_diagnostics(
 
         # Blown highlights or single-channel highlight clipping
         if ("blown_highlights" in flags or "channel_highlight_clipping" in flags) and style != "ui":
-            sev = "P2" if key_type == "high_key" else "P1"
+            only_channel = "blown_highlights" not in flags
+            sev = "P2" if key_type == "high_key" or only_channel else "P1"
             ev = ["photometric.blown_highlights_pct", "photometric.channel_highlight_clip_any_pct"]
             _add_diag(
                 diag_id="PHO-BLOWN",
                 severity=sev,
                 category="photometric",
                 hypothesis=(
-                    f"Highlight clipping detected (luma >97%: {tonal['blown_highlights_pct']:.1f}%, "
+                    ("One color channel is at its maximum, but brightness is not clipped" if only_channel else "Highlight clipping detected")
+                    + f" (luma >97%: {tonal['blown_highlights_pct']:.1f}%, "
                     f"per-channel >=254: {tonal['channel_highlight_clip_pct']['any']:.1f}%)."
                 ),
                 evidence_ids=ev,
@@ -1132,7 +1161,9 @@ def build_diagnostics(
             and not dark_silhouette
             and style not in ("pixel_art", "cel_npr", "low_poly", "ui")
         ):
-            sev = "P1" if ("low_tonal_entropy" in flags and "low_contrast_flat" in flags) else "P2"
+            # One frame cannot tell fog, snow or a cave from bad lighting; P1 needs a declared realistic style.
+            both = "low_tonal_entropy" in flags and "low_contrast_flat" in flags
+            sev = "P1" if both and style in ("photorealistic", "photo") else "P2"
             ev = ["photometric.entropy_bits", "photometric.effective_contrast_p95_p05"]
             if p99_p01 is not None:
                 ev.append("photometric.effective_contrast_p99_p01")
@@ -1143,7 +1174,7 @@ def build_diagnostics(
                 category="photometric",
                 hypothesis=(
                     f"Narrow luminance distribution (entropy={tonal['entropy_bits']:.2f} bits, "
-                    f"P95-P05={tonal['effective_contrast_p95_p05']:.3f}{p99_note}) suggests flat/under-lit tonal separation or broken gamma."
+                    f"P95-P05={tonal['effective_contrast_p95_p05']:.3f}{p99_note}): intended in fog, snow, night or minimal scenes, or lighting that lacks separation."
                 ),
                 evidence_ids=ev,
                 alternatives=[
@@ -1153,8 +1184,8 @@ def build_diagnostics(
                 extra_caps=[(0.60, "style_auto_intent")] if style == "auto" else [],
                 extra_limits=["Cannot distinguish intentional minimalist/fog aesthetic from flat lighting without --style prior."] if style == "auto" else [],
                 rec_domain="lighting_and_grading",
-                rec_action="Introduce key/fill lighting ratio or widen midtone/highlight contrast curve / gamma range if flat look is unintentional.",
-                rec_verify="Generate light_flow & binary_entropy maps and verify entropy >= 6.0 bits and contrast >= 0.35.",
+                rec_action="Ask what the scene should feel like first. Only if the flat look is not intended, separate subject from background with light, not with a global contrast curve.",
+                rec_verify="Compare the same shot with the intended look and check that the subject and the path read clearly. Do not tune the scene to reach an entropy or contrast number.",
                 epistemic_status="probable",
             )
         elif "moderate_tonal_entropy" in flags and style in ("photorealistic", "photo"):
@@ -1264,13 +1295,17 @@ def build_diagnostics(
                 ),
                 epistemic_status="measured",
             )
-        if color.get("banding_detected"):
+        # One level of 255 is a relative step of about 1% in bright areas and several % in dark ones: only there is it worth an alert.
+        faint = float(color.get("banding_staircase_step") or 0.0) < 2.0 and float(color.get("banding_staircase_level") or 0.0) >= 64.0
+        if color.get("banding_detected") and not faint:
             b_score = float(color.get("banding_score", 0.0))
             b_pct = float(color.get("banding_region_pct", 0.0))
+            stair_pct = float(color.get("banding_staircase_pct") or 0.0)
+            stair_step = float(color.get("banding_staircase_step") or 0.0)
             b_sev = (
                 "P2"
                 if style in ("pixel_art", "cel_npr", "ui")
-                else ("P1" if (b_score >= 0.45 or b_pct >= 8.0) else "P2")
+                else ("P1" if stair_step >= 2.0 and stair_pct >= 8.0 else "P2")
             )
             quality = metrics.get("input_quality") or {}
             compressed = bool(
@@ -1299,8 +1334,9 @@ def build_diagnostics(
                 severity=b_sev,
                 category="color",
                 hypothesis=(
-                    f"Visible gradient banding / posterization detected (score={b_score:.3f}, "
-                    f"affected region={b_pct:.1f}%)."
+                    f"Gradient banding / posterization: {stair_pct:.0f}% of the frame climbs in even steps of about "
+                    f"{stair_step:g} level(s) of 255 (score={b_score:.3f}, affected region={b_pct:.1f}%)."
+                    + (" A one-level step is the finest 8 bits can do; look for it in dark fog and skies before acting." if stair_step < 2.0 else "")
                 ),
                 evidence_ids=["color.banding_score", "color.banding_detected", "color.banding_region_pct"],
                 alternatives=[

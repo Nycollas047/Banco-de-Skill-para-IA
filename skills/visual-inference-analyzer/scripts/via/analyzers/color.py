@@ -592,6 +592,71 @@ def _detect_channel_banding_into(
     return amp_sum, step_count
 
 
+_CHAIN_LINES = 360
+_CHAIN_MAX_PLATEAU = 200
+STAIRCASE_MIN_PCT = 2.0
+
+
+def _axis_staircase(plane: np.ndarray, every: int, valid: np.ndarray | None) -> tuple[int, int, np.ndarray, np.ndarray]:
+    """Pixels inside chains of three or more even steps along sampled rows, pixels looked at, and the step sizes."""
+    if plane.shape[0] < 4 or plane.shape[1] < 16:
+        return 0, 1, np.empty(0), np.empty(0)
+    rows = np.arange(0, plane.shape[0] - 3, every)
+    lines, valid = plane[rows], None if valid is None else valid[rows]
+    step = np.diff(lines.astype(np.int16), axis=1)
+    if valid is not None:
+        step[~(valid[:, 1:] & valid[:, :-1])] = 255  # an excluded area ends a chain
+    row, col = np.nonzero(step)
+    seen = int(lines.size if valid is None else valid.sum())
+    if row.size < 3:
+        return 0, seen, np.empty(0), np.empty(0)
+    size = step[row, col].astype(np.float32)
+    gap = np.diff(col)
+    a, b, c = size[:-2], size[1:-1], size[2:]
+    small, large = np.minimum(np.abs(a), np.minimum(np.abs(b), np.abs(c))), np.maximum(np.abs(a), np.maximum(np.abs(b), np.abs(c)))
+    near, far = np.minimum(gap[:-1], gap[1:]), np.maximum(gap[:-1], gap[1:])
+    chain = (row[:-2] == row[2:]) & (np.sign(a) == np.sign(b)) & (np.sign(b) == np.sign(c))
+    chain &= (large <= _MAX_BANDING_STEP) & (large <= np.maximum(2.0 * small, 2.0))
+    chain &= near >= np.where(large >= 2, _PLATEAU_DIFFS_MULTI + 1, _PLATEAU_DIFFS_ONE)  # one level needs a wide plateau to be seen
+    chain &= (far <= _CHAIN_MAX_PLATEAU) & (far <= 4 * near)
+    # A band is a line across the picture. Dithering also climbs in ones now and then, but never where the next rows do.
+    others = [np.sign(np.diff(plane[rows + beside].astype(np.int16), axis=1)) for beside in (1, 2, 3)]
+    sign, straight = np.sign(size), np.zeros(chain.size, dtype=np.bool_)
+    for slope in (-1.0, -0.5, 0.0, 0.5, 1.0):
+        here = np.ones(size.size, dtype=np.bool_)
+        for beside, other in enumerate(others, start=1):
+            at = col + round(slope * beside)
+            near_it = [other[row, np.clip(at + nudge, 0, other.shape[1] - 1)] == sign for nudge in (-1, 0, 1)]
+            here &= near_it[0] | near_it[1] | near_it[2]
+        straight |= here[:-2] & here[1:-1] & here[2:]
+    chain &= straight
+    inside = np.zeros(gap.size, dtype=np.bool_)
+    inside[:-1] |= chain
+    inside[1:] |= chain
+    middle = np.nonzero(chain)[0] + 1
+    return int(gap[inside].sum()), seen, np.abs(b[chain]), np.stack([rows[row[middle]], col[middle]], axis=1)
+
+
+def staircase(rgb: np.ndarray, valid: np.ndarray | None = None) -> tuple[float, float, float]:
+    """Area covered by a repeating staircase, its typical step, and the typical brightness there, both in 8-bit levels.
+
+    A gradient that ran out of levels climbs in the same direction, by similar steps, over similar plateaus.
+    Flat facets, tree sides, roofs and panels also have flat areas and a step, but not that repetition.
+    """
+    best, sizes, bright = 0.0, np.empty(0), 0.0
+    for axis in (0, 1):
+        plane = rgb if axis == 0 else rgb.transpose(1, 0, 2)
+        mask = None if valid is None else (valid if axis == 0 else valid.T)
+        every = max(1, plane.shape[0] // _CHAIN_LINES)
+        for channel in range(3):
+            covered, seen, found, places = _axis_staircase(plane[..., channel], every, mask)
+            share = 100.0 * covered / max(1, seen)
+            if share > best:
+                best, sizes = share, found
+                bright = float(np.median(plane[places[:, 0], places[:, 1]].max(axis=1))) if len(places) else 0.0
+    return best, float(np.median(sizes)) if sizes.size else 0.0, bright
+
+
 def analyze_color(
     rgb_u8: np.ndarray,
     *,
@@ -660,6 +725,10 @@ def analyze_color(
             "banding_score": 0.0,
             "banding_detected": False,
             "banding_region_pct": 0.0,
+            "banding_staircase_pct": 0.0,
+            "banding_staircase_step": 0.0,
+            "banding_staircase_level": 0.0,
+            "flat_facets_detected": False,
             "banding_step_edges_pct": 0.0,
             "banding_mean_step_size": 0.0,
             "lossy_source_warning": bool(is_lossy_source),
@@ -719,7 +788,9 @@ def analyze_color(
         banding_score = 0.0
 
     min_steps_required = max(12, int(min(h, w) * 0.25))
-    banding_detected = bool(banding_region_pct >= 5.0 and step_edge_px >= min_steps_required)
+    staircase_pct, staircase_step, staircase_level = staircase(rgb, valid_mask)
+    enough = bool(banding_region_pct >= 5.0 and step_edge_px >= min_steps_required)
+    banding_detected = enough and staircase_pct >= STAIRCASE_MIN_PCT
 
     return {
         "unique_colors_count": int(unique_count),
@@ -729,6 +800,10 @@ def analyze_color(
         "banding_score": _safe_float(banding_score, ndigits=4, lo=0.0, hi=1.0),
         "banding_detected": banding_detected,
         "banding_region_pct": _safe_float(banding_region_pct, ndigits=2, lo=0.0, hi=100.0),
+        "banding_staircase_pct": _safe_float(staircase_pct, ndigits=2, lo=0.0, hi=100.0),
+        "banding_staircase_step": _safe_float(staircase_step, ndigits=1, lo=0.0),
+        "banding_staircase_level": _safe_float(staircase_level, ndigits=0, lo=0.0, hi=255.0),
+        "flat_facets_detected": enough and not banding_detected,
         "banding_step_edges_pct": _safe_float(banding_step_edges_pct, ndigits=3, lo=0.0, hi=100.0),
         "banding_mean_step_size": _safe_float(mean_step_size, ndigits=2, lo=0.0),
         "lossy_source_warning": bool(is_lossy_source),

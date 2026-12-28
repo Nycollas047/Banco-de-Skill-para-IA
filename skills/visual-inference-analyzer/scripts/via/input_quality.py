@@ -22,6 +22,13 @@ import numpy as np
 from PIL import Image
 
 BLOCK_GRID_THRESHOLD = 1.07
+# Share of the 8 px boundaries that stand out from both neighbours. Real codecs mark most of them (0.5-1.0 on
+# video frames re-saved as JPEG 60-85); a panel, a wall or a tree drawn on the 8 px phase marks a few (0-0.25).
+BLOCK_GRID_SUPPORT = 0.28
+# Some renderers leave a step every 2 px (pixels are shaded in 2x2 groups). Its multiples fall on the 8 px phase too. Seen on
+# lossless captures of a WebGL game: 1.19-2.09, against 1.07 at most on JPEG copies of video frames. With it, only a strong grid counts.
+TWO_PX_PATTERN = 1.15
+_GRID_OVER_TWO_PX = 1.25
 HIGH_FREQUENCY_THRESHOLD = 0.008
 _MAX_SIDE = 2048
 _SMALL_SIDE = 256
@@ -29,10 +36,34 @@ _SMALL_SIDE = 256
 
 def block_grid_ratio(luma_255: np.ndarray) -> float | None:
     """Return the 8 px grid strength (1.0 = no grid), or None when too small or flat."""
-    ratios: list[float] = []
+    return block_grid(luma_255)[0]
+
+
+def two_px_pattern(luma_255: np.ndarray) -> float | None:
+    """How much stronger the steps are on every second pixel than on the others, leaving the strongest 8 px phase out."""
+    found = []
     for arr in (luma_255, luma_255.T):
         if arr.shape[1] < 64:
             return None
+        diff = np.abs(np.diff(arr, axis=1))
+        n = (diff.shape[1] // 8) * 8
+        smooth = diff[:, :n] < 20.0
+        profile = np.where(smooth, diff[:, :n], 0.0).sum(axis=0, dtype=np.float64) / np.maximum(smooth.sum(axis=0), 1)
+        phase = profile.reshape(-1, 8).mean(axis=0)
+        top = int(phase.argmax())
+        same = [phase[k] for k in range(8) if k != top and k % 2 == top % 2]
+        other = [phase[k] for k in range(8) if k % 2 != top % 2]
+        found.append(float(np.mean(same) / max(np.mean(other), 1e-3)) if np.mean(same) >= 0.02 else 1.0)
+    return round(max(found), 3)
+
+
+def block_grid(luma_255: np.ndarray) -> tuple[float | None, float | None]:
+    """Grid strength, and the share of 8 px boundaries that carry it (the weaker of the two axes)."""
+    ratios: list[float] = []
+    supports: list[float] = []
+    for arr in (luma_255, luma_255.T):
+        if arr.shape[1] < 64:
+            return None, None
         diff = np.abs(np.diff(arr, axis=1))
         smooth = diff < 20.0  # strong scene edges would drown the codec grid
         n = (diff.shape[1] // 8) * 8
@@ -41,9 +72,13 @@ def block_grid_ratio(luma_255: np.ndarray) -> float | None:
         phase = sums.reshape(-1, 8).sum(axis=0) / np.maximum(counts.reshape(-1, 8).sum(axis=0), 1.0)
         ordered = np.sort(phase)
         if ordered[-1] < 0.05:
-            return None
+            return None, None
+        profile = sums / np.maximum(counts, 1.0)
+        lines = np.arange(int(phase.argmax()), n, 8)
+        lines = lines[(lines > 0) & (lines < n - 1)]
+        supports.append(float(np.mean((profile[lines] > profile[lines - 1]) & (profile[lines] > profile[lines + 1]))))
         ratios.append(float(ordered[-1] / max(ordered[-2], 1e-3)))
-    return round(float(np.mean(ratios)), 3)
+    return round(float(np.mean(ratios)), 3), round(min(supports), 3)
 
 
 def high_frequency_ratio(luma_255: np.ndarray) -> float | None:
@@ -101,11 +136,15 @@ def assess_input(
     left, top = max(0, (vw - _MAX_SIDE) // 2) // 8 * 8, max(0, (vh - _MAX_SIDE) // 2) // 8 * 8
     region = viewport.crop((left, top, min(vw, left + _MAX_SIDE), min(vh, top + _MAX_SIDE)))
     luma = np.asarray(region.convert("L"), dtype=np.float32)
-    grid = block_grid_ratio(luma)
+    grid, support = block_grid(luma)
+    pattern = two_px_pattern(luma)
+    needed = _GRID_OVER_TWO_PX if pattern is not None and pattern >= TWO_PX_PATTERN else BLOCK_GRID_THRESHOLD
     hf = high_frequency_ratio(luma)
 
     lossy = bool(prep_meta.get("lossy_input", False))
-    suspected_compression = bool(grid is not None and grid >= BLOCK_GRID_THRESHOLD)
+    suspected_compression = bool(
+        grid is not None and grid >= needed and support is not None and support >= BLOCK_GRID_SUPPORT
+    )
     low_hf = bool(hf is not None and hf < HIGH_FREQUENCY_THRESHOLD)
     mode = str(prep_meta.get("color_mode", ""))
     bit_depth = 16 if mode.startswith("I;16") else 32 if mode in ("I", "F") else 1 if mode == "1" else 8
@@ -151,6 +190,8 @@ def assess_input(
         "lossy_compression": lossy,
         "suspected_prior_compression": suspected_compression,
         "block_grid_ratio": grid,
+        "block_grid_support": support,
+        "two_px_pattern": pattern,
         "low_high_frequency_content": low_hf,
         "high_frequency_ratio": hf,
         "native_resolution": [native["width"], native["height"]],

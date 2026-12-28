@@ -68,6 +68,7 @@ def assess_comparability(
         "coarse_correlation": None,
         "textured_tiles": 0,
         "matched_tiles": 0,
+        "still_geometry": False,
         "max_residual_shift_px": None,
         "applied_shift_xy": [0, 0],
         "suggested_shift_xy": None,
@@ -140,6 +141,12 @@ def assess_comparability(
             )
         else:
             out["reasons"].append("Less than half of the textured tiles match the reference.")
+            if len(residuals) >= 2:
+                out["still_geometry"] = True
+                out["reasons"].append(
+                    f"The {len(residuals)} that match did not move, so the camera may be the same and the content changed "
+                    "(water, light, weather); a fixed HUD over another view gives the same reading."
+                )
     else:
         out["verdict"] = "comparable"
         out["per_pixel_metrics_reliable"] = True

@@ -121,9 +121,28 @@ def build_plan(
     return {"status": "ok", "source": source, "roles": roles}
 
 
-def findings(current: dict[str, Any], reference: dict[str, Any] | None) -> list[dict[str, Any]]:
+DOMINANT_PCT = 55.0
+
+
+def smooth_top(rgb: np.ndarray) -> np.ndarray:
+    """Smooth area that hangs from the top edge, column by column: a sky, most of the time. VIA does not know what it is."""
+    from PIL import Image
+
+    height, width = rgb.shape[:2]
+    small = np.asarray(Image.fromarray(rgb).resize((max(8, min(320, width)), max(8, round(height * min(320, width) / width))),
+                                                   Image.Resampling.BOX), dtype=np.float32)
+    down = np.abs(np.diff(small, axis=0, prepend=small[:1])).max(axis=2)
+    side = np.abs(np.diff(small, axis=1, prepend=small[:, :1])).max(axis=2)
+    open_sky = np.logical_and.accumulate(np.maximum(down, side) <= 6.0, axis=0)
+    return np.asarray(Image.fromarray(open_sky.astype(np.uint8) * 255).resize((width, height), Image.Resampling.NEAREST)) > 0
+
+
+def findings(current: dict[str, Any], reference: dict[str, Any] | None, *, sky_pct: float | None = None) -> list[dict[str, Any]]:
     """Color facts worth acting on, each with its figures."""
     rows: list[dict[str, Any]] = []
+    if not reference and current["families"] and current["families"][0]["share_pct"] >= DOMINANT_PCT:
+        rows.append({"id": "dominant", "hue": current["families"][0]["hue"], "yours_pct": current["families"][0]["share_pct"],
+                     "smooth_top_pct": sky_pct})
     if reference:
         for family in reference["families"]:
             have = hm.family_share(current, family["hue"])
@@ -207,6 +226,13 @@ def markdown(result: dict[str, Any], *, lang: str = "pt") -> str:
             name = hue_name(row["hue"], lang)
             lines.append(t(f"- **{name.capitalize()} demais**: {row['yours_pct']:.0f}% da cor na sua, {row['target_pct']:.0f}% na referência.",
                            f"- **Too much {name}**: {row['yours_pct']:.0f}% of the color in yours, {row['target_pct']:.0f}% in the reference."))
+        elif row["id"] == "dominant":
+            name, top = hue_name(row["hue"], lang), row["smooth_top_pct"] or 0.0
+            lines.append(t(f"- **{name.capitalize()} já domina** ({row['yours_pct']:.0f}% da cor): não some mais dela. Ganhe contraste com a cor do acento no foco.",
+                           f"- **{name.capitalize()} already dominates** ({row['yours_pct']:.0f}% of the color): add no more of it. Get contrast from the accent on the focus."))
+            if top >= 10.0:
+                lines.append(t(f"- **{top:.0f}% da tela é uma área lisa presa ao topo**, provavelmente céu, e pesa nessa conta. Rode de novo com `--ignore-sky` para ler só o cenário.",
+                               f"- **{top:.0f}% of the frame is a smooth area joined to the top**, probably sky, and it weighs on this reading. Run again with `--ignore-sky` to read the scenery alone."))
         elif row["id"] == "same_tint":
             lines.append(t(f"- **Sombra e luz têm a mesma cor** ({hue_name(row['light_hue'], lang)}): a cena vira um filtro só. Dê à sombra a cor da tabela.",
                            f"- **Shadow and light share one color** ({hue_name(row['light_hue'], lang)}): the scene reads as one filter. Give the shadow its color from the table."))

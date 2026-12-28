@@ -28,8 +28,11 @@ READING: dict[str, tuple[str, str]] = {
         "proof that a sharpening filter was applied; on-screen text and HUD alone can raise it",
     ),
     "sharpness.estimated_noise_sigma": ("high-frequency residue in flat areas", "identified film grain or sensor noise"),
+    "local_noise.noisy_tiles_pct": ("areas that look like pixel grain", "proof of ray tracing noise; dithering does the same"),
+    "local_noise.lone_bright_px_per_mp": ("lone bright pixels", "confirmed fireflies; stars and glints count too"),
     "color.banding_score": ("stair steps inside smooth gradients, 0-1", "confirmed bit-depth banding"),
-    "color.banding_region_pct": ("share of pixels showing stair steps", "banding confirmed in that area"),
+    "color.banding_region_pct": ("share of pixels that are flat with a small step beside them, low-poly faces included", "banding confirmed in that area"),
+    "color.banding_staircase_pct": ("share of the frame where a gradient climbs in even steps", "visible banding: a 1-level step is often invisible"),
     "photometric.crushed_blacks_pct": ("pixels at or below the black clipping limit", "lost shadow detail by itself; night scenes and black bars raise it"),
     "photometric.blown_highlights_pct": ("pixels at or above the white clipping limit", "bad exposure; lamps, sky and HUD text raise it"),
     "photometric.effective_contrast_p99_p01": ("tonal range without the 1% extremes", "good or bad contrast"),
@@ -45,9 +48,13 @@ READING: dict[str, tuple[str, str]] = {
     "ssim.luma_p05": ("similarity of the most changed 5% of windows", "the size of the changed area"),
     "fidelity.psnr_db": ("pixel error on a log scale", "perceived quality"),
     "fidelity.ssim_lite": ("structural similarity of luma, 1 is identical", "the percentage of quality kept"),
-    "edge.retained_pct": ("reference edges still found in the candidate", "the share of objects or detail that survived"),
+    "fidelity.fine_structure_ratio": ("fine detail kept once light is cancelled out", "image quality; noise and sharpening raise it"),
+    "fidelity.detail_contrast_ratio": ("how strong the same texture looks", "lost detail; shadow, exposure and fog lower it on purpose"),
+    "fidelity.tiles_softened_pct": ("areas whose texture went away under the same light", "a defect; depth of field does it on purpose"),
+    "fidelity.tiles_faded_out_pct": ("areas too faint to judge fine detail", "areas that lost detail"),
+    "edge.retained_pct": ("reference edges still strong enough to be found", "the share of detail that survived; a darker or hazier picture lowers it with all detail present"),
     "edge.added_pct": ("candidate edges absent from the reference", "new real detail; noise and halos add edges"),
-    "frequency.high_share_pct": ("share of luma variation at the finest scales", "a percentage of real detail"),
+    "frequency.high_share_pct": ("share of luma variation at the finest scales", "a percentage of real detail; adding a soft shadow lowers it with no detail lost"),
     "frequency.high_power_ratio": ("fine-scale variance, candidate over reference", "lost or gained detail; a brightness or contrast gain moves it too (about gain squared)"),
     "registration.applied": ("the candidate was resampled to align it", "a property of the captured image"),
     "frame_count": ("frames that were analyzed", "frames the file or program has"),
@@ -194,6 +201,9 @@ def _input_notes(report: dict[str, Any]) -> list[str]:
         notes.append("VIA does not read on-screen text: labels, counters and watermarks are claims, not measurements.")
     if any(i["id"].startswith("img") for i in inputs):
         notes.append("HUD, captions and overlays are measured as part of the picture unless excluded with --exclude-rect.")
+        notes.append("Out of reach of these figures: wrong or missing objects (houses without windows, odd shapes in water), stripes "
+                     "or repeats in a texture, buttons covering text, seams between pieces. No alert does not mean none: open the "
+                     "picture at full size and look for them.")
     for entry in report.get("measurements", []):
         ident, value = entry["id"], entry["value"]
         if ident.endswith("integrity.resampled") and value:

@@ -27,7 +27,7 @@ METRICS = {
     "photometric.effective_contrast_p99_p01": ("Contraste (0 a 1)", "Contrast (0-1)"),
     "photometric.mean_saturation": ("Saturação (0 a 1)", "Saturation (0-1)"),
     "photometric.normalized_warmth_index": ("Cor quente(+) ou fria(-)", "Warm(+) / cool(-)"),
-    "color.banding_region_pct": ("Degraus em degradê (%)", "Banding area (%)"),
+    "color.banding_staircase_pct": ("Degraus em degradê (%)", "Banding area (%)"),
     "sharpness.blur_score": ("Suavidade (0 a 100)", "Softness (0-100)"),
     "vignette.corner_to_center_ratio": ("Brilho dos cantos / centro", "Corner / centre brightness"),
 }
@@ -135,6 +135,17 @@ def _same_shape(a: Path, b: Path) -> bool:
     return abs(w1 / h1 - w2 / h2) / (w1 / h1) <= 0.02
 
 
+def _where(before: Path, after: Path) -> dict[str, Any]:
+    """Areas that changed most, so that equal averages do not hide a local loss."""
+    import numpy as np
+
+    from via.analyzers.local_change import local_changes
+    from via.core import load_and_prepare_image
+
+    first, second = (np.asarray(load_and_prepare_image(p)[0].convert("RGB")) for p in (before, after))
+    return local_changes(first, second)
+
+
 def _region_rows(report: dict[str, Any]) -> list[dict[str, Any]]:
     values: dict[tuple[str, str], dict[str, float]] = {}
     for entry in report.get("measurements", []):
@@ -153,6 +164,7 @@ def _region_rows(report: dict[str, Any]) -> list[dict[str, Any]]:
 def compare_dirs(
     before: Path, after: Path, *, passthrough: list[str], same_camera: bool, scene: str | None,
     out_dir: Path | None, auto_regions: bool, same_camera_only: list[str] | None = None,
+    analyzers: str = "all",
 ) -> dict[str, Any]:
     from via.cli import main
     from via.scene import SCENES
@@ -174,13 +186,16 @@ def compare_dirs(
     unknown = [n for n in same_camera_only or [] if n not in names]
     if unknown:
         raise ValidationError("bad_scene_names", f"--same-camera-only names no scene in both folders: {', '.join(unknown)}.")
+    # The table always needs these; anything asked for on top lands in each scene's own report.
+    needed = ["all", "tone", "chroma", "vignette"]
+    analyzer_list = ",".join(dict.fromkeys(needed + [a.strip() for a in analyzers.split(",") if a.strip()]))
     rows, errors = [], {}
     for name in names:
         with tempfile.TemporaryDirectory() as temp:
             work = out_dir / name if out_dir else Path(temp)
             work.mkdir(parents=True, exist_ok=True)
             report_path = work / "report.json"
-            argv = [str(a[name]), str(b[name]), "--analyzers", "all,tone,chroma,vignette", "--report", str(report_path),
+            argv = [str(a[name]), str(b[name]), "--analyzers", analyzer_list, "--report", str(report_path),
                     "--summary", "--overwrite", *passthrough]
             vouched = same_camera or name in (same_camera_only or [])
             if vouched and "--same-camera" not in argv:
@@ -212,6 +227,8 @@ def compare_dirs(
         verdict = verdicts[0] if verdicts else "insufficient_data"
         row = scene_row(name, report, "img1", report, "img2", verdict, vouched)
         row["declared_scene"] = chosen
+        if verdict in ("comparable", "not_pixel_comparable") or vouched:
+            row["local_changes"] = _where(a[name], b[name])
         if regions_note:
             row["regions_note"] = regions_note
         if auto_regions and (verdict == "comparable" or vouched):
@@ -281,6 +298,16 @@ def markdown(result: dict[str, Any], lang: str = "pt") -> str:
         for key, m in row["metrics"].items():
             lines.append(f"| {METRICS[key][col]} | {_number(m['before'])} | {_number(m['after'])} | {_number(m['delta'], True)} |")
         lines.append("")
+        where = row.get("local_changes")
+        if where and where["measurable"]:
+            from via.analyzers.local_change import sentence
+
+            if where["areas"]:
+                lines.append("**Onde mudou** (abra a imagem e olhe ali, mesmo que a tabela pareça igual):" if pt
+                             else "**Where it changed** (open the picture and look there, even if the table looks equal):")
+                lines += ["", *(f"- {sentence(area)}" for area in where["areas"]), ""]
+            else:
+                lines += ["Nenhuma área mudou de forma visível." if pt else "No area changed visibly.", ""]
         for field, label in (("new_alerts", ("Alertas novos", "New alerts")), ("resolved_alerts", ("Alertas que sumiram", "Resolved alerts"))):
             if row[field]:
                 lines.append(f"- {label[col]}: " + ", ".join(f"{k} ({v})" for k, v in row[field].items()))
