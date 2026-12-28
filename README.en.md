@@ -9,7 +9,7 @@ A **skill** is a folder with a `SKILL.md` file: instructions (and sometimes prog
 
 | I want | Do this |
 | --- | --- |
-| Only `visual-inference-analyzer` **5.10.0**, ready to install | [**Download the `.zip`**](https://github.com/Nycollas047/Banco-de-Skill-para-IA/raw/main/downloads/visual-inference-analyzer-5.10.0.zip) |
+| Only `visual-inference-analyzer` **5.10.1**, ready to install | [**Download the `.zip`**](https://github.com/Nycollas047/Banco-de-Skill-para-IA/raw/main/downloads/visual-inference-analyzer-5.10.1.zip) |
 | Every skill | **Code → Download ZIP**, or `git clone https://github.com/Nycollas047/Banco-de-Skill-para-IA.git` |
 
 Then follow [**Install and use**](docs/installation.en.md).
@@ -18,7 +18,7 @@ Then follow [**Install and use**](docs/installation.en.md).
 
 | Skill | Use it to | Example request | What was checked |
 | --- | --- | --- | --- |
-| [`visual-inference-analyzer`](docs/via.en.md) (VIA 5.10.0) | Analyze or compare images, video, audio, FPS and HDR | "Compare these two screenshots and tell me what changed" | Automated tests. Some features are experimental ([limits](docs/via.en.md#limits)) |
+| [`visual-inference-analyzer`](docs/via.en.md) (VIA 5.10.1) | Analyze or compare images, video, audio, FPS and HDR | "Compare these two screenshots and tell me what changed" | Automated tests. Some features are experimental ([limits](docs/via.en.md#limits)) |
 | [`lexical-text-decomposer`](skills/lexical-text-decomposer/SKILL.md) | Study a text word by word, or code token by token | "Decompose: The bank is by the bank." | Recorded manual runs |
 | [`eco-code-ai`](skills/eco-code-ai/README.md) | Make software use fewer resources without losing quality | "Where does this code waste memory?" | 17 script tests; command measurement needs Linux and bubblewrap |
 | [`intelligent-file-architect`](skills/intelligent-file-architect/README.md) | Organize and rename files, with a log and undo | "Show the plan to organize this folder" | 29 tests, on Linux. **Careful:** `organize` also moves files out of subfolders; read the plan first |

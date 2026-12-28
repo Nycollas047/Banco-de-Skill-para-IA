@@ -5,6 +5,9 @@ python3 scripts/analyze_visual_inference.py --video CLIPE --check-hdr --answer
 python3 scripts/analyze_visual_inference.py --video CLIPE --check-hdr --hdr-samples 120   # acha picos mais curtos, demora mais
 ```
 
+As amostras se espalham pela duração sem passar do último quadro. Um clipe com menos quadros que amostras é lido
+quadro a quadro (exato em taxa constante).
+
 ## Como as partes se encaixam
 
 ```

@@ -9,7 +9,7 @@ combinations chosen by hand, not probabilities. Luma is Rec. 709 on encoded sRGB
 | detail trackers, sparse cells | pixel is a tracker if grad > 0.065 or abs(laplacian) > 0.115; counted per grid cell | 0-100% | high | medium | noisy or tiny image | `test_regression.py` |
 | detail Gini | G = 2*sum(i*x_i)/(n*sum(x)) - (n+1)/n over sorted cell densities | 0-1 | medium | low | frame almost without detail | regression |
 | interest points | Harris R = det - 0.04*trace^2, threshold, 5x5 non-maximum suppression | count | high | medium | noise creates corners; blur removes them | regression |
-| entropy | -sum(p*log2 p) over 256 luma bins | 0-8 bits | low | low | used as a quality score | known values 1 and 8 bits |
+| entropy | -sum(p*log2 p) over 256 luma bins (`tonal_and_light`); `tone` uses 64 bins, 0-6 bits, do not compare the two | 0-8 bits | low | low | used as a quality score | known values 1 and 8 bits |
 | contrast P95-P05, P99-P01 | luma percentile difference | 0-1 | low | low | small bright subject on dark frame | known values |
 | crushed / blown | % of pixels with luma8 < 8 / >= 248 | 0-100% | low | low | intentional black or white art | known values |
 | warmth | (mean R - mean B) / mean luma | unbounded | low | low | read as light temperature: object colour mixes in | regression |
