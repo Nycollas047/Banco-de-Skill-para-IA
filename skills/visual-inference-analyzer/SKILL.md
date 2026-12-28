@@ -24,7 +24,7 @@ The tool measures; you look, think and explain. A wrong reading makes you change
 
 **Quick question about one picture or pair?** Go to the table *Which tool*.
 
-**A project with several captures or changes** (a game, a shader, a series)? Work inside an organised folder. It keeps the state in files, so a new chat or a smaller model can go on from the same point:
+**More than one problem to fix, or several captures or changes** (a report, a game, a shader, a series)? Work inside an organised folder. It keeps the state in files, so a new chat or a smaller model can go on from the same point:
 
 ```bash
 python3 scripts/workspace.py start analise-via --name "Meu jogo" --style low_poly --goal "o que a pessoa quer"
@@ -34,7 +34,9 @@ python3 scripts/workspace.py next analise-via      # prints ONE step, with the c
 1. If the folder already exists, read its `LEIA-PRIMEIRO.md` before anything else, then run `next`.
 2. Do only the step printed. Do not plan three steps ahead, and do not mark by hand what the tool checks in files.
 3. Never invent the person's approval. Show them the plan, wait, and copy their words into the note.
-4. Old captures scattered in many folders? `import analise-via antes=PASTA1 "nome da etapa"=PASTA2` copies them in; the originals stay.
+4. **Several problems?** Register every one before fixing any: `item analise-via add "P0: ..." "P1: ..."`. Fix, then `item ... fixed ID` and `item ... verify ID --proof FILE` (a file made after the fix).
+5. **Before saying you finished**, run `finish analise-via` and paste its report. If it refuses, you have not finished. Code only, no pictures: `start ... --only-items`.
+6. Old captures scattered in many folders? `import analise-via antes=PASTA1 "nome da etapa"=PASTA2` copies them in; the originals stay.
 
 Details: [workspace.md](./references/workspace.md).
 

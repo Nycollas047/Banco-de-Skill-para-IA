@@ -4,6 +4,10 @@ Made for long jobs, for a chat that was changed half way, and for models that lo
 not in the memory of whoever works: ``LEIA-PRIMEIRO.md`` says where things stand and what comes next. Steps that a
 file can prove are checked by looking at the file, never by taking somebody's word. Steps that need eyes or a
 person's decision ask for a written answer. Nothing is ever deleted, and imports copy.
+
+Each problem found is an *item* of its own, so that fixing one of five cannot pass for the whole job: an item is
+closed by a proof file made after the fix, or set aside with the person's own words, and ``finish`` refuses
+while one is open.
 """
 
 from __future__ import annotations
@@ -18,6 +22,7 @@ import re
 import shlex
 import shutil
 import sys
+import time
 import unicodedata
 from datetime import datetime
 from pathlib import Path
@@ -32,6 +37,9 @@ IMAGES = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
 _MIN_NOTE = 15
 _PLAN = ("problema", "mudanca", "risco", "verificacao")
 _TOOL = "python3 scripts/workspace.py"
+_PRIORITIES = ("P0", "P1", "P2")
+_OPEN = ("aberto", "corrigido")
+_CLOSED = ("conferido", "adiado", "descartado")
 
 
 def _slug(text: str) -> str:
@@ -83,6 +91,9 @@ class Workspace:
         try:
             state = json.loads(path.read_text(encoding="utf-8"))
             assert isinstance(state["stages"], list) and state["stages"]
+            for item in state.get("items", []):  # ids become file names: nothing else is accepted
+                assert re.fullmatch(r"i\d{2,4}", item["id"]) and item["status"] in _OPEN + _CLOSED
+                assert item["priority"] in _PRIORITIES and isinstance(item["text"], str) and isinstance(item["history"], list)
         except (ValueError, KeyError, AssertionError, TypeError) as exc:
             raise ValidationError("bad_state", f"{path} está danificado. Os arquivos das etapas continuam no lugar; não apague nada.") from exc
         _check_inside(root, state["stages"])
@@ -96,6 +107,37 @@ class Workspace:
         for index, stage in enumerate(self.state["stages"]):
             (self.folder(index) / SHEET).write_text(self.sheet(index), encoding="utf-8")
         (self.root / README).write_text(self.readme(), encoding="utf-8")
+
+    @property
+    def only_items(self) -> bool:
+        return bool(self.state.get("only_items"))
+
+    @property
+    def items(self) -> list[dict[str, Any]]:
+        return self.state.get("items", [])
+
+    def item(self, ident: str) -> dict[str, Any]:
+        for found in self.items:
+            if found["id"] == ident:
+                return found
+        raise ValidationError("unknown_item", f"Itens: {', '.join(i['id'] for i in self.items) or 'nenhum'}.")
+
+    def open_items(self) -> list[dict[str, Any]]:
+        """Waiting for proof first, then the unfixed ones, most serious first."""
+        return sorted((i for i in self.items if i["status"] in _OPEN), key=lambda i: (i["status"] != "corrigido", i["priority"], i["id"]))
+
+    def tally(self) -> str:
+        return f"{sum(i['status'] in _CLOSED for i in self.items)} de {len(self.items)} fechados"
+
+    def may_change(self) -> str | None:
+        """Why the project may not be changed yet, or None."""
+        if self.only_items:
+            return None
+        if len(self.state["stages"]) == 1:
+            return "a etapa 00 só registra como o projeto está. Abra a próxima etapa, escreva o plano e peça a aprovação"
+        if any(s["key"] == "aprovacao" and s["status"] == "falta" for s in self.steps()):
+            return "a pessoa ainda não aprovou o plano desta etapa"
+        return None
 
     def folder(self, index: int = -1) -> Path:
         return self.root / self.state["stages"][index]["folder"]
@@ -136,6 +178,15 @@ class Workspace:
         def written(key: str, text: str, missing: str, command: str | None = None) -> None:
             step(key, text, None if key in notes else missing, command or f'{_TOOL} done {d} {key} --note "..."')
 
+        def listed() -> None:
+            # Workspaces made before items existed keep the steps they had.
+            if self.state["format"] >= 2:
+                step("itens", "Cada problema encontrado virou um item", None if self.items else "nenhum item ainda (um por problema)",
+                     f'{_TOOL} item {d} add "P1: o problema, onde está e como conferir"')
+
+        if self.only_items:
+            listed()
+            return out
         if first:
             step("cenas", "As cenas de referência foram capturadas", None if here else "nenhuma captura ainda",
                  f"{_TOOL} add {d} PASTA_COM_CAPTURAS")
@@ -170,6 +221,7 @@ class Workspace:
              f'{_TOOL} see {d} {unseen[0] if unseen else "CENA"} --note "o que você vê, e o que está errado"')
         if first:
             written("achados", "Os problemas foram listados por importância", "junte o que viu e o que a VIA mediu, do mais grave ao mais leve")
+            listed()
         else:
             written("piorou", "A pergunta \"o que piorou?\" foi respondida",
                     "toda mudança pode estragar outra coisa: contato com o chão, bordas, cor, leitura, desempenho. Se nada piorou, diga onde procurou")
@@ -198,11 +250,46 @@ class Workspace:
         done = sum(s["status"] != "falta" for s in steps)
         todo = next((s for s in steps if s["status"] == "falta"), None)
         base = {"stage": self.stage["folder"], "progress": f"{done} de {len(steps)}"}
+        if self.items:
+            base["items"] = self.tally()
+        if todo is None and self.open_items():
+            return {**base, "finished": False, **self._next_item()}
+        if todo is None and self.only_items:
+            return {**base, "finished": True, "do": "Todos os itens fechados. Rode finish e cole o relatório na resposta.",
+                    "command": _here(f'{_TOOL} finish {shlex.quote(str(self.root))}')}
         if todo is None:
             return {**base, "finished": True, "do": "Etapa completa. Mostre o resumo à pessoa e pergunte se há uma próxima etapa.",
                     "command": _here(f'{_TOOL} stage {shlex.quote(str(self.root))} "nome da próxima etapa"')}
         return {**base, "finished": False, "step": todo["key"], "goal": todo["text"], "missing": todo["missing"], "command": _here(todo["command"]),
                 "rule": "Faça só este passo. Depois rode 'next' de novo."}
+
+    def _next_item(self) -> dict[str, Any]:
+        item, d = self.open_items()[0], shlex.quote(str(self.root))
+        head = {"step": item["id"], "goal": f"{item['priority']}: {item['text']}",
+                "rule": "Há itens abertos: o trabalho NÃO terminou. Trate só este e rode 'next' de novo."}
+        if item["status"] == "corrigido":
+            how = f" Como conferir: {item['check']}." if item.get("check") else ""
+            return {**head, "missing": f"corrigido, falta a prova: um arquivo feito depois da correção.{how}",
+                    "command": _here(f'{_TOOL} item {d} verify {item["id"]} --proof ARQUIVO --note "o que a prova mostra"')}
+        blocked = self.may_change()
+        if blocked:
+            command = f'{_TOOL} stage {d} "nome da próxima etapa"' if len(self.state["stages"]) == 1 else f"{_TOOL} next {d}"
+            return {**head, "missing": f"aberto; {blocked}", "command": _here(command)}
+        note = "" if self.only_items else " Se a mudança aprovada não cobre este item, abra uma etapa nova."
+        return {**head, "missing": f"aberto.{note}", "command": _here(f'{_TOOL} item {d} fixed {item["id"]} --note "o que foi mudado"')}
+
+    def item_lines(self) -> list[str]:
+        lines = []
+        for item in sorted(self.items, key=lambda i: (i["priority"], i["id"])):
+            box = "[x]" if item["status"] in _CLOSED else "[ ]"
+            last = item["history"][-1]
+            tail = "" if item["status"] == "aberto" else f": {_cell(last['note'])}"
+            if item["status"] == "conferido":
+                tail += f" (prova: {item['proof']})"
+            if item["status"] in ("adiado", "descartado"):
+                tail += f" (a pessoa disse: {_cell(last.get('person', ''))})"
+            lines.append(f"- {box} **{item['id']} {item['priority']}** {_cell(item['text'])} — *{item['status']}*{tail}")
+        return lines
 
     # -- pages for people ----------------------------------------------------------------------------
     def coverage(self) -> tuple[list[str], list[tuple[str, list[str]]]]:
@@ -220,15 +307,21 @@ class Workspace:
 
     def readme(self) -> str:
         s, now = self.state, self.next()
+        style = [] if self.only_items else [f"- **Estilo:** `{s['style']}`"]
         lines = [f"# {s['name']}: leia primeiro", "", f"Página gerada pela VIA em {_now()}. Não edite aqui: ela é refeita a cada passo.", "",
-                 f"- **Objetivo:** {s['goal']}", f"- **Estilo:** `{s['style']}`", f"- **Etapa atual:** `{now['stage']}` ({now['progress']} passos)", "",
+                 f"- **Objetivo:** {s['goal']}", *style, f"- **Etapa atual:** `{now['stage']}` ({now['progress']} passos)", "",
                  "## Próximo passo", ""]
         if now["finished"]:
             lines += [now["do"], ""]
         else:
             lines += [f"**{now['goal']}.** {now['missing'][:1].upper() + now['missing'][1:]}.", ""]
         command = now["command"].replace(_here(_TOOL), _TOOL)
-        lines += ["```bash", command, "```", "", "Os comandos partem da pasta da skill. Perdeu o fio? Rode:", "", "```bash", f"{_TOOL} next {shlex.quote(str(self.root))}", "```", "", "## Etapas", "",
+        lines += ["```bash", command, "```", "", "Os comandos partem da pasta da skill. Perdeu o fio? Rode:", "", "```bash", f"{_TOOL} next {shlex.quote(str(self.root))}", "```", ""]
+        if self.items:
+            lines += [f"## Itens ({self.tally()})", "", *self.item_lines(), ""]
+        if self.only_items:
+            return "\n".join(lines) + "\n"
+        lines += ["## Etapas", "",
                   "| Etapa | Passos | O que mudou | O que piorou |", "|---|---|---|---|"]
         for i, stage in enumerate(s["stages"]):
             steps = self.steps(i)
@@ -284,15 +377,20 @@ def _make_folders(folder: Path) -> None:
         (folder / name).mkdir(parents=True, exist_ok=True)
 
 
-def start(root: Path, name: str, goal: str, style: str) -> Workspace:
+def start(root: Path, name: str, goal: str, style: str | None, only_items: bool = False) -> Workspace:
     from via.diagnostics import SUPPORTED_STYLES
 
     if (root / STATE).exists():
         raise ValidationError("already_exists", f"{root} já existe. Continue com: {_TOOL} next {root}")
-    if style not in SUPPORTED_STYLES or style == "auto":
+    if not only_items and (style not in SUPPORTED_STYLES or style == "auto"):
         raise ValidationError("bad_style", f"Declare o estilo: {', '.join(s for s in SUPPORTED_STYLES if s != 'auto')}.")
-    work = Workspace(root, {"format": 1, "name": name.strip(), "goal": _note(goal, "Objetivo"), "style": style, "created": _now(), "stages": [_new_stage(0, "antes")]})
-    _make_folders(work.folder())
+    work = Workspace(root, {"format": 2, "name": name.strip(), "goal": _note(goal, "Objetivo"), "style": style, "created": _now(),
+                            "stages": [_new_stage(0, "itens" if only_items else "antes")], "items": []})
+    if only_items:
+        work.state["only_items"] = True
+        work.folder().mkdir(parents=True, exist_ok=True)
+    else:
+        _make_folders(work.folder())
     work.save()
     return work
 
@@ -385,6 +483,114 @@ def import_old(work: Workspace, stages: list[str]) -> dict[str, Any]:
     return {"stages": report, "originals": "intactos: tudo foi copiado, nada foi movido nem apagado"}
 
 
+# -- items: one per problem --------------------------------------------------------------------------
+
+
+def add_items(work: Workspace, texts: list[str], priority: str | None, check: str | None) -> dict[str, Any]:
+    """Register problems. ``P0: text`` sets the priority of one; all or none are added."""
+    if not texts:
+        raise ValidationError("bad_value", 'Escreva o problema: item PASTA add "P1: o que está errado e onde"')
+    if check and len(texts) > 1:
+        raise ValidationError("bad_value", "--check vale para um item por vez.")
+    known = {" ".join(i["text"].lower().split()) for i in work.items}
+    new = []
+    for raw in texts:
+        match = re.match(r"\s*(P[012])\s*:\s*", raw, re.IGNORECASE)
+        level = match.group(1).upper() if match else (priority or "P1")
+        text = _note(raw[match.end():] if match else raw, "Item")
+        if " ".join(text.lower().split()) in known:
+            raise ValidationError("already_there", f"Item repetido: {text}. Nada foi registrado.")
+        known.add(" ".join(text.lower().split()))
+        number = len(work.items) + len(new) + 1
+        new.append({"id": f"i{number:02d}", "priority": level, "text": text, "check": " ".join((check or "").split()),
+                    "status": "aberto", "proof": "", "proof_sha": "",
+                    "history": [{"when": _now(), "to": "aberto", "note": text}]})
+    work.state.setdefault("items", []).extend(new)
+    return {"added": [f"{i['id']} {i['priority']}: {i['text']}" for i in new]}
+
+
+def _move(item: dict[str, Any], status: str, note: str, **extra: Any) -> None:
+    item["status"] = status
+    item["history"].append({"when": _now(), "to": status, "note": note, **extra})
+
+
+def fix_item(work: Workspace, ident: str, note: str | None) -> dict[str, Any]:
+    item = work.item(ident)
+    if item["status"] != "aberto":
+        raise ValidationError("wrong_status", f"{ident} está {item['status']}. Para mexer de novo: item PASTA reopen {ident} --note \"por quê\".")
+    blocked = work.may_change()
+    if blocked:
+        raise ValidationError("too_early", f"Antes de corrigir: {blocked}.")
+    _move(item, "corrigido", _note(note, ident))
+    item["fixed_at"] = time.time()
+    return {"item": f"{ident}: corrigido, ainda não conferido"}
+
+
+def verify_item(work: Workspace, ident: str, proof: Path | None, note: str | None) -> dict[str, Any]:
+    """Close an item with a file made after the fix; a copy of it is kept inside the workspace."""
+    item = work.item(ident)
+    if item["status"] != "corrigido":
+        raise ValidationError("wrong_status", f"{ident} está {item['status']}: só se confere o que foi marcado com 'fixed'.")
+    text = _note(note, ident)
+    if proof is None or not proof.is_file() or proof.stat().st_size == 0:
+        raise ValidationError("proof_needed", "--proof precisa de um arquivo com conteúdo: saída de teste, comparação ou captura nova.")
+    if proof.stat().st_mtime < item.get("fixed_at", 0.0) - 1.0:
+        raise ValidationError("old_proof", f"{proof.name} é anterior à correção de {ident}. Rode o teste ou capture de novo e use o arquivo novo.")
+    digest = _digest(proof)
+    if not work.only_items and digest in {_digest(p) for p in work.scenes(0).values()}:
+        raise ValidationError("old_proof", f"{proof.name} é uma captura de ANTES (etapa 00). Capture de novo depois da correção.")
+    home = work.root / "provas"
+    home.mkdir(exist_ok=True)
+    stem = f"{ident}-{_slug(proof.stem)}"
+    suffix = re.sub(r"[^a-z0-9.]", "", proof.suffix.lower())[:8]
+    target, count = home / (stem + suffix), 1
+    while target.exists() and _digest(target) != digest:
+        count += 1
+        target = home / f"{stem}-{count}{suffix}"
+    if not target.exists():
+        shutil.copy2(proof, target)
+    same = [i["id"] for i in work.items if i["id"] != ident and i.get("proof_sha") == digest]
+    item["proof"], item["proof_sha"] = f"provas/{target.name}", digest
+    _move(item, "conferido", text)
+    out = {"item": f"{ident}: conferido"}
+    if same:
+        out["warning"] = f"Mesma prova de {', '.join(same)}. Confira se ela mostra também este problema."
+    return out
+
+
+def set_aside(work: Workspace, ident: str, status: str, reason: str | None, person: str | None) -> dict[str, Any]:
+    """``adiado`` or ``descartado``: the person decides this, so their words are asked for."""
+    item = work.item(ident)
+    if item["status"] not in _OPEN:
+        raise ValidationError("wrong_status", f"{ident} já está {item['status']}.")
+    _move(item, status, _note(reason, "--reason"), person=_note(person, "--person (as palavras da pessoa)"))
+    return {"item": f"{ident}: {status}"}
+
+
+def reopen(work: Workspace, ident: str, note: str | None) -> dict[str, Any]:
+    item = work.item(ident)
+    if item["status"] == "aberto":
+        raise ValidationError("wrong_status", f"{ident} já está aberto.")
+    _move(item, "aberto", _note(note, ident))
+    item["proof"], item["proof_sha"] = "", ""  # the copy stays in provas/; the history says why
+    return {"item": f"{ident}: reaberto"}
+
+
+def finish(work: Workspace) -> dict[str, Any]:
+    """The closing report, refused while anything is open or a step is missing."""
+    waiting = [f"{i['id']} ({i['status']}): {i['text']}" for i in work.open_items()]
+    if waiting:
+        raise ValidationError("items_open", f"NÃO terminou. {len(waiting)} item(ns) sem fechar: " + " | ".join(waiting))
+    missing = [s["key"] for s in work.steps() if s["status"] == "falta"]
+    if missing:
+        raise ValidationError("stage_open", f"NÃO terminou. Faltam os passos: {', '.join(missing)}.")
+    if work.items:
+        lines = [f"Itens: {work.tally()}.", *work.item_lines()]
+    else:
+        lines = ["Nenhum item registrado. Isso não quer dizer que não haja problema."]
+    return {"report": "\n".join(lines), "do": "Cole o relatório na resposta, com os adiados e descartados."}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="workspace", description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="action", required=True)
@@ -395,7 +601,14 @@ def main(argv: list[str] | None = None) -> int:
         return p
 
     p = command("start", "cria a pasta organizada")
-    p.add_argument("--name", required=True); p.add_argument("--goal", required=True); p.add_argument("--style", required=True)
+    p.add_argument("--name", required=True); p.add_argument("--goal", required=True); p.add_argument("--style")
+    p.add_argument("--only-items", action="store_true", help="tarefa sem capturas (só código): apenas a lista de itens")
+    p = command("item", "um item por problema: add, fixed, verify, defer, dismiss, reopen")
+    p.add_argument("op", choices=("add", "fixed", "verify", "defer", "dismiss", "reopen")); p.add_argument("values", nargs="*", metavar="TEXTO|ID")
+    p.add_argument("--priority", choices=_PRIORITIES); p.add_argument("--check", help="como conferir"); p.add_argument("--note")
+    p.add_argument("--proof", type=Path); p.add_argument("--reason"); p.add_argument("--person", help="palavras da pessoa")
+    command("items", "mostra todos os itens e o que falta")
+    command("finish", "relatório final; recusa enquanto houver item ou passo aberto")
     command("next", "mostra só o próximo passo")
     command("status", "mostra o checklist da etapa atual")
     p = command("plan", "escreve problema, mudança, risco e verificação")
@@ -412,12 +625,31 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.action == "start":
-            work = start(args.dir, args.name, args.goal, args.style)
+            work = start(args.dir, args.name, args.goal, args.style, args.only_items)
             out: dict[str, Any] = {"created": str(args.dir)}
         else:
             work, out = Workspace.open(args.dir), {}
         stage = work.stage
-        if args.action == "plan":
+        if work.only_items and args.action in ("plan", "add", "compare", "see", "stage", "import", "done"):
+            raise ValidationError("only_items", f"Este espaço só tem itens (sem capturas). Use: item, items, next, finish. '{args.action}' não se aplica.")
+        if args.action == "item":
+            if args.op == "add":
+                out = add_items(work, args.values, args.priority, args.check)
+            elif len(args.values) != 1:
+                raise ValidationError("bad_value", f"item PASTA {args.op} ID (um por vez).")
+            elif args.op == "fixed":
+                out = fix_item(work, args.values[0], args.note)
+            elif args.op == "verify":
+                out = verify_item(work, args.values[0], args.proof, args.note)
+            elif args.op == "reopen":
+                out = reopen(work, args.values[0], args.note)
+            else:
+                out = set_aside(work, args.values[0], "adiado" if args.op == "defer" else "descartado", args.reason, args.person)
+        elif args.action == "items":
+            out = {"summary": work.tally(), "may_say_finished": bool(work.items) and not work.open_items(), "items": work.item_lines()}
+        elif args.action == "finish":
+            out = finish(work)
+        elif args.action == "plan":
             given = {k: _note(getattr(args, k), k) for k in _PLAN if getattr(args, k) is not None}
             if len(work.state["stages"]) == 1:
                 raise ValidationError("wrong_stage", "A etapa 00 só registra como o projeto está. Abra a próxima etapa para planejar uma mudança.")
@@ -465,7 +697,7 @@ def main(argv: list[str] | None = None) -> int:
             _make_folders(work.folder())
         elif args.action == "import":
             out = import_old(work, args.stages)
-        if args.action not in ("next", "status", "start"):
+        if args.action not in ("next", "status", "start", "items", "finish"):
             work.save()
         if args.action == "status":
             out = {"steps": [{k: s[k] for k in ("key", "status", "text", "missing")} for s in work.steps()]}
