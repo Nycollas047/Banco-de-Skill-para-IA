@@ -131,6 +131,8 @@ CHECK_FIRST = {
         "depth of field, fog, motion blur, art style, a lower render resolution scaled up and strong noise "
         "reduction all soften a picture; these measurements cannot tell the last two apart"
     ),
+    "COL-STRAY": "fire, lamps, flowers, items, magic and HUD icons are small and colorful too: look at the places listed",
+    "FID-BORDER": "a vignette edited on purpose looks the same: capture the same version twice and compare",
     "COL-BANDING": "compression and flat art produce steps too: look at a native crop",
 }
 

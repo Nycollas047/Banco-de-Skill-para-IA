@@ -80,6 +80,14 @@ def run_palette(args: argparse.Namespace, parser: argparse.ArgumentParser) -> in
         result["preview"] = {"families": after["families"], "crushed_pct": after["crushed_pct"]}
         if reference:
             result["preview"].update(distance_before_deg=hm.hue_distance(current, reference), distance_after_deg=hm.hue_distance(after, reference))
+    if reference:
+        result["distance_deg"] = hm.hue_distance(current, reference)
+    if pictures:
+        from via.analyzers.stray import find_stray_color
+
+        stray = find_stray_color(pictures[0], exclude_mask=mask)
+        if stray["detected"]:
+            result["findings"].append({"id": "stray", **stray})
     text = color_guide.markdown(result, lang=args.lang)
     if args.out_dir is not None:
         args.out_dir.mkdir(parents=True, exist_ok=True)

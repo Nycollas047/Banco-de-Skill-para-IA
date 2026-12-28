@@ -28,8 +28,7 @@ def input_paths(args: argparse.Namespace) -> list[Path]:
     if scene is not None and Path(scene).is_file():
         paths.append(Path(scene))
     folders = list(getattr(args, "compare_dirs", None) or [])
-    if getattr(args, "frames", None) is not None:
-        folders.append(args.frames)
+    folders += [getattr(args, name) for name in ("noise_dir", "target_dir", "frames") if getattr(args, name, None) is not None]
     for folder in folders:
         if Path(folder).is_dir():
             paths += [p for p in Path(folder).iterdir() if p.suffix.lower() in _MEDIA]

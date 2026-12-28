@@ -16,6 +16,26 @@ Alerts whose severity changed are listed apart (`P1 → P0`), and so are notes a
 (`FID-*`). `--same-camera-only cena1,cena3` vouches for the camera in those scenes only; a vouched pair that is
 still `not_matched` gets a warning, because it may be another instant.
 
+`--noise-dir DIR` takes a second capture of the BEFORE version (same file names, any subset). The table gains the
+change that version shows against itself and says whether each difference is above it. Up to 2x the noise counts as
+within it, because one repeat is one draw; that factor is a choice, not a calibration. Alerts that come and go
+between the two captures are listed as unstable. A repeat that does not match the first picture is reported.
+
+`--target-dir DIR` takes pictures of the look wanted. The report gives the OKLCH hue distance of both versions to it.
+A new `SCN-SUNSET-COOL` in a scene that got closer is moved to `explained_alerts`: the reference wins over the rule.
+
+`--jobs N` analyzes N pairs at a time in separate processes and writes the same single report. Each process needs its
+own memory (see performance.md); 3 processes took 52 s against 95 s for 21 pairs on a 4-core machine running a game.
+
+## Traps found on real captures (5.6.0)
+
+- **A vignette that moves.** Two captures of one shader in The End had 20% and 29% of total black. The centre was
+  equal and the corners 33% darker: the border shade had changed between the captures. `FID-BORDER` now says so.
+  It cannot tell the game's vignette from one edited in the shader.
+- **Small spots of a foreign color.** Raw blue rain splashes, 0.5% of an olive scene, moved no average. `COL-STRAY`
+  lists where to look. Stained glass and glowing blocks raise it as well.
+- **Scenery that did not load** is still not detected. Compare the pictures by eye.
+
 A difference is left blank when the pair is `not_matched` or `insufficient_data`.
 
 ## What the caller declares
@@ -23,7 +43,7 @@ A difference is left blank when the pair is `not_matched` or `insufficient_data`
 | Option | Declares | Effect | Never does |
 |---|---|---|---|
 | `--same-camera` | the camera did not move | whole-frame color, tone and vignette changes are computed for a `not_matched` pair | release SSIM, per-pixel color or detail-loss conclusions; VIA does not check the camera |
-| `--scene day\|sunset\|night\|cave\|underwater\|rain` | what the scene should be | `PHO-FLAT` drops to P2 at night, in caves, under water and in rain; a cool or washed-out sunset raises `SCN-SUNSET-COOL` | remove an alert; `PHO-CRUSH` keeps its severity |
+| `--scene day\|sunset\|night\|cave\|underwater\|rain` | what the scene should be | `PHO-FLAT` drops to P2 at night, in caves, under water and in rain; a sunset that is cool on average, or muted with under 15% of its color between red and yellow, raises `SCN-SUNSET-COOL` | remove an alert; `PHO-CRUSH` keeps its severity |
 | `--foliage` | leaf cutouts or pixel textures are in frame | a halo alert that sits mostly in dense texture becomes a P2 check | tell real sharpening apart from cutouts |
 | `--gpu-passes file.json` | GPU time per pass | a table of milliseconds next to the comparison | measure cost, or assign a visual change to a pass |
 

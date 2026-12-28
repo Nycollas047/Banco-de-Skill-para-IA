@@ -456,3 +456,20 @@ materiais femininos.
 
 Limites: imagens só sintéticas; caixas são retângulos e quem as marca é o modelo ou a pessoa; os limiares de
 emenda são heurísticos; ritmo quebrado sem degrau de cor só se vê no mosaico.
+
+## Versão 5.6.0 (2026-12-27): correções da issue 3 (rodada H de um shader)
+
+| Item da issue 3 | Situação |
+|---|---|
+| 1. `SCN-SUNSET-COOL` reprovava a referência | corrigido: cor discreta com luz quente passa; `--target-dir` compara com o visual desejado |
+| 2. "Cenário faltando passa como comparável" | **diagnóstico da issue errado**: era vinheta mudando entre capturas. `FID-BORDER` avisa. Cenário não carregado continua sem detector |
+| 3. Pontos pequenos de cor estranha | `COL-STRAY`, com os lugares para olhar; também no `--palette` |
+| 4. Forma errada | passo visual obrigatório no fluxo do SKILL.md; VIA não mede forma |
+| 5. Porcentagens que se sobrepõem | distância em graus, aviso de sobreposição e "cor principal girada" |
+| 6. Piso de ruído | `--noise-dir` |
+| 7. Direção das medidas | seção "Como ler" e rótulo da suavidade |
+| 8. Trabalho delegado | regra no portão de aprovação |
+| 9. Processos em paralelo | `--jobs`, relatório único e idêntico ao de um processo |
+
+Conferido em capturas reais de um jogo (17 pares, 5 repetições) e 6 imagens de referência; os limiares novos saíram
+dessas mesmas imagens, então não há validação independente.

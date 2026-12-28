@@ -28,9 +28,22 @@ METRICS = {
     "photometric.mean_saturation": ("Saturação (0 a 1)", "Saturation (0-1)"),
     "photometric.normalized_warmth_index": ("Cor quente(+) ou fria(-)", "Warm(+) / cool(-)"),
     "color.banding_region_pct": ("Degraus em degradê (%)", "Banding area (%)"),
-    "sharpness.blur_score": ("Suavidade (0 a 100)", "Softness (0-100)"),
+    "sharpness.blur_score": ("Suavidade (0 nítido, 100 borrado)", "Softness (0 crisp, 100 blurred)"),
     "vignette.corner_to_center_ratio": ("Brilho dos cantos / centro", "Corner / centre brightness"),
 }
+# How to read each figure: none is "better" by being higher or lower.
+_HOW_TO_READ = {
+    "photometric.crushed_blacks_pct": ("subiu = mais área sem detalhe no escuro", "up = more dark area without detail"),
+    "photometric.blown_highlights_pct": ("subiu = mais área sem detalhe no claro", "up = more bright area without detail"),
+    "photometric.effective_contrast_p99_p01": (
+        "distância entre o 1% mais claro e o 1% mais escuro. Tirar uma luz muito forte também faz cair",
+        "distance between the brightest and darkest 1%. Removing one very strong light lowers it too"),
+    "sharpness.blur_score": ("0 = nítido, 100 = borrado. Caiu = mais nítido; grão e serrilhado também fazem cair",
+                             "0 = crisp, 100 = blurred. Down = crisper; grain and jagged edges lower it too"),
+    "vignette.corner_to_center_ratio": ("abaixo de 1 = cantos mais escuros que o centro", "below 1 = corners darker than the centre"),
+}
+NOISE_FACTOR = 2.0
+
 _VERDICTS = {
     "comparable": ("mesma cena, pode comparar", "same shot, comparable"),
     "not_pixel_comparable": ("mesma cena, mas os pixels não batem (câmera, objetos ou luz mudaram)", "same content, but pixels do not match (camera, objects or light changed)"),
@@ -150,11 +163,98 @@ def _region_rows(report: dict[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
+def _compare_pair(task: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
+    """Row of one pair, or the message of its error. At module level so another process can run it."""
+    from via.cli import main
+
+    before, after, name = task["before"], task["after"], task["name"]
+    with tempfile.TemporaryDirectory() as temp:
+        work = task["work"] or Path(temp)
+        work.mkdir(parents=True, exist_ok=True)
+        report_path = work / "report.json"
+        argv = [str(before), str(after), "--analyzers", "all,tone,chroma,vignette", "--report", str(report_path),
+                "--summary", "--overwrite", *task["passthrough"]]
+        if task["vouched"] and "--same-camera" not in argv:
+            argv.append("--same-camera")
+        if task["scene"]:
+            argv += ["--scene", task["scene"]]
+        if task["work"]:
+            argv += ["--out-dir", str(work), "--maps", "before_after,diff"]
+        regions_note = None
+        if task["auto_regions"]:
+            try:
+                same = _same_shape(before, after)
+                regions = _auto_regions(before, work) if same else None
+                if not same:
+                    regions_note = "different aspect ratios"
+            except (ValidationError, ValueError, OSError):
+                regions = None
+            if regions:
+                argv += ["--regions", str(regions)]
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(printed):
+            code = main(argv)
+        if code != 0:
+            return None, printed.getvalue().strip()[-400:]
+        report = load_report(report_path)
+    verdicts = [c["comparability"]["verdict"] for c in report.get("comparisons", [])]
+    verdict = verdicts[0] if verdicts else "insufficient_data"
+    row = scene_row(name, report, "img1", report, "img2", verdict, task["vouched"])
+    row["declared_scene"] = task["scene"]
+    if "FID-BORDER" in row["pair_notes"]:
+        row["border_change_pct"] = next(
+            (m["value"] for m in report["measurements"] if m["id"] == "img2:vignette.border_change_pct"), None)
+    if regions_note:
+        row["regions_note"] = regions_note
+    if task["auto_regions"] and (verdict == "comparable" or task["vouched"]):
+        row["regions"] = _region_rows(report)
+    if task["target"]:
+        try:
+            _apply_target(row, before, after, task["target"])
+        except (ValidationError, ValueError, OSError) as exc:
+            return None, f"--target-dir: {exc}"
+    return row, None
+
+
+def _apply_target(row: dict[str, Any], before: Path, after: Path, target: Path) -> None:
+    """Color distance of both versions to the look wanted. A sunset that got closer to it is not a new problem."""
+    import numpy as np
+
+    from via.analyzers.harmony import hue_distance, measure_harmony
+    from via.core import load_and_prepare_image
+
+    first, second, wanted = (measure_harmony(np.asarray(load_and_prepare_image(p)[0].convert("RGB"), np.uint8))
+                             for p in (before, after, target))
+    if not all(m["measurable"] and m["families"] for m in (first, second, wanted)):
+        row["target"] = {"measurable": False}
+        return
+    a, b = hue_distance(first, wanted), hue_distance(second, wanted)
+    row["target"] = {"measurable": True, "before_deg": a, "after_deg": b}
+    if b < a and "SCN-SUNSET-COOL" in row["new_alerts"]:
+        row["explained_alerts"] = {"SCN-SUNSET-COOL": row["new_alerts"].pop("SCN-SUNSET-COOL")}
+
+
+def _apply_noise(row: dict[str, Any], repeat: dict[str, Any]) -> None:
+    """Mark what the same version, captured twice, also changes. One repeat is one draw, hence the factor."""
+    for key, m in row["metrics"].items():
+        floor = (repeat["metrics"].get(key) or {}).get("delta")
+        if floor is None:
+            continue
+        m["noise"] = round(abs(floor), 4)
+        if m["delta"] is not None:
+            m["within_noise"] = abs(m["delta"]) <= NOISE_FACTOR * m["noise"]
+    row["noise_checked"] = True
+    row["noise_comparability"] = repeat["comparability"]
+    row["unstable_alerts"] = sorted({*repeat["new_alerts"], *repeat["resolved_alerts"]})
+    if repeat.get("border_change_pct") is not None:
+        row["noise_border_change_pct"] = repeat["border_change_pct"]
+
+
 def compare_dirs(
     before: Path, after: Path, *, passthrough: list[str], same_camera: bool, scene: str | None,
     out_dir: Path | None, auto_regions: bool, same_camera_only: list[str] | None = None,
+    noise: Path | None = None, target: Path | None = None, jobs: int = 1,
 ) -> dict[str, Any]:
-    from via.cli import main
     from via.scene import SCENES
 
     scene_map: dict[str, str] = {}
@@ -174,53 +274,47 @@ def compare_dirs(
     unknown = [n for n in same_camera_only or [] if n not in names]
     if unknown:
         raise ValidationError("bad_scene_names", f"--same-camera-only names no scene in both folders: {', '.join(unknown)}.")
-    rows, errors = [], {}
+    repeats, targets = _images(noise) if noise else {}, _images(target) if target else {}
+    for folder, found in ((noise, repeats), (target, targets)):
+        if folder and not set(found) & set(names):
+            raise ValidationError("no_matching_files", f"No file in {folder} is named like a compared scene.")
+
+    tasks: list[dict[str, Any]] = []
     for name in names:
-        with tempfile.TemporaryDirectory() as temp:
-            work = out_dir / name if out_dir else Path(temp)
-            work.mkdir(parents=True, exist_ok=True)
-            report_path = work / "report.json"
-            argv = [str(a[name]), str(b[name]), "--analyzers", "all,tone,chroma,vignette", "--report", str(report_path),
-                    "--summary", "--overwrite", *passthrough]
-            vouched = same_camera or name in (same_camera_only or [])
-            if vouched and "--same-camera" not in argv:
-                argv.append("--same-camera")
-            chosen = scene_map.get(name, scene)
-            if chosen:
-                argv += ["--scene", chosen]
-            if out_dir:
-                argv += ["--out-dir", str(work), "--maps", "before_after,diff"]
-            regions_note = None
-            if auto_regions:
-                try:
-                    same = _same_shape(a[name], b[name])
-                    regions = _auto_regions(a[name], work) if same else None
-                    if not same:
-                        regions_note = "different aspect ratios"
-                except (ValidationError, ValueError, OSError):
-                    regions = None
-                if regions:
-                    argv += ["--regions", str(regions)]
-            printed = io.StringIO()
-            with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(printed):
-                code = main(argv)
-            if code != 0:
-                errors[name] = printed.getvalue().strip()[-400:]
-                continue
-            report = load_report(report_path)
-        verdicts = [c["comparability"]["verdict"] for c in report.get("comparisons", [])]
-        verdict = verdicts[0] if verdicts else "insufficient_data"
-        row = scene_row(name, report, "img1", report, "img2", verdict, vouched)
-        row["declared_scene"] = chosen
-        if regions_note:
-            row["regions_note"] = regions_note
-        if auto_regions and (verdict == "comparable" or vouched):
-            row["regions"] = _region_rows(report)
-        rows.append(row)
+        task = {
+            "name": name, "before": a[name], "after": b[name], "passthrough": passthrough, "auto_regions": auto_regions,
+            "vouched": same_camera or name in (same_camera_only or []), "scene": scene_map.get(name, scene),
+            "work": out_dir / name if out_dir else None, "target": targets.get(name),
+        }
+        tasks.append(task)
+        if name in repeats:  # the same version captured again: whatever moves here is noise
+            tasks.append({**task, "after": repeats[name], "work": None, "target": None, "auto_regions": False, "repeat": True})
+    if jobs > 1 and len(tasks) > 1:
+        import multiprocessing
+        from concurrent.futures import ProcessPoolExecutor
+
+        with ProcessPoolExecutor(min(jobs, len(tasks)), mp_context=multiprocessing.get_context("spawn")) as pool:
+            done = list(pool.map(_compare_pair, tasks))
+    else:
+        done = [_compare_pair(task) for task in tasks]
+
+    rows, errors, floors = [], {}, {}
+    for task, (row, error) in zip(tasks, done):
+        if error is not None:
+            errors[task["name"] + (" (repeat)" if task.get("repeat") else "")] = error
+        elif task.get("repeat"):
+            floors[task["name"]] = row
+        else:
+            rows.append(row)
+    for row in rows:
+        if row["scene"] in floors:
+            _apply_noise(row, floors[row["scene"]])
     return {
         "before": str(before), "after": str(after), "same_camera_declared": same_camera, "scenes": rows,
         "errors": errors,
         "only_before": sorted(set(a) - set(b)), "only_after": sorted(set(b) - set(a)),
+        **({"noise_dir": str(noise), "without_noise": [n for n in names if n not in floors]} if noise else {}),
+        **({"target_dir": str(target), "without_target": [n for n in names if n not in targets]} if target else {}),
     }
 
 
@@ -277,10 +371,48 @@ def markdown(result: dict[str, Any], lang: str = "pt") -> str:
                 "Diferenças não calculadas. Se a câmera era a mesma, use `--same-camera`." if pt
                 else "Differences not computed. If the camera did not move, use --same-camera."
             )
-        lines += ["", "| Medida | Antes | Depois | Diferença |" if pt else "| Measure | Before | After | Change |", "|---|---|---|---|"]
+        if row.get("border_change_pct") is not None:
+            lines.append(
+                f"> Atenção: só a borda da imagem mudou de brilho ({row['border_change_pct']:+.0f}%), o centro não. Parece vinheta diferente entre as capturas. "
+                "Preto total, contraste e brilho carregam essa mudança: não culpe o resto do shader sem repetir a captura." if pt
+                else f"> Warning: only the border changed in brightness ({row['border_change_pct']:+.0f}%), the centre did not. It looks like a vignette that differs "
+                "between the captures. Black, contrast and brightness carry it: capture again before blaming the rest of the shader."
+            )
+        noisy = row.get("noise_checked")
+        head = ["Medida", "Antes", "Depois", "Diferença"] if pt else ["Measure", "Before", "After", "Change"]
+        if noisy:
+            head += ["Ruído", "Leitura"] if pt else ["Noise", "Reading"]
+        lines += ["", "| " + " | ".join(head) + " |", "|---" * len(head) + "|"]
         for key, m in row["metrics"].items():
-            lines.append(f"| {METRICS[key][col]} | {_number(m['before'])} | {_number(m['after'])} | {_number(m['delta'], True)} |")
+            cells = [METRICS[key][col], _number(m["before"]), _number(m["after"]), _number(m["delta"], True)]
+            if noisy:
+                known = "within_noise" in m
+                cells += ["±" + _number(m["noise"]) if "noise" in m else "—",
+                          "—" if not known else ("igual" if pt else "equal") if not m["delta"] else ("dentro do ruído" if pt else "within noise") if m["within_noise"]
+                          else ("acima do ruído" if pt else "above noise")]
+            lines.append("| " + " | ".join(cells) + " |")
         lines.append("")
+        if row.get("noise_comparability") not in (None, "comparable"):
+            lines.append("- A repetição não bate com a imagem de antes: o ruído desta cena não é confiável." if pt
+                         else "- The repeat does not match the before picture: the noise of this scene is not reliable.")
+        if row.get("noise_border_change_pct") is not None:
+            lines.append(f"- A borda muda {row['noise_border_change_pct']:+.0f}% até entre capturas da mesma versão." if pt
+                         else f"- The border changes {row['noise_border_change_pct']:+.0f}% even between captures of the same version.")
+        if row.get("unstable_alerts"):
+            lines.append(("- Alertas instáveis (mudam sem mexer no shader): " if pt else "- Unstable alerts (they change with the shader untouched): ")
+                         + ", ".join(row["unstable_alerts"]))
+        goal = row.get("target")
+        if goal and goal["measurable"]:
+            trend = (("mais perto", "closer") if goal["after_deg"] < goal["before_deg"] else
+                     ("mais longe", "farther") if goal["after_deg"] > goal["before_deg"] else ("igual", "equal"))[col]
+            lines.append(f"- {'Distância de cor até o visual desejado' if pt else 'Color distance to the look wanted'}: "
+                         f"{goal['before_deg']:.0f}° → {goal['after_deg']:.0f}° ({trend})")
+        elif goal:
+            lines.append("- Visual desejado: uma das imagens quase não tem cor para comparar." if pt
+                         else "- Look wanted: one of the pictures has almost no color to compare.")
+        if row.get("explained_alerts"):
+            lines.append("- SCN-SUNSET-COOL apareceu, mas a cor chegou mais perto do visual desejado: siga a referência." if pt
+                         else "- SCN-SUNSET-COOL appeared, but the color got closer to the look wanted: follow the reference.")
         for field, label in (("new_alerts", ("Alertas novos", "New alerts")), ("resolved_alerts", ("Alertas que sumiram", "Resolved alerts"))):
             if row[field]:
                 lines.append(f"- {label[col]}: " + ", ".join(f"{k} ({v})" for k, v in row[field].items()))
@@ -313,10 +445,19 @@ def markdown(result: dict[str, Any], lang: str = "pt") -> str:
             "> Os tempos vêm do seu arquivo, não das imagens. Só dá para ligar uma mudança visual a um passe se você mudou apenas aquele efeito."
             if pt else "> " + passes["note"], "",
         ]
+    lines += ["## Como ler" if pt else "## How to read", ""]
+    lines += [f"- **{METRICS[k][col]}**: {words[col]}." for k, words in _HOW_TO_READ.items()]
+    if result.get("noise_dir"):
+        lines.append(
+            f"- **Ruído**: quanto a mesma versão mudou entre duas capturas. Até {NOISE_FACTOR:g}x isso conta como dentro do ruído, porque uma repetição só é pouca amostra." if pt
+            else f"- **Noise**: how much the same version changed between two captures. Up to {NOISE_FACTOR:g}x counts as within noise, since one repeat is a small sample.")
+    lines.append("")
     for name, message in result["errors"].items():
         lines.append(f"- {'Erro em' if pt else 'Error in'} {name}: {message}")
-    for field, label in (("only_before", ("Só na pasta antes", "Only before")), ("only_after", ("Só na pasta depois", "Only after"))):
-        if result[field]:
+    for field, label in (("only_before", ("Só na pasta antes", "Only before")), ("only_after", ("Só na pasta depois", "Only after")),
+                         ("without_noise", ("Sem repetição para medir o ruído", "Without a repeat to measure noise")),
+                         ("without_target", ("Sem visual desejado", "Without a look wanted"))):
+        if result.get(field):
             lines.append(f"- {label[col]}: {', '.join(result[field])}")
     lines += [
         "", "Os números são medições da imagem, não uma nota de qualidade. Os alertas são hipóteses para conferir no olho."

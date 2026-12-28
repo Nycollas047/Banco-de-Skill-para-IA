@@ -59,7 +59,9 @@ def _family(hue: np.ndarray, weight: np.ndarray) -> tuple[float, float] | None:
     hist = np.bincount((hue / 360.0 * _BINS).astype(int) % _BINS, weight, _BINS)
     half = int(_WINDOW / 360.0 * _BINS)
     window = sum(np.roll(hist, s) for s in range(-half, half + 1))
-    centre = (int(window.argmax()) + 0.5) * 360.0 / _BINS
+    # One even color fills several windows alike: prefer the one it sits in the middle of, not at the rim.
+    middle = sum((half + 1 - abs(s)) * np.roll(hist, s) for s in range(-half, half + 1))
+    centre = (int((window + 1e-6 * middle).argmax()) + 0.5) * 360.0 / _BINS
     near = np.abs((hue - centre + 180.0) % 360.0 - 180.0) <= _WINDOW
     angle = np.radians(hue[near])
     mean = np.degrees(np.arctan2((weight[near] * np.sin(angle)).sum(), (weight[near] * np.cos(angle)).sum())) % 360.0

@@ -429,6 +429,9 @@ def _build_parser() -> _StructuredArgumentParser:
     shots.add_argument("--diff-reports", action=_Once, nargs=2, type=Path, default=None, metavar=("OLD", "NEW"), help="Table of changes between two --report files.")
     shots.add_argument("--gpu-passes", action=_Once, type=Path, default=None, help="JSON with GPU time per pass, shown next to the comparison as declared telemetry.")
     shots.add_argument("--same-camera-only", action=_Once, default=None, metavar="NAMES", help="With --compare-dirs: comma-separated scenes whose camera you vouch for, instead of all of them.")
+    shots.add_argument("--noise-dir", action=_Once, type=Path, default=None, metavar="DIR", help="With --compare-dirs: a second capture of the BEFORE version, same file names. Changes it also shows are marked as noise.")
+    shots.add_argument("--target-dir", action=_Once, type=Path, default=None, metavar="DIR", help="With --compare-dirs: pictures of the look you want, same file names. Says whether the color got closer.")
+    shots.add_argument("--jobs", type=int, default=1, metavar="N", help="With --compare-dirs: scenes analyzed at the same time (1 to 16). Each one uses its own memory.")
     art = parser.add_argument_group("v5 art direction")
     art.add_argument(
         "--suggest", action="store_true",
@@ -1055,6 +1058,11 @@ _BATCH_ART = ("suggest", "mood", "subject", "export_lut")
 _BATCH_VALUES = ("crop", "style", "analysis_width", "grid", "align_mode", "max_megapixels", "lang")
 
 
+def _folder_only(args: argparse.Namespace) -> list[str]:
+    return [flag for flag, used in (("--noise-dir", args.noise_dir is not None), ("--target-dir", args.target_dir is not None),
+                                    ("--jobs", args.jobs != 1)) if used]
+
+
 def _run_batch(args: argparse.Namespace) -> int:
     """--compare-dirs and --diff-reports run on their own: nothing else is read."""
     from via import batch
@@ -1083,6 +1091,10 @@ def _run_batch(args: argparse.Namespace) -> int:
         vouched = [name.strip() for name in args.same_camera_only.split(",") if name.strip()]
         if not vouched:
             raise ValidationError("bad_scene_names", "--same-camera-only needs at least one scene name.")
+    if not 1 <= args.jobs <= 16:
+        raise ValidationError("bad_jobs", "--jobs must be 1 to 16.")
+    if args.diff_reports and (used := _folder_only(args)):
+        raise ValidationError("unsupported_option", f"{', '.join(used)} need --compare-dirs.")
     passes = load_passes(args.gpu_passes) if args.gpu_passes is not None else None
     if args.diff_reports:
         result = batch.diff_reports(*args.diff_reports, same_camera=args.same_camera)
@@ -1097,6 +1109,7 @@ def _run_batch(args: argparse.Namespace) -> int:
         result = batch.compare_dirs(
             *args.compare_dirs, passthrough=extra, same_camera=args.same_camera, scene=args.scene,
             out_dir=args.out_dir, auto_regions=args.auto_regions, same_camera_only=vouched,
+            noise=args.noise_dir, target=args.target_dir, jobs=args.jobs,
         )
     if passes:
         result["gpu_passes"] = passes
@@ -1140,6 +1153,8 @@ def _run(args: argparse.Namespace) -> int:
     _check_sync(args)
     if args.compare_dirs or args.diff_reports:
         return _run_batch(args)
+    if used := _folder_only(args):
+        raise ValidationError("unsupported_option", f"{', '.join(used)} need --compare-dirs.")
     if args.auto_regions:
         raise ValidationError("unsupported_option", "--auto-regions needs --compare-dirs.")
     if args.scene is not None:

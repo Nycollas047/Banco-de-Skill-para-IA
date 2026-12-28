@@ -1322,6 +1322,50 @@ def build_diagnostics(
                 epistemic_status="probable",
             )
 
+    # 7b. Small spots of a color the scene does not have
+    stray = (color or {}).get("stray") or {}
+    if stray.get("detected"):
+        where = "; ".join(f"x {p['x_pct']}% y {p['y_pct']}%" for p in stray["places"])
+        _add_diag(
+            diag_id="COL-STRAY",
+            severity="P2",
+            category="color",
+            hypothesis=(
+                f"Small saturated spots of a color foreign to the scene (about rgb{tuple(stray['rgb'])}, "
+                f"{stray['area_pct']:.2f}% of the frame). Look at: {where}."
+            ),
+            evidence_ids=["color.stray_area_pct"],
+            alternatives=["Fire, lamps, flowers, items, magic, stained glass or HUD icons meant to stand out."],
+            base_conf=0.45,
+            extra_caps=[(0.45, "uncalibrated_rule")],
+            extra_limits=["Size and hue only: it does not say what the spots are."],
+            rec_domain="color_pipeline",
+            rec_action="Look at the places listed. If they are particles or effects that skip the grading, tint them like the rest.",
+            rec_verify="Capture the same shot again and compare color.stray_area_pct.",
+        )
+
+    # 7c. The border changed and the centre did not
+    border = (metrics.get("vignette") or {}).get("border") or {}
+    if border.get("detected"):
+        _add_diag(
+            diag_id="FID-BORDER",
+            severity="P2",
+            category="capture",
+            hypothesis=(
+                f"The border changed {border['border_change_pct']:+.0f}% in brightness while the centre stayed "
+                f"({border['centre_change_pct']:+.0f}%): a vignette differs between the captures. Black share, contrast "
+                "and mean brightness carry that change."
+            ),
+            evidence_ids=["vignette.border_change_pct"],
+            alternatives=["The vignette was edited on purpose.", "The game fades its own vignette or exposure in and out."],
+            base_conf=0.55,
+            extra_caps=[(0.55, "uncalibrated_rule")],
+            extra_limits=[],
+            rec_domain="capture_hygiene",
+            rec_action="Turn the game's vignette off or wait for it to settle, then capture both again.",
+            rec_verify="Compare two captures of the same version: the border must not change.",
+        )
+
     # 8. HDR Verification (2.3)
     if hdr is not None:
         hdr_status = hdr.get("hdr_status", "unverifiable")

@@ -28,12 +28,22 @@ OPCOES QUE VOCE DECLARA (a ferramenta acredita em voce, nao confere)
                     (atencao: tambem pode esconder um halo de verdade)
   --gpu-passes f.json   tempo de GPU por passe, mostrado ao lado
 
+  --noise-dir antes2    segunda captura da versao ANTES, mesmos nomes. A tabela
+                    passa a dizer o que e mudanca e o que e so chuva ou particula
+  --target-dir alvo     imagens do visual que voce quer, mesmos nomes. Diz se a
+                    cor chegou mais perto ou mais longe
+  --jobs 3          compara 3 cenas ao mesmo tempo (usa mais memoria)
+
   Para HUD ou legenda fixa: --exclude-rect x,y,largura,altura  (em %)
 
 COMO LER
   "Antes / Depois / Diferenca"  numeros medidos na imagem.
   "—" na diferenca              as duas imagens nao parecem a mesma cena.
   "Alertas"                     suspeitas. Confira no olho antes de afirmar.
+  "so a borda mudou de brilho"  a vinheta mudou entre as fotos: capture de novo.
+  COL-STRAY                     pontinhos de cor estranha a cena, com o lugar.
+  Antes dos numeros, olhe as duas fotos e anote 3 diferencas de forma. A
+  ferramenta nao ve que uma arvore ficou sem galhos nem que faltou cenario.
 
 QUERO CHEGAR PERTO DA VERSAO B
   Rode as duas imagens com --suggest (veja "DIRECAO DE ARTE" no COMO_USAR.txt).
