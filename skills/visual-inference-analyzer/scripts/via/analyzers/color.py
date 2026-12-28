@@ -620,16 +620,22 @@ def _axis_staircase(plane: np.ndarray, every: int, valid: np.ndarray | None) -> 
     chain &= near >= np.where(large >= 2, _PLATEAU_DIFFS_MULTI + 1, _PLATEAU_DIFFS_ONE)  # one level needs a wide plateau to be seen
     chain &= (far <= _CHAIN_MAX_PLATEAU) & (far <= 4 * near)
     # A band is a line across the picture. Dithering also climbs in ones now and then, but never where the next rows do.
-    others = [np.sign(np.diff(plane[rows + beside].astype(np.int16), axis=1)) for beside in (1, 2, 3)]
-    sign, straight = np.sign(size), np.zeros(chain.size, dtype=np.bool_)
+    # Only the chains that passed everything above are looked up: a textured frame has a step at almost every pixel.
+    first = np.nonzero(chain)[0]
+    steps = first[:, None] + np.arange(3)
+    r, c, sign = rows[row[steps]], col[steps], np.sign(size[steps])
+    straight = np.zeros(first.size, dtype=np.bool_)
     for slope in (-1.0, -0.5, 0.0, 0.5, 1.0):
-        here = np.ones(size.size, dtype=np.bool_)
-        for beside, other in enumerate(others, start=1):
-            at = col + round(slope * beside)
-            near_it = [other[row, np.clip(at + nudge, 0, other.shape[1] - 1)] == sign for nudge in (-1, 0, 1)]
-            here &= near_it[0] | near_it[1] | near_it[2]
-        straight |= here[:-2] & here[1:-1] & here[2:]
-    chain &= straight
+        here = np.ones(steps.shape, dtype=np.bool_)
+        for beside in (1, 2, 3):
+            at = c + round(slope * beside)
+            near_it = np.zeros(steps.shape, dtype=np.bool_)
+            for nudge in (-1, 0, 1):
+                x = np.clip(at + nudge, 0, plane.shape[1] - 2)
+                near_it |= np.sign(plane[r + beside, x + 1].astype(np.int16) - plane[r + beside, x]) == sign
+            here &= near_it
+        straight |= here.all(axis=1)
+    chain[first] = straight
     inside = np.zeros(gap.size, dtype=np.bool_)
     inside[:-1] |= chain
     inside[1:] |= chain
