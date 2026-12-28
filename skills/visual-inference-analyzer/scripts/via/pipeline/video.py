@@ -305,7 +305,12 @@ def _write_clip(images: Iterator[Image.Image], size: tuple[int, int], fps: float
     partial = out.with_name(f".{out.stem}.partial.mp4")
     command = [
         binary("ffmpeg"), "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{size[0]}x{size[1]}",
-        "-r", f"{fps:.6f}", "-i", "pipe:0", "-an", *encoder, "-pix_fmt", "yuv420p", f"file:{partial.resolve()}",
+        "-r", f"{fps:.6f}", "-i", "pipe:0", "-an",
+        # Convert with BT.709 and say so in the file: an untagged clip is read differently by each player,
+        # and the colours of a map are its values.
+        "-vf", "scale=out_color_matrix=bt709:out_range=tv", *encoder, "-pix_fmt", "yuv420p",
+        "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
+        f"file:{partial.resolve()}",
     ]
     with tempfile.TemporaryFile() as errors:
         process = subprocess.Popen(command, stdin=subprocess.PIPE, stderr=errors)

@@ -201,7 +201,7 @@ class PanelCanvas:
         self.font, self.small = load_font(14), load_font(11)
         lines = textwrap.wrap(note, max(20, (total - 16) // 7))
         legend_top = self.top + height + 23
-        self.note_top = legend_top + (18 if name in ("light_flow", "sharpness", "heatmap") else 1)
+        self.note_top = legend_top + (31 if name == "light_flow" else 18 if name in ("sharpness", "heatmap") else 1)
         full = self.note_top + 15 * len(lines) + 6
         self.size = (total + total % 2, full + full % 2)  # yuv420p needs even sides
         self.base = Image.new("RGB", self.size, _PANEL_BG)
@@ -210,10 +210,17 @@ class PanelCanvas:
         draw.text((8, 23), "original", fill=(148, 163, 184), font=self.small)
         draw.text((width + self.gap + 8, 23), "mapa", fill=(148, 163, 184), font=self.small)
         if name in ("light_flow", "sharpness"):
-            ramp = _LIGHT_FLOW_LUT[np.linspace(0, 255, min(256, total - 120)).astype(np.uint8)]
-            draw.text((8, legend_top), "fraco", fill=(203, 213, 225), font=self.small)
-            self.base.paste(Image.fromarray(np.repeat(ramp[None], 11, axis=0)), (48, legend_top + 1))
-            draw.text((54 + ramp.shape[0], legend_top), "forte", fill=(203, 213, 225), font=self.small)
+            ramp = _LIGHT_FLOW_LUT[np.linspace(0, 255, max(2, min(256, total - 150))).astype(np.uint8)]
+            low, high = ("escuro 0", "255 claro") if name == "light_flow" else ("fraca", "forte")
+            left = 16 + int(draw.textlength(low, font=self.small))
+            draw.text((8, legend_top), low, fill=(203, 213, 225), font=self.small)
+            self.base.paste(Image.fromarray(np.repeat(ramp[None], 11, axis=0)), (left, legend_top + 1))
+            draw.text((left + ramp.shape[0] + 8, legend_top), high, fill=(203, 213, 225), font=self.small)
+            if name == "light_flow":  # the colour is read as a number: mark where the quarters fall
+                for value in (64, 128, 192):
+                    x = left + round(value / 255 * (ramp.shape[0] - 1))
+                    draw.line((x, legend_top + 1, x, legend_top + 11), fill=(248, 250, 252))
+                    draw.text((x - 8, legend_top + 13), str(value), fill=(148, 163, 184), font=self.small)
         if name == "heatmap":
             x, step = 8, max(1, (total - 16) // len(TIERS))
             for label, color in TIERS:

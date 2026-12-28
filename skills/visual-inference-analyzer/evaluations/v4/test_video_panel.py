@@ -104,3 +104,31 @@ def test_wrong_panel_requests_are_refused(tmp_path, args, code):
     done = run_cli([*(tmp_path / "out" if a == "OUT" else a for a in args), "--json"])
     assert done.returncode == 1 and done.payload["error"]["code"] == code, done.stdout
     assert not (tmp_path / "out").exists()
+
+
+@needs_ffmpeg
+def test_the_panel_says_which_colour_matrix_it_used_and_used_it(tmp_path):
+    """A map's colours are its values: a player must not have to guess how to read them."""
+    colour = (200, 40, 90)
+    for index in range(4):
+        Image.fromarray(np.full((96, 160, 3), colour, dtype=np.uint8)).save(tmp_path / f"f{index:03d}.png")
+    clip = tmp_path / "clip.mp4"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", "-framerate", "10", "-i", str(tmp_path / "f%03d.png"),
+         "-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p", str(clip)], check=True)
+    read = _frames_of(clip, (160, 96))[0].astype(int)
+    out = tmp_path / "out"
+    assert run_cli(["--video", str(clip), "--panel", "light_flow", "--out-dir", str(out)]).returncode == 0
+    video = out / "clip_painel_light_flow.mp4"
+    stream = json.loads(subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "v", "-of", "json", "-show_entries",
+         "stream=width,height,color_space,color_primaries,color_transfer,color_range", str(video)],
+        check=True, capture_output=True).stdout)["streams"][0]
+    assert (stream["color_space"], stream["color_primaries"], stream["color_transfer"], stream["color_range"]) == (
+        "bt709", "bt709", "bt709", "tv")
+    raw = subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", str(video), "-frames:v", "1", "-vf", "scale=in_color_matrix=bt709:in_range=tv",
+         "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"], check=True, capture_output=True).stdout
+    shown = np.frombuffer(raw, dtype=np.uint8).reshape(stream["height"], stream["width"], 3).astype(int)
+    # The centre of the left half, which holds the original picture below the 40-pixel header.
+    assert np.abs(shown[40 + 48, 80] - read[48, 80]).max() <= 4
