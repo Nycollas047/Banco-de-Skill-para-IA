@@ -90,6 +90,7 @@ def test_panel_keeps_a_window_and_says_the_video_goes_on(tmp_path):
     assert any("goes on" in warning for warning in done.payload["warnings"])
 
 
+@needs_ffmpeg  # without it the whole capability is refused first, as capability_unavailable
 @pytest.mark.parametrize(
     "args, code",
     [
