@@ -1,13 +1,13 @@
 ================================================================================
-VISUAL INFERENCE ANALYZER v5.4.0 — GUIA PRATICO DE USO
+VISUAL INFERENCE ANALYZER v5.5.0 — GUIA PRATICO DE USO
 ================================================================================
 
 1. VISAO GERAL RAPIDA E REQUISITOS
 --------------------------------------------------------------------------------
-O Visual Inference Analyzer (v5.4.0) e uma ferramenta leve de diagnostico visual
+O Visual Inference Analyzer (v5.5.0) e uma ferramenta leve de diagnostico visual
 para jogos (3D realista, estilizado, pixel art, cel-shading, retro/low-poly),
 fotografias reais, ilustracoes e interfaces (UI/HUD), sem dependencia de IA
-pesada, OpenCV ou SciPy.
+pesada ou OpenCV. SciPy so entra para conferir uma imagem contra uma cena.
 
 O que ele faz:
 - Mede densidade espacial de detalhes em grade (8 faixas), zonas esparsas,
@@ -193,6 +193,38 @@ por "visual-inference-analyzer" caso tenha usado "pip install -e .".)
   # DIAGNOSTICO MEDICO; preserva >8-bit e aplica guarda de privacidade PHI):
   python3 scripts/analyze_visual_inference.py --radiograph rx_16bit.png --json
 
+--------------------------------------------------------------------------------
+NOVO NA 5.5 (EXPERIMENTAL): CENAS E TEXTURAS PARA GERADORES DE IMAGEM
+--------------------------------------------------------------------------------
+Precisa de:  pip install PyYAML scipy
+A VIA NAO gera imagem. Ela escreve o pedido e confere o que o gerador devolveu.
+Testado so com imagens sinteticas; nenhum gerador de verdade ainda.
+
+a) Cena: peca para a IA transformar sua ideia em cena.yaml e rode
+     python3 scripts/analyze_visual_inference.py --scenelang cena.yaml --out-dir rodada0
+   Gere a imagem com rodada0/prompt.txt. A IA marca onde cada coisa apareceu
+   (caixas.json) e voce roda
+     python3 scripts/analyze_visual_inference.py imagem.png --scenelang cena.yaml --boxes caixas.json --out-dir rodada1
+   Saem: imagem marcada, relatorio e prompt_proximo.txt com as correcoes.
+
+b) Textura que se repete: escreva textura.yaml
+     desc: "parede de pedra antiga com musgo"
+     material: {base: stone, finish: matte}
+     colors: ["#6b6a63", "#4d5a3a"]
+     style: "pintado a mao"
+     size: 1024x1024
+     repeat: both
+   Peca o prompt:
+     python3 scripts/analyze_visual_inference.py --texture-request textura.yaml
+   Confira a imagem gerada:
+     python3 scripts/analyze_visual_inference.py --texture-request textura.yaml --texture parede.png --out-dir t1
+   Para o video: t1/parede_mosaico.png (3x3, como o jogador veria) e
+   t1/parede_mosaico_marcado.png (emendas e manchas que se repetem marcadas).
+
+c) Imagem de referencia (paleta e luz):
+     python3 scripts/analyze_visual_inference.py referencia.png --scene-draft --out-dir ref
+
+
 
 4. RESUMO DE TODAS AS FLAGS CLI E DOS ARTEFATOS GERADOS
 --------------------------------------------------------------------------------
@@ -338,6 +370,10 @@ Tetos rigidos automaticos (o sistema NUNCA reporta High quando aplicavel):
 
 6. COMO EXECUTAR A SUITE DE TESTES AUTOMATIZADOS (PYTEST)
 --------------------------------------------------------------------------------
+Os testes (evaluations/) e as medicoes de desempenho (benchmarks/) ficam no
+repositorio do GitHub. O pacote .skill nao os leva, porque o claude.ai aceita no
+maximo 200 arquivos por skill. Para montar o pacote: python3 tools/package_skill.py saida.skill
+
 A suite e 100% deterministica e gera todas as imagens sinteticas em tempo de
 execucao (sem depender de capturas externas):
 
@@ -353,7 +389,7 @@ Para executar categorias especificas:
   pytest -v evaluations/stress/        # 4K, banners extremos, 8x8 e streaming
   pytest -v evaluations/calibration/   # Gabarito de regressao v2.1 (ondas 1 e 2)
 
-Resultado esperado na v5.4.0: nenhum teste falha. Sem FFmpeg, alguns testes de
+Resultado esperado na v5.5.0: nenhum teste falha. Sem FFmpeg, alguns testes de
 video e audio podem ser pulados.
 
 No GitHub (.github/workflows/via.yml) os testes rodam sozinhos a cada envio:

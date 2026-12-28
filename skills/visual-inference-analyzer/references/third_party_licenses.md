@@ -1,7 +1,7 @@
 # Licenças de terceiros
 
 Lidas dos metadados dos pacotes instalados em um ambiente limpo (2026-12-24). A skill não redistribui
-nenhum deles: o usuário os instala pelo próprio gerenciador de pacotes. A única exceção são as tabelas de cor abaixo.
+nenhum destes pacotes: o usuário os instala pelo próprio gerenciador de pacotes. O que vai dentro do pacote são as tabelas de cor e a cópia do SceneLang, descritas abaixo.
 
 | Pacote | Versão testada | Licença declarada | Uso |
 |---|---|---|---|
@@ -9,8 +9,22 @@ nenhum deles: o usuário os instala pelo próprio gerenciador de pacotes. A úni
 | Pillow | 13.0.0 | MIT-CMU | obrigatório |
 | pytest | 9.1.1 e 9.2.0 | MIT | só testes |
 
-PyYAML (MIT, declarado pelo projeto; não testado nesta versão) só é importado se `--goals` receber um
-arquivo `.yaml`; não é requisito.
+## Dependências opcionais das cenas e texturas
+
+| Pacote | Versão testada | Licença declarada | Uso |
+|---|---|---|---|
+| PyYAML | 6.0.3 | MIT | ler cenas e pedidos de textura; `--goals` em `.yaml` |
+| SciPy | 1.18.1 | BSD-3-Clause | conferir uma imagem contra a cena (usado pelo SceneLang) |
+
+O restante da VIA não importa nenhum dos dois.
+
+## Código de terceiros incluído no pacote
+
+| Pasta | Origem | Commit | Licença |
+|---|---|---|---|
+| `scripts/vendor/scenelang/` | [SceneLang](https://github.com/Nycollas047/scenelang-linguagem-de-cena-), do próprio autor desta skill | `c3ff371` | [MIT](../scripts/vendor/SCENELANG_LICENSE) |
+
+Cópia sem alterações, com o hash de cada arquivo em `scripts/vendor/VENDORED.json`.
 
 `pyproject.toml` não fixa versões. Dependências transitivas do pytest não foram listadas (não vão para a
 execução). Toda dependência nova deve entrar aqui antes de ser usada.

@@ -12,12 +12,13 @@ description: >-
   project decisions without heavy AI dependencies. Also reads art direction (light,
   color, composition, mood as a hypothesis) and suggests visual resources for a game
   scene, such as bounce light, materials, animation and composition, and builds an analogous color
-  guide with ready shader values.
+  guide with ready shader values. For image generators: writes scene
+  prompts, checks the result and texture seams.
 ---
 
 # Visual Inference Analyzer
 
-Version 5.4.0 · Lightweight pure NumPy + Pillow perceptual QA, 5-layer diagnostics, and validated A/B fidelity
+Version 5.5.0 · Lightweight pure NumPy + Pillow perceptual QA, 5-layer diagnostics, and validated A/B fidelity
 
 Separate **objective pixel measurements** from **human perceptual inference**, execute only the analyzers and maps needed, and translate corroborated signals into concrete project decisions (`P0 / P1 / P2`). Never soften real defects with polite filler, never misread intentional art style as a bug, and never claim `High` confidence when input data or context is insufficient.
 
@@ -117,6 +118,15 @@ python3 ./scripts/analyze_visual_inference.py a.png b.png --plan         # what 
 **Input integrity and structure (opt-in):** `--analyzers all,integrity,structure` looks for traces of resampling, few tonal levels, overlay-like marks, hard stair steps and black bars, and maps noise (`noise_map`), local complexity (`complexity_map`) and edge kinds (`edge_types`). These are traces and heuristics: overlay boxes can flag scene content, a smooth upscale can go unnoticed, and edge kinds do not identify objects. Read [inspection_and_regions.md](./references/inspection_and_regions.md).
 
 **Region proposals and history:** `--propose-regions DIR` writes color-based proposals (not object detection) to edit and pass to `--regions`. In A/B with `--regions`, `located_in_candidate` says where each region's content moved. `--multiscene-history file.json` keeps the figures of each run and reports the change.
+
+## Scenes and textures for image generators (experimental)
+
+When the person wants to **generate** an image or a texture, or asks why a generated one missed what they
+asked for, read [scenes_and_textures.md](./references/scenes_and_textures.md). You write the scene from their
+idea; `--scenelang scene.yaml` prints the prompt; with the generated picture and the boxes **you** marked by
+looking at it, it says which rules were met and writes the next round. `--texture` / `--texture-request` check
+whether a surface repeats without a seam and show it 3×3. VIA generates nothing. Never mark a box by copying
+the requested one, and never report a rule without instrument or box as met.
 
 ## Video and sequences
 

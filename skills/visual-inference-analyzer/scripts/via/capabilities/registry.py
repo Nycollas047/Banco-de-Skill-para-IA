@@ -31,6 +31,10 @@ INPUT_KINDS = {
     "av": "--video with --audio or --av-sync",
     "replay_dir": "--replay-dir",
     "replay_plan": "--replay-render",
+    "scene_file": "--scenelang",
+    "scene_image": "--scenelang with the generated image",
+    "reference": "--scene-draft with one image",
+    "texture": "--texture with images, or --texture-request",
 }
 COST_TIERS = ("low", "medium", "high", "optional_heavy")
 
@@ -480,6 +484,70 @@ CAPABILITIES: tuple[Capability, ...] = (
         ),
     ),
     Capability(
+        name="scene_plan",
+        category="generation",
+        purpose="Validate a SceneLang scene and write its prompt, guide image and box request",
+        inputs=("scene_file",),
+        outputs=("prompt", "guide", "box_request"),
+        cost_tier="low",
+        runner="via.bridge.scene:run",
+        version="5.5.0",
+        maturity="experimental",
+        requirements=("module:numpy", "module:PIL", "module:yaml"),
+        limitations=(
+            "A prompt states what was asked; no generator is bound to obey it.",
+        ),
+    ),
+    Capability(
+        name="scene_check",
+        category="generation",
+        purpose="Check a generated picture against its SceneLang scene, per element, and write the next prompt",
+        inputs=("scene_image",),
+        outputs=("checks", "elements", "next_prompt"),
+        cost_tier="medium",
+        runner="via.bridge.scene:run",
+        version="5.5.0",
+        maturity="experimental",
+        requirements=("module:numpy", "module:PIL", "module:yaml", "module:scipy"),
+        limitations=(
+            "Positions are as good as the boxes marked by the caller; VIA does not recognise objects.",
+            "Boxes are rectangles, so measures include background inside them.",
+            "Needs SciPy, which SceneLang uses to measure pictures.",
+        ),
+    ),
+    Capability(
+        name="scene_draft",
+        category="generation",
+        purpose="Read colors and light of a reference picture as fields to paste into a SceneLang scene",
+        inputs=("reference",),
+        outputs=("draft_yaml",),
+        cost_tier="low",
+        runner="via.bridge.draft:run",
+        version="5.5.0",
+        maturity="experimental",
+        requirements=("module:numpy", "module:PIL", "module:yaml"),
+        limitations=(
+            "Mood is a hypothesis from light and color, never the intention of the author.",
+        ),
+    ),
+    Capability(
+        name="texture_check",
+        category="generation",
+        purpose="Ask for a repeatable surface and check seams, uneven brightness, frames and repeated spots",
+        inputs=("texture",),
+        outputs=("prompt", "seam", "brightness", "spots", "mosaic"),
+        cost_tier="low",
+        runner="via.pipeline.texture:run",
+        version="5.5.0",
+        maturity="experimental",
+        requirements=("module:numpy", "module:PIL", "module:yaml"),
+        limitations=(
+            "Thresholds were checked on synthetic surfaces only.",
+            "A broken rhythm (a shorter brick) shows only in the mosaic.",
+            "No normal or roughness maps.",
+        ),
+    ),
+    Capability(
         name="radiograph",
         category="radiography",
         purpose="Tonal, contrast, noise and blur reference for calibrating radiograph display",
@@ -687,6 +755,11 @@ def plan(
         "av": has_video and (has_audio or has_av_sync),
         "replay_dir": has_replay_dir,
         "replay_plan": has_replay_plan,
+        # these run alone, before image planning (see cli._scene_tool)
+        "scene_file": False,
+        "scene_image": False,
+        "reference": False,
+        "texture": False,
     }
     selected: dict[str, str] = {}
     conditional: dict[str, str] = {}

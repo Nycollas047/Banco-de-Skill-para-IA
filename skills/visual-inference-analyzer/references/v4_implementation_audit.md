@@ -435,3 +435,24 @@ Achados durante o desenvolvimento, corrigidos antes da entrega: som se deslocand
 
 Limites: só gravações e logs sintéticos; nenhuma gravação real do OBS nem log real do MangoHud; o texto da tela
 não foi avaliado por espectadores; HDR recusado; acima de 60 FPS o replay mostra 60.
+
+## Versão 5.5.0 (2026-12-27): cenas e texturas para geradores de imagem (SceneLang)
+
+| Item | Situação |
+|---|---|
+| Cópia sem alterações do SceneLang `c3ff371` em `scripts/vendor/`, com hashes | implementado, testado |
+| `--scenelang`: prompt, guia e pedido de caixas; conferência da imagem; próxima rodada | implementado, testado; experimental |
+| `--scene-draft`: paleta e luz de uma imagem de referência | implementado, testado; experimental |
+| `--texture` / `--texture-request`: emenda, luz desigual, moldura, manchas, mosaico 3x3 | implementado, testado; experimental |
+| Teste com um gerador de imagem de verdade | não feito |
+| Mapas normal, roughness ou altura | planejado, sem data |
+
+Achados durante o desenvolvimento, corrigidos antes da entrega: regra de destaque culpando vizinhos pelo fundo
+claro; elemento ausente sem falha nem pedido de inclusão; 17 s e 1,4 GB numa conferência 4K (agora 2 s e 345 MB,
+com medidas em cópia de 1600 px); dependência do SciPy não declarada.
+
+Achado no SceneLang, não alterado aqui: a concordância transforma "coberto de musgo" em "coberta de musga" para
+materiais femininos.
+
+Limites: imagens só sintéticas; caixas são retângulos e quem as marca é o modelo ou a pessoa; os limiares de
+emenda são heurísticos; ritmo quebrado sem degrau de cor só se vê no mosaico.

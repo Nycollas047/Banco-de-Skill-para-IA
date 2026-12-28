@@ -464,6 +464,29 @@ def _build_parser() -> _StructuredArgumentParser:
         "--sync-refine", action="store_true",
         help="Refine the marked offset by the uneven pacing seen in repeated frames; refused when there is no signal.",
     )
+    scene_tools = parser.add_argument_group("scenes and textures for image generators (SceneLang)")
+    scene_tools.add_argument(
+        "--scenelang", action=_Once, type=Path, default=None, metavar="SCENE.yaml",
+        help="Scene written in SceneLang. Alone: prompt, guide and box request. With the generated image: check it.",
+    )
+    scene_tools.add_argument(
+        "--boxes", action=_Once, type=Path, default=None, metavar="FILE.json",
+        help="With --scenelang and an image: where each element appeared, as fractions [x, y, width, height].",
+    )
+    scene_tools.add_argument(
+        "--previous-round", action=_Once, type=Path, default=None, metavar="cena_relatorio.json",
+        help="With --scenelang and an image: say what was fixed or broke since that report.",
+    )
+    scene_tools.add_argument(
+        "--scene-draft", action="store_true", help="Read colors and light of one reference image as scene fields."
+    )
+    scene_tools.add_argument(
+        "--texture", action="store_true", help="Check whether the image(s) repeat side by side without a visible seam."
+    )
+    scene_tools.add_argument(
+        "--texture-request", action=_Once, type=Path, default=None, metavar="REQUEST.yaml",
+        help="A repeatable surface to ask a generator for; prints the prompt, or checks images against it.",
+    )
     replay = parser.add_argument_group("replay studio (16:9 replay from a recording and, optionally, its log)")
     replay.add_argument(
         "--replay-dir", action=_Once, type=Path, default=None, metavar="DIR",
@@ -559,6 +582,44 @@ def _make_plan(args: argparse.Namespace, analyzers: set[str], is_default_all: bo
         has_replay_dir=args.replay_dir is not None,
         has_replay_plan=args.replay_render is not None,
     )
+
+
+# Options the scene and texture tools accept; anything else set beside them is refused, never ignored.
+_SCENE_TOOL_OPTIONS = {"images", "scenelang", "boxes", "previous_round", "scene_draft", "texture", "texture_request",
+                       "out_dir", "overwrite", "json", "mood"}
+
+
+def _scene_tool(args: argparse.Namespace) -> str | None:
+    """The capability a scene or texture request selects, or None for the image analysis."""
+    chosen = [
+        name for name, used in (
+            ("scene_check", args.scenelang is not None),
+            ("scene_draft", args.scene_draft),
+            ("texture_check", args.texture or args.texture_request is not None),
+        ) if used
+    ]
+    if not chosen:
+        for flag, value in (("--boxes", args.boxes), ("--previous-round", args.previous_round)):
+            if value is not None:
+                raise ValidationError("unsupported_option", f"{flag} needs --scenelang.")
+        return None
+    if len(chosen) > 1:
+        raise ValidationError("unsupported_option", "Use one of --scenelang, --scene-draft or --texture at a time.")
+    defaults = vars(_build_parser().parse_args([]))
+    extra = sorted(k for k, v in vars(args).items() if k not in _SCENE_TOOL_OPTIONS and v != defaults.get(k))
+    if extra:
+        flags = ", ".join("--" + k.replace("_", "-") for k in extra)
+        raise ValidationError("unsupported_option", f"Not used with scenes or textures: {flags}.")
+    if args.mood is not None and chosen[0] != "scene_draft":
+        raise ValidationError("unsupported_option", "--mood needs --scene-draft here.")
+    args.mood_name = None
+    if args.mood is not None:
+        from via.art_direction import parse_mood
+
+        args.mood_name = parse_mood(args.mood)
+    if chosen[0] == "scene_check" and not args.images:
+        return "scene_plan"
+    return chosen[0]
 
 
 def _check_frames_alone(args: argparse.Namespace) -> None:
@@ -1056,6 +1117,19 @@ def _run(args: argparse.Namespace) -> int:
         return run_palette(args, _build_parser())
     if args.base_color is not None:
         raise ValidationError("unsupported_option", "--base-color needs --palette.")
+    bridge = _scene_tool(args)
+    if bridge is not None:
+        result = registry.load(bridge)(args)
+        payload = {"version": __version__, **result}
+        if args.json or "summary_pt" not in result:
+            print(dumps_strict_json(payload))
+        else:
+            print("\n".join([*result["summary_pt"], *(f"Aviso: {w}" for w in result["warnings"]),
+                             *(f"Arquivo: {f}" for f in result["files"])]))
+            for key in ("prompt", "next_prompt"):
+                if key in result and args.out_dir is None:
+                    print(f"\n--- {key} ---\n{result[key]}")
+        return 0
     if args.fps_process is not None and args.fps_csv is None:
         raise ValidationError("unsupported_option", "--fps-process needs --fps-csv.")
     _check_replay(args)
@@ -1298,7 +1372,7 @@ def run_cli(argv: Sequence[str] | None = None) -> int:
     """Execute the Visual Inference Analyzer CLI and map every failure to a structured error."""
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     wants_json = any(a in raw_argv for a in ("--json", "--summary", "--list-capabilities", "--list-claims", "--plan")) or any(
-        a.startswith(("--replay", "--approve", "--verify", "--answer", "--from-report", "--query", "--frames", "--video", "--motion", "--probe-only", "--audio", "--av-sync")) for a in raw_argv
+        a.startswith(("--scenelang", "--scene-draft", "--texture", "--boxes", "--previous-round", "--replay", "--approve", "--verify", "--answer", "--from-report", "--query", "--frames", "--video", "--motion", "--probe-only", "--audio", "--av-sync")) for a in raw_argv
     )
 
     try:
