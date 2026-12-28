@@ -10,8 +10,9 @@ b) Imagem gerada para mapas de textura (cor, altura, normal, rugosidade):
     python3 scripts/analyze_visual_inference.py --texture-convert parede.png --out-dir mapas
    Altura e normal sao estimativas pelo brilho; rugosidade e um palpite.
 c) Um item por problema, para o modelo nao dizer que terminou antes da hora:
-    python3 scripts/analyze_visual_inference.py workspace start PASTA --only-items
-    python3 scripts/analyze_visual_inference.py workspace item add PASTA "P1: ..."
+    python3 scripts/workspace.py start PASTA --name "Meu jogo" --goal "o que voce quer" --only-items
+    python3 scripts/workspace.py item PASTA add "P1: primeiro problema" "P2: segundo"
+    python3 scripts/workspace.py finish PASTA     (recusa enquanto houver item aberto)
    Detalhes em references/workspace.md.
 
 ================================================================================
