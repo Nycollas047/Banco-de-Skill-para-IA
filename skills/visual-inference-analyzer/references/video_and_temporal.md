@@ -123,6 +123,26 @@ provável ou quando a imagem se desloca dentro do tempo de uma região. O arquiv
 player não precise adivinhar as cores do mapa. Medido numa VM Linux de 2 núcleos, 240 quadros de um
 trailer a 640 px, sete mapas: 35 s e 135 MB de pico no maior processo.
 
+## Comparar dois trechos (`--compare-start`, `--compare-video`)
+
+```
+trecho 1 (--video-start) ──┐                      ┌──> vídeo 2x2: originais em cima, mapas embaixo
+                           ├─ mesma escala e corte ┼──> gráfico das regiões: cheia = 1, tracejada = 2
+trecho 2 (--compare-*) ────┘                      └──> JSON: brilho, cor média e vermelho ÷ azul por região
+```
+
+```bash
+# o mesmo lugar em dois momentos do mesmo vídeo (a varredura sugere o comando quando acha um par)
+python3 scripts/analyze_visual_inference.py --video jogo.mp4 --panel light_flow --video-start 104 --compare-start 114 --video-max-frames 70 --regions r.json --out-dir ab
+# duas capturas (antes e depois de um ajuste)
+python3 scripts/analyze_visual_inference.py --video antes.mp4 --panel light_flow --compare-video depois.mp4 --out-dir ab
+```
+
+Os quadros são pareados pelo tempo desde o começo de cada trecho, não pelo que mostram. O mesmo retângulo vale
+nos dois lados; `"rect_2": [x, y, largura, altura]` dá outro lugar no trecho 2. `from_s` e `to_s` são recusados.
+Proporções de tela diferentes são recusadas e enquadramentos que não parecem iguais são avisados. A diferença
+medida não diz por que mudou: luz, hora do jogo, compressão e captura mexem no mesmo número.
+
 ## Antes de concluir
 
 | Hipótese | Evidência ainda necessária |

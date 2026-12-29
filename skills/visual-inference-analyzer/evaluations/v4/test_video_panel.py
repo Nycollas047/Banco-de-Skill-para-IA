@@ -271,3 +271,98 @@ def test_the_scan_refuses_options_it_would_ignore(tmp_path):
     for extra in (["--panel", "light_flow"], ["--video-max-frames", "10"], ["--check-hdr"]):
         done = run_cli(["--video", video, "--scan", "--out-dir", tmp_path / "out", *extra, "--json"])
         assert done.returncode == 1 and done.payload["error"]["code"] == "unsupported_option", done.stdout
+
+
+def _flat(folder: Path, name: str, colours: list[tuple[int, int, int]], scale: int = 1, shift: int = 0, rows: int = 96) -> Path:
+    """One place (blocks along the top) with one known colour below; ``shift`` moves the block grid: another place."""
+    where = folder / name
+    where.mkdir()
+    frames = []
+    for colour in colours:
+        frame = np.roll(_scene(1), (shift, shift), axis=(0, 1))[:rows]
+        frame[48:] = colour
+        frames.append(np.repeat(np.repeat(frame, scale, axis=0), scale, axis=1))
+    return _encode(where, frames)
+
+
+def _compare(video: Path, out: Path, *extra: object):
+    return run_cli(["--video", video, "--panel", "light_flow", "--out-dir", out, "--json", *extra])
+
+
+@needs_ffmpeg
+def test_a_comparison_measures_the_same_rectangle_on_both_windows(tmp_path):
+    video = _flat(tmp_path, "v", [(200, 100, 50)] * 10 + [(50, 100, 200)] * 10)
+    regions = tmp_path / "r.json"
+    regions.write_text('{"regions": [{"name": "chao", "rect": [20, 60, 30, 30]}]}', encoding="utf-8")
+    done = _compare(video, tmp_path / "out", "--compare-start", "1.0", "--video-max-frames", "10", "--regions", regions)
+    assert done.returncode == 0, done.stdout + done.stderr
+    result = done.payload
+    (region,) = result["regions"]
+    assert region["window_1"]["mean_rgb"] == pytest.approx([200, 100, 50], abs=2)
+    assert region["window_2"]["mean_rgb"] == pytest.approx([50, 100, 200], abs=2)
+    assert region["window_1"]["red_over_blue"] == pytest.approx(4.0, abs=0.15)
+    assert region["window_2"]["red_over_blue"] == pytest.approx(0.25, abs=0.02)
+    assert region["luma_change"] == pytest.approx(
+        region["window_2"]["mean_luma_0_255"] - region["window_1"]["mean_luma_0_255"], abs=0.02)
+    assert result["source"]["frames"] == 10
+    view = result["views"]["light_flow"]
+    assert len(view["values_window_1"]) == len(view["values_window_2"]) == 10
+    names = sorted(p.name for p in (tmp_path / "out").iterdir())
+    assert names == ["clip_comparacao.json", "clip_comparacao_light_flow.mp4", "clip_comparacao_light_flow_quadros.png"]
+
+
+@needs_ffmpeg
+def test_a_second_file_can_have_its_own_rectangle_and_another_place_is_warned_about(tmp_path):
+    first = _flat(tmp_path, "a", [(90, 90, 90)] * 8)
+    second = _flat(tmp_path, "b", [(90, 90, 90)] * 5, scale=2, shift=4)  # shorter, larger, another place
+    regions = tmp_path / "r.json"
+    regions.write_text('{"regions": [{"name": "alvo", "rect": [20, 60, 10, 10], "rect_2": [70, 70, 10, 10]}]}', encoding="utf-8")
+    done = _compare(first, tmp_path / "out", "--compare-video", second, "--regions", regions)
+    assert done.returncode == 0, done.stdout + done.stderr
+    result = done.payload
+    assert result["source"]["frames"] == 5 and result["source"]["width"] == 160
+    said = " ".join(result["warnings"])
+    assert "durações diferentes" in said and "não parecem o mesmo enquadramento" in said
+    assert result["framing_edge_correlation"] < 0.55
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("extra, regions, code", [
+    (["--compare-start", "0"], '{"regions": [{"name": "a", "rect": [1, 1, 9, 9], "to_s": 1}]}', "invalid_regions"),
+    (["--compare-start", "0"], '{"regions": [{"name": "a", "rect": [1, 1, 9, 9], "rect_2": [95, 1, 9, 9]}]}', "invalid_regions"),
+    ([], '{"regions": [{"name": "a", "rect": [1, 1, 9, 9], "rect_2": [1, 1, 9, 9]}]}', "invalid_regions"),
+    (["--compare-start", "-1"], None, "bad_video_start"),
+    (["--compare-video", "WIDE"], None, "compare_aspect_mismatch"),
+])
+def test_a_comparison_refuses_what_it_cannot_do(tmp_path, extra, regions, code):
+    video = _flat(tmp_path, "v", [(90, 90, 90)] * 6)
+    wide = _flat(tmp_path, "w", [(90, 90, 90)] * 6, rows=64)
+    if regions:
+        (tmp_path / "r.json").write_text(regions, encoding="utf-8")
+        extra = [*extra, "--regions", tmp_path / "r.json"]
+    done = _compare(video, tmp_path / "out", *(wide if a == "WIDE" else a for a in extra))
+    assert done.returncode == 1 and done.payload["error"]["code"] == code, done.stdout
+    assert not (tmp_path / "out").exists()
+
+
+@needs_ffmpeg
+def test_compare_options_need_the_panel(tmp_path):
+    video = _flat(tmp_path, "v", [(90, 90, 90)] * 6)
+    done = run_cli(["--video", video, "--compare-start", "0", "--json"])
+    assert done.returncode == 1 and done.payload["error"]["code"] == "unsupported_option", done.stdout
+
+
+@needs_ffmpeg
+def test_rect_2_moves_the_rectangle_on_the_second_side_only(tmp_path):
+    frame = np.zeros((96, 160, 3), dtype=np.uint8)
+    frame[:, :80], frame[:, 80:] = (180, 90, 45), (30, 60, 120)
+    where = tmp_path / "v"
+    where.mkdir()
+    video = _encode(where, [frame] * 6)
+    regions = tmp_path / "r.json"
+    regions.write_text('{"regions": [{"name": "alvo", "rect": [10, 40, 20, 20], "rect_2": [70, 40, 20, 20]}]}', encoding="utf-8")
+    done = _compare(video, tmp_path / "out", "--compare-start", "0", "--regions", regions)
+    assert done.returncode == 0, done.stdout + done.stderr
+    (region,) = done.payload["regions"]
+    assert region["window_1"]["mean_rgb"] == pytest.approx([180, 90, 45], abs=2)
+    assert region["window_2"]["mean_rgb"] == pytest.approx([30, 60, 120], abs=2)

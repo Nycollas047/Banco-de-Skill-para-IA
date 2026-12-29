@@ -286,8 +286,12 @@ def _panel_views(text: str) -> list[str]:
     return list(dict.fromkeys(names))
 
 
-def _panel_region_specs(path: Path) -> list[dict[str, Any]]:
-    """The regions file of --regions, where each entry may also say from when to when it counts."""
+def _panel_region_specs(path: Path, window: int = 0) -> list[dict[str, Any]]:
+    """The regions file of --regions, where each entry may also say from when to when it counts.
+
+    ``window`` 0 is the single panel; 1 and 2 are the two sides of a comparison, where ``rect_2`` moves a
+    rectangle on the second side (a character that stands elsewhere there).
+    """
     import json
 
     from via.analyzers.semantic_roi import load_regions
@@ -306,6 +310,18 @@ def _panel_region_specs(path: Path) -> list[dict[str, Any]]:
         ):
             raise ValidationError("invalid_regions", f"Region {spec['name']!r}: from_s and to_s are video seconds, to_s after from_s.")
         spec.update(letter=letter, from_s=float(first), to_s=None if last is None else float(last))
+        if "rect_2" in item:
+            if not window:
+                raise ValidationError("invalid_regions", f"Region {spec['name']!r}: rect_2 is for a comparison (--compare-start).")
+            try:
+                x, y, w, h = (float(v) for v in item["rect_2"])
+            except (TypeError, ValueError):
+                raise ValidationError("invalid_regions", f"Region {spec['name']!r}: rect_2 is [x, y, width, height] in percent.") from None
+            if not (0 <= x and 0 <= y and w > 0 and h > 0 and x + w <= 100.001 and y + h <= 100.001):
+                raise ValidationError("invalid_regions", f"Region {spec['name']!r}: rect_2 must stay inside 0..100 percent.")
+            if window == 2:
+                spec.pop("mask_path", None)
+                spec.update(polygon=[(x, y), (x + w, y), (x + w, y + h), (x, y + h)], rect=(x, y, w, h))
     return specs
 
 
@@ -342,23 +358,30 @@ def _measure_regions(specs: list[dict[str, Any]], frames: Iterator[np.ndarray], 
         for i, (spec, mask) in enumerate(zip(specs, masks)):
             inside = seconds_now >= spec["from_s"] - 1e-3 and (spec["to_s"] is None or seconds_now <= spec["to_s"] + 1e-3)
             spec["values"].append(round(float(luma[mask].mean()) * 255.0, 2) if inside else None)
+            if inside:
+                spec["rgb_sum"] = spec.get("rgb_sum", 0.0) + rgb[mask].mean(axis=0)
             if inside and counted[i]:
                 if cut:
                     cuts[i].append(seconds_now)
                 moved[i] += shifted
             counted[i] += inside
         previous = luma
-    notes = []
+    said: dict[str, list[dict[str, Any]]] = {}  # the same sentence about several regions is written once
     for spec, times, shifts, count in zip(specs, cuts, moved, counted):
-        label = f"Região {spec['letter']} ({spec['name']})"
         if not count:
-            notes.append(f"{label}: nenhum quadro da janela cai no tempo dela.")
+            said.setdefault("nenhum quadro da janela cai no tempo dela.", []).append(spec)
         if times:
             shown = ", ".join(f"{t:.2f} s" for t in times[:4])
-            notes.append(f"{label}: corte provável ou mudança brusca em {shown}; antes e depois são cenas diferentes.")
+            said.setdefault(f"corte provável ou mudança brusca em {shown}; antes e depois são cenas diferentes.", []).append(spec)
         if shifts:
-            notes.append(f"{label}: a imagem se desloca em {shifts} de {count} quadros; o retângulo fica parado e pode medir outro lugar.")
-    return notes
+            said.setdefault(
+                f"a imagem se desloca em {shifts} de {count} quadros; o retângulo fica parado e pode medir outro lugar.", []
+            ).append(spec)
+    return [
+        (f"Região {who[0]['letter']} ({who[0]['name']})" if len(who) == 1 else "Regiões " + ", ".join(w["letter"] for w in who))
+        + f": {sentence}"
+        for sentence, who in said.items()
+    ]
 
 
 def _clip_cut(frames: Iterator[np.ndarray]) -> tuple[int, bool]:
@@ -412,6 +435,194 @@ def _write_clip(images: Iterator[Image.Image], size: tuple[int, int], fps: float
             partial.unlink(missing_ok=True)
 
 
+def _window(path: Path, start: float, count: int, width: int) -> dict[str, Any]:
+    """Size, rate and frame times of one window of one file."""
+    from via.analyzers.media_probe import frame_timestamps_ms, incomplete_warning, probe_video
+
+    info = probe_video(path)
+    notes: list[str] = []
+    origin = (info["container_start_time_s"] or 0.0) * 1000.0
+    every = [t for t in frame_timestamps_ms(path, notes) if t >= origin - 0.5]
+    times = [(t - origin) / 1000.0 for t in every if t >= origin + start * 1000.0 - 0.5][:count]
+    size = _target_size(info["width"], info["height"], width)
+    total = sum(1 for _ in video_frames(path, info, size, start, count))
+    if total < 2:
+        raise ValidationError("no_frames", f"Fewer than 2 frames at {start:g} s of {path.name}; check the start.")
+    warnings = [incomplete_warning(notes[0], info, len(every) or total)] if notes else []
+    if len(times) != total or times[-1] <= times[0]:
+        rate = float(info.get("average_fps") or info.get("nominal_fps") or 30.0)
+        times = [start + i / rate for i in range(total)]
+        warnings.append(f"{path.name}: no usable time stamps, times counted at the average frame rate.")
+    return {"path": path, "info": info, "size": size, "start": start, "times": times, "warnings": warnings}
+
+
+def _nearest(offsets: list[float], targets: list[float]) -> list[int]:
+    """For each target time the index of the closest frame; indices never go back."""
+    picks, j = [], 0
+    for target in targets:
+        while j + 1 < len(offsets) and abs(offsets[j + 1] - target) <= abs(offsets[j] - target):
+            j += 1
+        picks.append(j)
+    return picks
+
+
+def _run_compare(args: Any, views: list[str], grid: tuple[int, int]) -> dict[str, Any]:
+    """Two windows, paired by the time since each one started, with the same rectangles on both."""
+    from via.core import atomic_save_png, dumps_strict_json, to_luma
+    from via.ves.render import _encoder
+    from via.visualization.video_maps import PANEL_VIEWS, CompareCanvas, panel_view
+
+    other_path = args.compare_video or args.video
+    other_start = args.video_start if args.compare_start is None else args.compare_start
+    if not 0 <= other_start < float("inf"):
+        raise ValidationError("bad_video_start", "--compare-start is a number of seconds, 0 or more.")
+    one = _window(args.video, args.video_start, args.video_max_frames, args.video_width)
+    two = _window(other_path, other_start, args.video_max_frames, args.video_width)
+    ratio = (two["info"]["width"] / two["info"]["height"]) / (one["info"]["width"] / one["info"]["height"])
+    if abs(ratio - 1.0) > 0.02:
+        raise ValidationError("compare_aspect_mismatch", "The two videos have different shapes: the same rectangle would not "
+                              "mean the same place. Crop them to one shape first.")
+    size = one["size"]
+
+    offsets_one = [t - one["times"][0] for t in one["times"]]
+    offsets_two = [t - two["times"][0] for t in two["times"]]
+    length = min(offsets_one[-1], offsets_two[-1])
+    total = sum(1 for t in offsets_one if t <= length + 0.02)
+    offsets = offsets_one[:total]
+    picks_two = _nearest(offsets_two, offsets)
+    fps = (total - 1) / offsets[-1]
+
+    def side_one() -> Iterator[np.ndarray]:
+        source = video_frames(one["path"], one["info"], size, one["start"], args.video_max_frames)
+        for _ in range(total):
+            yield next(source)
+        source.close()
+
+    def side_two() -> Iterator[np.ndarray]:
+        source = video_frames(two["path"], two["info"], size, two["start"], args.video_max_frames)
+        frame, at = next(source), 0
+        for wanted in picks_two:
+            while at < wanted:
+                frame, at = next(source), at + 1
+            yield frame
+        source.close()
+
+    warnings: list[str] = [*one["warnings"], *two["warnings"]]
+    if abs(offsets_one[-1] - offsets_two[-1]) > 0.25:
+        warnings.append(f"Os trechos têm durações diferentes: comparados os primeiros {length:.1f} s de cada.")
+    if args.compare_video is not None:
+        warnings.append("Arquivos diferentes: compressão e brilho da captura também mudam os números.")
+    signatures = []
+    for frames in (side_one(), side_two()):
+        for index, rgb in enumerate(frames):
+            if index == total // 2:
+                small = Image.fromarray(rgb).resize(_target_size(size[0], size[1], _SCAN_WIDTH), Image.Resampling.BOX)
+                signatures.append(_edge_signature(to_luma(np.asarray(small))))
+    framing = round(float(np.sum(signatures[0] * signatures[1])), 2)
+    if framing < _SAME_FRAMING:
+        warnings.append(f"Os dois trechos não parecem o mesmo enquadramento (bordas {framing:.2f}): o mesmo retângulo "
+                        "pode apontar lugares diferentes.")
+
+    regions: list[dict[str, Any]] = []
+    others: list[dict[str, Any]] = []
+    if args.regions is not None:
+        regions, others = _panel_region_specs(args.regions, 1), _panel_region_specs(args.regions, 2)
+        if any(spec["from_s"] or spec["to_s"] is not None for spec in regions):
+            raise ValidationError("invalid_regions", "In a comparison the rectangles count in the whole window: drop from_s and to_s.")
+        for number, specs, frames in ((1, regions, side_one()), (2, others, side_two())):
+            warnings += [f"Trecho {number}. {note}" for note in _measure_regions(specs, frames, offsets, size)]
+
+    threshold = 0
+    if "binary_entropy" in views:  # one cut for both sides, or white would not mean the same
+        threshold, uniform = _clip_cut(rgb for frames in (side_one(), side_two()) for rgb in frames)
+        if uniform:
+            warnings.append("The windows have a single brightness level: the black-and-white view says nothing.")
+
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+    encoder = _encoder()
+    picks = sorted({round(i * (total - 1) / (_SHEET_FRAMES - 1)) for i in range(_SHEET_FRAMES)})
+    stem = args.video.stem or "video"
+    labels = tuple(
+        f"trecho {n}: {window['path'].name[:40] + ', ' if args.compare_video is not None else ''}a partir de "
+        f"{_clock(window['times'][0])}" for n, window in ((1, one), (2, two))
+    )
+    result: dict[str, Any] = {"mode": "video_compare", "files": [], "warnings": warnings, "views": {}, "summary_pt": []}
+    for name in views:
+        canvas = CompareCanvas(name, size, labels, regions or None, others or None, offsets)
+        values: list[tuple[list[float], list[float]]] = []
+        kept: list[Image.Image] = []
+
+        def images() -> Iterator[Image.Image]:
+            for index, pair in enumerate(zip(side_one(), side_two())):
+                drawn = [panel_view(name, rgb, cut=threshold, grid=grid) for rgb in pair]
+                numbers = tuple([round(v, 2) for v in item[1]] for item in drawn)
+                values.append(numbers)
+                image = canvas.frame(pair, (drawn[0][0], drawn[1][0]), offsets[index], index, numbers)
+                if index in picks:
+                    kept.append(image)
+                yield image
+
+        video = resolve_output_path(args.out_dir, f"{stem}_comparacao_{name}.mp4", args.overwrite)
+        _write_clip(images(), canvas.size, fps, encoder["options"], video)
+        sheet = Image.new("RGB", (canvas.size[0], canvas.size[1] * len(kept)))
+        for row, image in enumerate(kept):
+            sheet.paste(image, (0, row * canvas.size[1]))
+        still = atomic_save_png(sheet, resolve_output_path(args.out_dir, f"{stem}_comparacao_{name}_quadros.png", args.overwrite))
+        result["files"] += [str(video), str(still)]
+        means = [[round(float(np.mean(column)), 2) for column in zip(*(v[side] for v in values))] for side in (0, 1)]
+        result["views"][name] = {
+            "title_pt": PANEL_VIEWS[name][0], "unit_pt": PANEL_VIEWS[name][2], "video": video.name, "sheet": still.name,
+            "mean_window_1": means[0], "mean_window_2": means[1],
+            "values_window_1": [v[0] for v in values], "values_window_2": [v[1] for v in values],
+        }
+        shown = [" | ".join(f"{v:.1f}" for v in side) for side in means]
+        result["summary_pt"].append(
+            f"{PANEL_VIEWS[name][0]}: {PANEL_VIEWS[name][2]}, trecho 1 = {shown[0]}, trecho 2 = {shown[1]} -> {video.name}"
+        )
+
+    if regions:
+        result["regions"] = []
+        for first, second in zip(regions, others):
+            entry: dict[str, Any] = {"letter": first["letter"], "name": first["name"]}
+            for key, spec in (("window_1", first), ("window_2", second)):
+                red, green, blue = (spec["rgb_sum"] / total).tolist()
+                entry[key] = {
+                    "values": spec["values"], "mean_luma_0_255": round(float(np.mean(spec["values"])), 2),
+                    "mean_rgb": [round(red, 1), round(green, 1), round(blue, 1)],
+                    "red_over_blue": round(red / blue, 2) if blue >= 1.0 else None,
+                }
+            a, b = entry["window_1"], entry["window_2"]
+            entry["luma_change"] = round(b["mean_luma_0_255"] - a["mean_luma_0_255"], 2)
+            result["regions"].append(entry)
+            colour = ""
+            if a["red_over_blue"] is not None and b["red_over_blue"] is not None:
+                colour = f"; vermelho ÷ azul {a['red_over_blue']:.2f} e {b['red_over_blue']:.2f}"
+            result["summary_pt"].append(
+                f"Região {entry['letter']} ({entry['name']}): brilho {a['mean_luma_0_255']:.1f} e {b['mean_luma_0_255']:.1f} "
+                f"(diferença {entry['luma_change']:+.1f}){colour}"
+            )
+    result.update(
+        source={
+            "window_1": {"video": one["path"].name, "start_s": one["start"]},
+            "window_2": {"video": two["path"].name, "start_s": two["start"]},
+            "frames": total, "seconds": round(length, 3), "fps": round(fps, 4), "width": size[0], "height": size[1],
+        },
+        framing_edge_correlation=framing,
+        frames_in_sheet=picks,
+        black_white_cut=threshold if "binary_entropy" in views else None,
+        encoder={"name": encoder["video"], "license_note": encoder["license_note"]},
+        limits_pt=[
+            "Os trechos são pareados pelo tempo desde o início de cada um, não pelo que acontece neles.",
+            "Sem rect_2, o mesmo retângulo vale nos dois lados: confira nos quadros se apontam o mesmo lugar.",
+            "A diferença mostra o que mudou na imagem; não diz por que mudou nem qual lado está certo.",
+        ],
+    )
+    record = resolve_output_path(args.out_dir, f"{stem}_comparacao.json", args.overwrite)
+    record.write_text(dumps_strict_json(result) + "\n", encoding="utf-8")
+    result["files"].append(str(record))
+    return result
+
+
 def run_panel(args: Any) -> dict[str, Any]:
     """``--video X --panel VIEWS``: one side-by-side video per view, a sheet of frames and the numbers."""
     from via.analyzers.media_probe import frame_timestamps_ms, incomplete_warning, probe_video
@@ -433,6 +644,8 @@ def run_panel(args: Any) -> dict[str, Any]:
     if not 64 <= args.video_width <= 1920:
         raise ValidationError("bad_video_width", "--video-width goes from 64 to 1920.")
     grid = parse_grid(args.grid)
+    if args.compare_start is not None or args.compare_video is not None:
+        return _run_compare(args, views, grid)
 
     info = probe_video(args.video)
     size = _target_size(info["width"], info["height"], args.video_width)
@@ -762,6 +975,18 @@ def run_scan(args: Any) -> dict[str, Any]:
             summary.append(f"{label} {text}")
     if held:
         summary.append("O conteúdo se atualiza menos vezes que o vídeo (quadros repetidos a intervalos, como 30 em 60 fps).")
+    pairs = [
+        (abs(a["mean_luma_0_255"] - b["mean_luma_0_255"]), a, b)
+        for i, a in enumerate(still) for b in still[i + 1:]
+        if any(m["id"] == b["id"] for m in a["same_framing_as"])
+    ]
+    if pairs and max(p[0] for p in pairs) >= 10.0:
+        _, a, b = max(pairs, key=lambda p: p[0])
+        summary.append(
+            f"Mesmo lugar com brilho diferente (trechos {a['id']} e {b['id']}): --video-start {a['start_s']:.2f} "
+            f"--compare-start {b['start_s']:.2f} --video-max-frames {min(a['frames'], b['frames'], MAX_FRAMES_LIMIT)} "
+            "--panel light_flow"
+        )
     result["summary_pt"] = summary
 
     thumbs = [(s["id"], s["start_s"], s.pop("_thumb")) for s in still]

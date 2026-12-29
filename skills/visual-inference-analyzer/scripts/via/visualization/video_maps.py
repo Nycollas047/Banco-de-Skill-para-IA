@@ -195,18 +195,26 @@ _GRAPH_HEIGHT = 130
 
 
 class RegionGraph:
-    """Mean brightness of fixed regions over the whole window, drawn once; each frame only moves the cursor."""
+    """Mean brightness of fixed regions over the whole window, drawn once; each frame only moves the cursor.
 
-    def __init__(self, regions: list[dict], seconds: list[float], width: int, font) -> None:
-        self.regions, self.font = regions, font
+    With a second window (``other``), each region has a solid line (window 1) and a dotted one (window 2).
+    """
+
+    def __init__(self, regions: list[dict], seconds: list[float], width: int, font, other: list[dict] | None = None,
+                 title: str = "brilho médio de cada região (0..255), no trecho inteiro") -> None:
+        self.regions, self.font, self.other = regions, font, other
         self.left, self.right, self.plot_top = 34, width - 8, 34
         self.bottom = self.plot_top + _GRAPH_HEIGHT
         self.image = Image.new("RGB", (width, self.bottom + 18), _PANEL_BG)
         draw = ImageDraw.Draw(self.image)
-        draw.text((8, 2), "brilho médio de cada região (0..255), no trecho inteiro", fill=(203, 213, 225), font=font)
+        draw.text((8, 2), title, fill=(203, 213, 225), font=font)
         x = 8
-        for region, color in zip(regions, REGION_COLORS):
+        for place, (region, color) in enumerate(zip(regions, REGION_COLORS)):
             label = f"{region['letter']} {region['name']}"
+            if other is not None:
+                one, two = ([v for v in side["values"] if v is not None] for side in (region, other[place]))
+                if one and two:
+                    label += f": {np.mean(one):.0f} e {np.mean(two):.0f}"
             draw.text((x, 17), label, fill=color, font=font)
             x += int(draw.textlength(label, font=font)) + 16
         for level in (0, 64, 128, 192, 255):
@@ -223,6 +231,12 @@ class RegionGraph:
                 if len(run) > 1:
                     draw.line(run, fill=color, width=2)
                 run = []
+        for region, color in zip(other or [], REGION_COLORS):  # dashed: short strokes along the same curve
+            xs = [self._x(t) for t, v in zip(seconds, region["values"]) if v is not None]
+            ys = [self._y(v) for v in region["values"] if v is not None]
+            for start in range(int(xs[0]), int(xs[-1]), 14) if len(xs) > 1 else ():
+                points = np.arange(start, min(start + 8, xs[-1]) + 1)
+                draw.line(list(zip(points.tolist(), np.interp(points, xs, ys).tolist())), fill=color, width=2)
         draw.text((self.left, self.bottom + 3), f"{seconds[0]:.1f} s", fill=(148, 163, 184), font=font)
         draw.text((self.right - 44, self.bottom + 3), f"{seconds[-1]:.1f} s", fill=(148, 163, 184), font=font)
 
@@ -237,7 +251,7 @@ class RegionGraph:
         draw = ImageDraw.Draw(image)
         x = self._x(seconds)
         draw.line((x, self.plot_top, x, self.bottom), fill=(248, 250, 252))
-        for region, color in zip(self.regions, REGION_COLORS):
+        for region, color in zip([*self.regions, *(self.other or [])], [*REGION_COLORS[: len(self.regions)], *REGION_COLORS]):
             value = region["values"][index]
             if value is not None:
                 draw.ellipse((x - 3, self._y(value) - 3, x + 3, self._y(value) + 3), fill=color)
@@ -313,6 +327,72 @@ class PanelCanvas:
         ImageDraw.Draw(image).text(
             (8, self.caption_top), f"t = {seconds:.2f} s  quadro {index}  {self.unit}: {shown}", fill=(248, 250, 252), font=self.small
         )
+        return image
+
+
+class CompareCanvas:
+    """Two windows side by side: the frames on top, the same map of each below, one graph for both."""
+
+    def __init__(self, name: str, size: tuple[int, int], labels: tuple[str, str], regions: list[dict] | None,
+                 other: list[dict] | None, seconds: list[float]) -> None:
+        title, note, self.unit = PANEL_VIEWS[name]
+        width, height = size
+        self.width, self.gap, self.top = width, 8, 40
+        self.map_top = self.top + height + 6
+        total = width * 2 + self.gap
+        self.font, self.small = load_font(14), load_font(11)
+        self.caption_top = self.map_top + height + 5
+        legend_top = self.caption_top + 18
+        lines = textwrap.wrap(note, max(20, (total - 16) // 7))
+        note_top = legend_top + (31 if name == "light_flow" else 1)
+        full = note_top + 15 * len(lines) + 6
+        self.graph = (
+            RegionGraph(regions, seconds, total, self.small, other,
+                        "brilho médio por região (0..255): linha cheia = trecho 1, tracejada = trecho 2")
+            if regions else None
+        )
+        self.graph_top = full
+        if self.graph:
+            full += self.graph.image.height
+        self.size = (total + total % 2, full + full % 2)
+        self.base = Image.new("RGB", self.size, _PANEL_BG)
+        draw = ImageDraw.Draw(self.base)
+        draw.text((8, 4), f"{title}: comparação", fill=(248, 250, 252), font=self.font)
+        for side, label in enumerate(labels):
+            draw.text((side * (width + self.gap) + 8, 23), label, fill=(148, 163, 184), font=self.small)
+        if name == "light_flow":
+            ramp = _LIGHT_FLOW_LUT[np.linspace(0, 255, max(2, min(256, total - 150))).astype(np.uint8)]
+            left = 16 + int(draw.textlength("escuro 0", font=self.small))
+            draw.text((8, legend_top), "escuro 0", fill=(203, 213, 225), font=self.small)
+            self.base.paste(Image.fromarray(np.repeat(ramp[None], 11, axis=0)), (left, legend_top + 1))
+            draw.text((left + ramp.shape[0] + 8, legend_top), "255 claro", fill=(203, 213, 225), font=self.small)
+            for value in (64, 128, 192):
+                x = left + round(value / 255 * (ramp.shape[0] - 1))
+                draw.line((x, legend_top + 1, x, legend_top + 11), fill=(248, 250, 252))
+                draw.text((x - 8, legend_top + 13), str(value), fill=(148, 163, 184), font=self.small)
+        for row, line in enumerate(lines):
+            draw.text((8, note_top + 15 * row), line, fill=(203, 213, 225), font=self.small)
+
+    def frame(self, originals: tuple[np.ndarray, np.ndarray], views: tuple[np.ndarray, np.ndarray], seconds: float,
+              index: int, values: tuple[list[float], list[float]]) -> Image.Image:
+        image = self.base.copy()
+        for side, (original, view) in enumerate(zip(originals, views)):
+            x = side * (self.width + self.gap)
+            image.paste(Image.fromarray(original), (x, self.top))
+            image.paste(Image.fromarray(view), (x, self.map_top))
+        if self.graph:
+            image.paste(self.graph.at(seconds, index), (0, self.graph_top))
+            draw = ImageDraw.Draw(image)
+            self.graph.outline(draw, index, self.top)
+            shifted = [{**r, "points": [(x + self.width + self.gap, y) for x, y in r["points"]]} for r in self.graph.other or []]
+            keep, self.graph.regions = self.graph.regions, shifted
+            self.graph.outline(draw, index, self.top)
+            self.graph.regions = keep
+        draw = ImageDraw.Draw(image)
+        for side, numbers in enumerate(values):
+            shown = " | ".join(f"{value:.1f}" for value in numbers)
+            draw.text((side * (self.width + self.gap) + 8, self.caption_top), f"{self.unit}: {shown}",
+                      fill=(248, 250, 252), font=self.small)
         return image
 
 

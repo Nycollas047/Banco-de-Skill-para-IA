@@ -7,7 +7,7 @@ from pathlib import Path
 
 from via.core import ValidationError, ensure_not_input
 
-_FILE_INPUTS = (
+_FILE_INPUTS = ("compare_video", 
     "fps_csv", "radiograph", "video", "timestamps", "regions", "goals", "from_report", "gpu_passes",
     "multiscene_targets", "multiscene_baseline", "replay_info", "replay_render",
     "scenelang", "boxes", "previous_round", "texture_request",

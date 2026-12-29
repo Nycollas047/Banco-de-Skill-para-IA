@@ -470,6 +470,14 @@ def _build_parser() -> _StructuredArgumentParser:
         "light_flow,binary_entropy,sharpness,keypoints,heatmap,edges,clipping.",
     )
     video.add_argument(
+        "--compare-start", type=float, default=None, metavar="S",
+        help="With --panel: compare the window at --video-start with another at this second, side by side.",
+    )
+    video.add_argument(
+        "--compare-video", action=_Once, type=Path, default=None,
+        help="With --panel: the second window comes from this file (same shape of picture).",
+    )
+    video.add_argument(
         "--scan", action="store_true",
         help="With --video: read the whole file small and list cuts, still-camera stretches, dark, frozen and flashing "
         "parts, with the options to analyse each one. Add --out-dir for a timeline, a sheet and a JSON.",
@@ -625,7 +633,7 @@ def _make_plan(args: argparse.Namespace, analyzers: set[str], is_default_all: bo
     )
 
 
-_PANEL_OPTIONS = {"regions", "panel", "video", "video_start", "video_max_frames", "video_width", "grid", "out_dir", "overwrite",
+_PANEL_OPTIONS = {"compare_start", "compare_video", "regions", "panel", "video", "video_start", "video_max_frames", "video_width", "grid", "out_dir", "overwrite",
                   "json", "summary", "json_out"}
 
 
@@ -1229,6 +1237,8 @@ def _run(args: argparse.Namespace) -> int:
         raise ValidationError("unsupported_option", "--ignore-sky needs --palette.")
     if args.panel is not None:
         return _run_panel(args)
+    if args.compare_start is not None or args.compare_video is not None:
+        raise ValidationError("unsupported_option", "--compare-start and --compare-video need --panel.")
     if args.scan:
         return _run_scan(args)
     bridge = _scene_tool(args)

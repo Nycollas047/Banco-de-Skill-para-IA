@@ -583,6 +583,7 @@ CAPABILITIES: tuple[Capability, ...] = (
             "No sound; constant frame rate.",
             "Maps are computed at the analysis width.",
             "With --regions, areas stay fixed on screen: nothing is recognised or followed.",
+            "A comparison pairs windows by time since their start and uses the same areas on both.",
         ),
     ),
     Capability(
