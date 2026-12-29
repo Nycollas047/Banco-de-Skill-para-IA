@@ -35,6 +35,9 @@ INPUT_KINDS = {
     "scene_image": "--scenelang with the generated image",
     "reference": "--scene-draft with one image",
     "texture": "--texture with images, or --texture-request",
+    "texture_image": "--texture-convert with images",
+    "video_panel": "--video with --panel",
+    "video_scan": "--video with --scan",
 }
 COST_TIERS = ("low", "medium", "high", "optional_heavy")
 
@@ -544,7 +547,60 @@ CAPABILITIES: tuple[Capability, ...] = (
         limitations=(
             "Thresholds were checked on synthetic surfaces only.",
             "A broken rhythm (a shorter brick) shows only in the mosaic.",
-            "No normal or roughness maps.",
+            "Checks only: material maps come from texture_convert.",
+        ),
+    ),
+    Capability(
+        name="texture_convert",
+        category="generation",
+        purpose="Turn a generated picture into a repeatable colour map with estimated height, normal and roughness",
+        inputs=("texture_image",),
+        outputs=("color", "height", "normal", "roughness", "mosaic"),
+        cost_tier="low",
+        runner="via.pipeline.texture:convert",
+        version="5.12.0",
+        maturity="experimental",
+        requirements=("module:numpy", "module:PIL"),
+        limitations=(
+            "Height and normal are guessed from brightness; one picture carries no depth.",
+            "Roughness is a placeholder; no metalness or occlusion maps.",
+            "Seam removal can double lines in regular patterns.",
+        ),
+    ),
+    Capability(
+        name="video_panel",
+        category="video",
+        purpose="Render side-by-side videos of the frame and one map of it, with a sheet of frames and per-frame numbers",
+        inputs=("video_panel",),
+        outputs=("video", "sheet", "series"),
+        cost_tier="medium",
+        runner="via.pipeline.video:run_panel",
+        version="5.12.0",
+        maturity="experimental",
+        requirements=("module:numpy", "module:PIL", "binary:ffmpeg", "binary:ffprobe"),
+        limitations=(
+            "Shows where a measure changes, never why or whether it is a defect.",
+            "No sound; constant frame rate.",
+            "Maps are computed at the analysis width.",
+            "With --regions, areas stay fixed on screen: nothing is recognised or followed.",
+            "A comparison pairs windows by time since their start and uses the same areas on both.",
+        ),
+    ),
+    Capability(
+        name="video_scan",
+        category="video",
+        purpose="Read a whole video small and list where to look: cuts, still-camera stretches, dark, frozen and flashing parts",
+        inputs=("video_scan",),
+        outputs=("summary", "timeline", "sheet"),
+        cost_tier="medium",
+        runner="via.pipeline.video:run_scan",
+        version="5.12.0",
+        maturity="experimental",
+        requirements=("module:numpy", "module:PIL", "binary:ffmpeg", "binary:ffprobe"),
+        limitations=(
+            "Says where to look, never whether something is a defect.",
+            "Reads at 240 px: very slow camera motion or small artifacts can pass.",
+            "Same framing is a guess from edges.",
         ),
     ),
     Capability(
@@ -776,6 +832,9 @@ def plan(
         "scene_image": False,
         "reference": False,
         "texture": False,
+        "texture_image": False,
+        "video_panel": False,
+        "video_scan": False,
     }
     selected: dict[str, str] = {}
     conditional: dict[str, str] = {}

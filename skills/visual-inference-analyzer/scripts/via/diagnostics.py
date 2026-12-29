@@ -1620,6 +1620,9 @@ def build_fps_diagnostics(
             "min_frametime_ms": fps_data.get("min_frametime_ms"),
             "max_frametime_ms": fps_data.get("max_frametime_ms"),
             "frame_pacing_cv": fps_data.get("frame_pacing_cv"),
+            "frame_delta_p95_ms": fps_data.get("frame_delta_p95_ms"),
+            "frame_delta_p99_ms": fps_data.get("frame_delta_p99_ms"),
+            "uneven_pacing_pct": fps_data.get("uneven_pacing_pct"),
             "stutter_count": fps_data.get("stutter_count"),
             "stutter_pct": fps_data.get("stutter_pct"),
             "stutter_threshold_ms": fps_data.get("stutter_threshold_ms"),
@@ -1756,6 +1759,31 @@ def build_fps_diagnostics(
             rec_domain="frame_pacing_and_perf",
             rec_action="Profile worst-frame spikes (shader prewarming, async streaming, GC/CPU stalls, VRAM budget) and cap FPS below GPU 99% saturation.",
             rec_verify="Re-capture frametime CSV and confirm stutter_pct < 0.5% and 0.1% low within 35% of avg FPS.",
+            epistemic_status="measured",
+        )
+
+    uneven = float(fps_data.get("uneven_pacing_pct") or 0.0)
+    delta_p95 = float(fps_data.get("frame_delta_p95_ms") or 0.0)
+    if uneven >= 10.0 and delta_p95 >= 4.0:
+        _add_fps_diag(
+            diag_id="FPS-UNEVEN-PACING",
+            severity="P1",
+            hypothesis=(
+                f"Frames do not arrive evenly: {uneven:.1f}% differ by more than 25% from the frames just before them, "
+                f"and 5% of neighbouring frames differ by {delta_p95:.1f} ms or more. The average of {avg_fps:.1f} FPS "
+                "does not show this."
+            ),
+            evidence_ids=["fps.uneven_pacing_pct", "fps.frame_delta_p95_ms", "fps.avg_fps"],
+            alternatives=[
+                "VSync with a frame cost close to the refresh interval, a frame limiter fighting VSync, or generated "
+                "frames presented without pacing.",
+                "A capture tool that stamps frames unevenly.",
+            ],
+            base_conf=0.85,
+            extra_caps=[],
+            rec_domain="frame_pacing_and_perf",
+            rec_action="Cap the frame rate at a value the slower frames can keep, or check the VSync, VRR and frame pacing settings.",
+            rec_verify="Re-capture and confirm uneven_pacing_pct < 5 and frame_delta_p95_ms < 4.",
             epistemic_status="measured",
         )
 

@@ -16,7 +16,7 @@ description: >-
 
 # Visual Inference Analyzer
 
-Version 5.10.1 · NumPy + Pillow, CPU only · measures pictures, video, audio and frame logs, and says what each figure cannot prove
+Version 5.12.0 · NumPy + Pillow, CPU only · measures pictures, video, audio and frame logs, and says what each figure cannot prove
 
 The tool measures; you look, think and explain. A wrong reading makes you change the wrong thing, so every step here exists because skipping it once cost somebody a correct result.
 
@@ -24,7 +24,7 @@ The tool measures; you look, think and explain. A wrong reading makes you change
 
 **Quick question about one picture or pair?** Go to the table *Which tool*.
 
-**A project with several captures or changes** (a game, a shader, a series)? Work inside an organised folder. It keeps the state in files, so a new chat or a smaller model can go on from the same point:
+**More than one problem to fix, or several captures or changes** (a report, a game, a shader, a series)? Work inside an organised folder. It keeps the state in files, so a new chat or a smaller model can go on from the same point:
 
 ```bash
 python3 scripts/workspace.py start analise-via --name "Meu jogo" --style low_poly --goal "o que a pessoa quer"
@@ -34,7 +34,9 @@ python3 scripts/workspace.py next analise-via      # prints ONE step, with the c
 1. If the folder already exists, read its `LEIA-PRIMEIRO.md` before anything else, then run `next`.
 2. Do only the step printed. Do not plan three steps ahead, and do not mark by hand what the tool checks in files.
 3. Never invent the person's approval. Show them the plan, wait, and copy their words into the note.
-4. Old captures scattered in many folders? `import analise-via antes=PASTA1 "nome da etapa"=PASTA2` copies them in; the originals stay.
+4. **Several problems?** Register every one before fixing any: `item analise-via add "P0: ..." "P1: ..."`. Fix, then `item ... fixed ID` and `item ... verify ID --proof FILE` (a file made after the fix).
+5. **Before saying you finished**, run `finish analise-via` and paste its report. If it refuses, you have not finished. Code only, no pictures: `start ... --only-items`.
+6. Old captures scattered in many folders? `import analise-via antes=PASTA1 "nome da etapa"=PASTA2` copies them in; the originals stay.
 
 Details: [workspace.md](./references/workspace.md).
 
@@ -52,11 +54,13 @@ Details: [workspace.md](./references/workspace.md).
 | Shadow at the feet, mesh, ray tracing, cost | `scene_tools.py --help` | [project decisions](./references/estudo/project_decisions.md) |
 | Pixel art grid | `scene_tools.py pixels IMG` | [style profiles](./references/estudo/style_profiles.md) |
 | FPS or frametime log | `analyze_visual_inference.py --fps-csv LOG.csv --answer` | [metrics](./references/metrics.md) |
-| Video, flicker, ghosting | `analyze_visual_inference.py --video CLIP --answer` | [video](./references/video_and_temporal.md) |
+| Video, flicker, ghosting | `analyze_visual_inference.py --video CLIP --answer` | [video, AMD docs](./references/video_and_temporal.md) |
 | HDR: nits, black, wide color | `analyze_visual_inference.py --video CLIP --check-hdr --answer` (or an HDR image) | [HDR video](./references/hdr_video.md) |
 | Audio | `analyze_visual_inference.py --audio FILE --answer` | [audio](./references/audio_analysis.md) |
-| Prompt, texture or check for an image generator | `--scenelang`, `--texture` | [scenes and textures](./references/scenes_and_textures.md) |
+| Prompt, texture or check for an image generator; material maps (height and normal are estimates, roughness a guess) | `--scenelang`, `--texture`, `--texture-convert` | [scenes and textures](./references/scenes_and_textures.md) |
 | A video that shows the findings | `--replay-dir DIR` | [replay studio](./references/replay_studio.md) |
+| Know where to look in a long video | `--video CLIP --scan --out-dir DIR`: cuts, still-camera stretches (same framing marked), dark, frozen and pulsing parts, each stretch with its `--video-start`. Run it before `--panel` or `--regions`; check the `*_trechos.png` sheet | [video](./references/video_and_temporal.md) |
+| See a map along a video, original on the left and map on the right | `--video CLIP --panel light_flow,binary_entropy --out-dir DIR` (or `all`). You cannot watch it: read the `*_quadros.png` sheet and the per-frame numbers in `*_painel.json`; add `--regions r.json` for a brightness graph of fixed regions; give the person the `.mp4`. A/B of two moments or two captures: add `--compare-start S` or `--compare-video FILE` | [video](./references/video_and_temporal.md) |
 | Any other option | `--help`, `--list-capabilities` | [full manual](./references/full_manual.md) |
 
 All scripts are in `scripts/`. Everything written about this skill is listed in [references/README.md](./references/README.md).

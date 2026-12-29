@@ -1,6 +1,6 @@
 **Português** · [English](via.en.md)
 
-# Guia da VIA (Visual Inference Analyzer) 5.10.1
+# Guia da VIA (Visual Inference Analyzer) 5.12.0
 
 [← Voltar ao catálogo](../README.md)
 
@@ -47,6 +47,8 @@ python scripts/analyze_visual_inference.py --list-capabilities
 | Áudio | `--audio som.wav` | FFmpeg para alguns formatos |
 | Guia de cores | `captura.png referencia.jpg --palette` | |
 | Cena para gerador de imagem | `--scenelang cena.yaml --out-dir rodada0` | PyYAML; SciPy para conferir a imagem |
+| Mapas lado a lado num vídeo | `--video clipe.mp4 --panel all --out-dir painel` | FFmpeg |
+| Textura para mapas (cor, altura, normal, rugosidade) | `--texture-convert parede.png --out-dir mapas` | altura e normal são estimativas |
 
 Trabalho longo, ou com um modelo menor? Use a pasta com checklist, um passo por vez:
 

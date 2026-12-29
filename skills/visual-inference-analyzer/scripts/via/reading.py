@@ -96,6 +96,9 @@ READING: dict[str, tuple[str, str]] = {
     "avg_fps": ("average rate of the frame times in the log", "a rate measured by VIA on the screen"),
     "fps_1_pct_low": ("99th percentile frame time, as a rate", "the same figure other tools call 1% low"),
     "stutter_count": ("frames far above the median in the log", "the cause of a stutter"),
+    "frame_delta_p95_ms": ("difference between neighbouring frame times, 95th percentile", "the size of the worst hitch"),
+    "uneven_pacing_pct": ("frames far from the average of the ten before them", "proof that a player notices it"),
+    "flashes.max_general_flashes_in_1s": ("most flashes in one second (screening after WCAG 2.3.1)", "a certified photosensitivity test or a medical judgement"),
     "recording_cadence": ("the log may describe a recording", "a property of the program"),
 }
 

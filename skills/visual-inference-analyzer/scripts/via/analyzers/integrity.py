@@ -104,6 +104,9 @@ def tonal_levels(rgb: np.ndarray, valid: np.ndarray | None = None) -> dict[str, 
         spans.append(span)
         shares.append(100.0 * used / span)
     best = int(np.argmax(spans))
+    if spans[best] < 8:
+        # A flat frame (black, fade, fog, loading screen) has no range whose levels could be counted.
+        return {"measurable": False, "reduced": False, "reason": "the picture spans fewer than 8 levels"}
     share = max(shares[c] for c in range(3) if spans[c] >= max(8, spans[best] // 2))
     return {"measurable": True, "levels_used_pct": round(share, 1), "range_levels": spans[best],
             "reduced": bool(share < LEVELS_THRESHOLD_PCT and spans[best] >= 64)}

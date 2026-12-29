@@ -37,6 +37,11 @@ def _print_fps_section(fps: dict[str, Any], fps_diag: dict[str, Any] | None = No
             f"  Frametime         : avg {fps['avg_frametime_ms']:.2f} ms | p99 {fps['frametime_p99_ms']:.2f} ms | "
             f"p99.9 {fps['frametime_p999_ms']:.2f} ms | max {fps['max_frametime_ms']:.2f} ms | cv {fps['frame_pacing_cv']:.3f}"
         )
+        if fps.get("uneven_pacing_pct") is not None:
+            print(
+                f"  Pacing            : {fps['uneven_pacing_pct']:.1f}% uneven | neighbour delta p95 "
+                f"{fps['frame_delta_p95_ms']:.2f} ms, p99 {fps['frame_delta_p99_ms']:.2f} ms"
+            )
         print(
             f"  Stutters          : {fps['stutter_count']} ({fps['stutter_pct']:.2f}%, threshold > {fps['stutter_threshold_ms']:.1f} ms)"
         )

@@ -17,13 +17,16 @@ from via.analyzers import optical_flow as flow_
 from via.analyzers.registration import _sample
 from via.analyzers.fidelity import _overlap_ncc
 from via.analyzers.temporal import _global_shift
-from via.analyzers.temporal_effects import EffectsTracker
+from via.analyzers.temporal_effects import EffectsTracker, FlashMeter
 from via.core import to_luma
 
 STEP = 8.0 / 255.0
 _DUPLICATE_MEAN = 1.0 / 255.0
 # Changed pixels with all four neighbours changed too: compression speckle does not count, a small object does.
 _DUPLICATE_SOLID_PX = 16
+# A thin moving edge has no such pixel, but it is a long straight line. A codec refining a repeated frame also changes
+# pixels on edges, in short pieces (longest run 18 px on a textured x264 clip at CRF 23).
+_DUPLICATE_RUN_PX = 24
 _EDGE_GRADIENT = 0.04
 _STATIC_PX = 0.2
 _INDEPENDENT_PX = 1.0
@@ -76,7 +79,19 @@ def is_duplicate(diff: np.ndarray) -> bool:
         return False
     moved = np.abs(diff) > STEP
     solid = moved[1:-1, 1:-1] & moved[:-2, 1:-1] & moved[2:, 1:-1] & moved[1:-1, :-2] & moved[1:-1, 2:]
-    return int(solid.sum()) < _DUPLICATE_SOLID_PX
+    if int(solid.sum()) >= _DUPLICATE_SOLID_PX:
+        return False
+    return not (_has_run(moved, _DUPLICATE_RUN_PX) or _has_run(moved.T, _DUPLICATE_RUN_PX))
+
+
+def _has_run(moved: np.ndarray, length: int) -> bool:
+    """Whether some column has ``length`` changed pixels in a row."""
+    run, size = moved, 1
+    while size < length and run.shape[0]:
+        step = min(size, length - size)
+        run = run[step:] & run[:-step]
+        size += step
+    return bool(run.any())
 
 
 class SequenceAnalyzer:
@@ -84,6 +99,7 @@ class SequenceAnalyzer:
         self.grid = grid
         self.transitions: list[dict[str, Any]] = []
         self.effects = EffectsTracker()
+        self.flashes = FlashMeter()
         self.frames: list[dict[str, Any]] = []
         self.count = 0
         self._window: list[dict[str, Any]] = []
@@ -102,6 +118,7 @@ class SequenceAnalyzer:
     # -- feeding ---------------------------------------------------------------------------------
 
     def add(self, name: str, rgb: np.ndarray) -> None:
+        self.flashes.add(rgb)
         luma = to_luma(rgb)
         height, width = luma.shape
         if self.size is None:
@@ -378,6 +395,8 @@ class SequenceAnalyzer:
             for i, d in enumerate(np.diff(means))
             if abs(d) > _EXPOSURE_STEP and not self.transitions[i]["probable_cut"]
         ]
+        seconds = None if stamps_ms is None or len(stamps_ms) != self.count else [t / 1000.0 for t in stamps_ms]
+        result["flashes"] = self.flashes.result(seconds)
         result["luminance"] = {
             "mean_series_range_0_255": round(float(means.max() - means.min()), 3),
             "step_count": len(steps),

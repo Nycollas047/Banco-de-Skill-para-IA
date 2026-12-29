@@ -91,8 +91,29 @@ python3 scripts/analyze_visual_inference.py --texture surface.png --out-dir t1  
 | Landmark | a few small areas far from the rest, which will be seen repeating | whether it is meant to be there; faint or very large patches can be missed |
 
 `*_mosaico.png` is the 3×3 repetition and `*_mosaico_marcado.png` marks the tile borders and the landmarks.
-Show the person both: the mosaic is what a player would see. The thresholds are heuristic, and no normal,
-roughness or height map is made or checked.
+Show the person both: the mosaic is what a player would see. The thresholds are heuristic, and the check
+neither makes nor judges material maps.
+
+## From the picture to material maps
+
+```bash
+python3 scripts/analyze_visual_inference.py --texture-convert surface.png --out-dir m1
+python3 scripts/analyze_visual_inference.py --texture-convert surface.png --texture-size 1024 --height-invert --out-dir m1
+```
+
+| File | What it is | How far to trust it |
+|---|---|---|
+| `*_cor.png` | the picture at a power-of-two size, seam mixed away when one was found | the input's own pixels, resampled or mixed |
+| `*_altura_estimada.png` | 16-bit height | **estimate**: lighter is higher, which is wrong for dark paint or a light mortar (`--height-invert`) |
+| `*_normal_opengl_estimada.png`, `*_normal_directx_estimada.png` | the same normals with green up or down | **estimate**, derived from that height (`--normal-strength`) |
+| `*_rugosidade_palpite.png` | roughness between 0.65 and 0.95 | **guess**: a starting value to tune by hand |
+| `*_mosaico.png`, `textura_conversao.json` | 3x3 preview and the record of what was done | |
+
+`--seam auto` (default) mixes only the borders where a step was found, `fix` always mixes and `keep` never
+does. The mix overlays a half-shifted copy near the borders: in bricks and tiles it doubles lines, so look
+at the mosaic. `--flatten-light` removes slow brightness changes, including ones that belong to the
+material. A `--texture-request` file, if given, limits the repeat to its direction. No metalness or
+occlusion maps are made, and nothing was tried inside a game engine yet.
 
 ## A reference picture
 

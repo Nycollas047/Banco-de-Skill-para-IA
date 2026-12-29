@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any, NoReturn, Sequence
@@ -465,6 +466,24 @@ def _build_parser() -> _StructuredArgumentParser:
                        help="With --video and --check-hdr: frames read over the whole file (4..240). More frames find a shorter peak.")
     video.add_argument("--video-width", type=int, default=640, help="Analysis width, never upscales (64..1920).")
     video.add_argument(
+        "--panel", action=_Once, default=None, metavar="MAPS",
+        help="With --video and --out-dir: side-by-side videos, the frame and one map of it. 'all' or a comma list of "
+        "light_flow,binary_entropy,sharpness,keypoints,heatmap,edges,clipping.",
+    )
+    video.add_argument(
+        "--compare-start", type=float, default=None, metavar="S",
+        help="With --panel: compare the window at --video-start with another at this second, side by side.",
+    )
+    video.add_argument(
+        "--compare-video", action=_Once, type=Path, default=None,
+        help="With --panel: the second window comes from this file (same shape of picture).",
+    )
+    video.add_argument(
+        "--scan", action="store_true",
+        help="With --video: read the whole file small and list cuts, still-camera stretches, dark, frozen and flashing "
+        "parts, with the options to analyse each one. Add --out-dir for a timeline, a sheet and a JSON.",
+    )
+    video.add_argument(
         "--sync-mark", action="append", default=None, metavar="VIDEO_S:LOG_S",
         help="With --video and --fps-csv: the same instant in both clocks. Twice (start and end) also measures drift.",
     )
@@ -495,6 +514,27 @@ def _build_parser() -> _StructuredArgumentParser:
     scene_tools.add_argument(
         "--texture-request", action=_Once, type=Path, default=None, metavar="REQUEST.yaml",
         help="A repeatable surface to ask a generator for; prints the prompt, or checks images against it.",
+    )
+    scene_tools.add_argument(
+        "--texture-convert", action="store_true",
+        help="Make colour, height, normal and roughness files from the image(s) in --out-dir. All but colour are guesses.",
+    )
+    scene_tools.add_argument(
+        "--texture-size", type=int, default=None, metavar="N",
+        help="With --texture-convert: longest side, a power of two (default: nearest to the input).",
+    )
+    scene_tools.add_argument(
+        "--seam", choices=("auto", "fix", "keep"), default="auto",
+        help="With --texture-convert: mix away a seam only where one was found (auto), always (fix) or never (keep).",
+    )
+    scene_tools.add_argument(
+        "--flatten-light", action="store_true", help="With --texture-convert: even out slow changes of brightness."
+    )
+    scene_tools.add_argument(
+        "--height-invert", action="store_true", help="With --texture-convert: darker is higher."
+    )
+    scene_tools.add_argument(
+        "--normal-strength", type=float, default=1.0, metavar="X", help="With --texture-convert: relief strength (default 1)."
     )
     replay = parser.add_argument_group("replay studio (16:9 replay from a recording and, optionally, its log)")
     replay.add_argument(
@@ -554,7 +594,8 @@ def _build_parser() -> _StructuredArgumentParser:
         "--regions", action=_Once,
         type=Path,
         default=None,
-        help="JSON with named polygons, rectangles or mask images to measure (see references).",
+        help="JSON with named polygons, rectangles or mask images to measure (see references). With --panel: a brightness "
+        "graph of each, where from_s and to_s say when it counts.",
     )
     return parser
 
@@ -593,9 +634,53 @@ def _make_plan(args: argparse.Namespace, analyzers: set[str], is_default_all: bo
     )
 
 
+_PANEL_OPTIONS = {"compare_start", "compare_video", "regions", "panel", "video", "video_start", "video_max_frames", "video_width", "grid", "out_dir", "overwrite",
+                  "json", "summary", "json_out"}
+
+
+def _run_panel(args: argparse.Namespace) -> int:
+    defaults = vars(_build_parser().parse_args([]))
+    extra = sorted(k for k, v in vars(args).items() if k not in _PANEL_OPTIONS and v != defaults.get(k))
+    if extra:
+        flags = ", ".join("image inputs" if k == "images" else "--" + k.replace("_", "-") for k in extra)
+        raise ValidationError("unsupported_option", f"--panel only renders the video panel. Not used with it: {flags}.")
+    result = registry.load("video_panel")(args)
+    payload = {"version": __version__, **result}
+    if args.json_out is not None:
+        atomic_write_json(payload, args.json_out)
+    if args.json and not args.summary:
+        print(dumps_strict_json(payload))
+    else:
+        print("\n".join([*result["summary_pt"], *(f"Aviso: {w}" for w in result["warnings"]),
+                         *(f"Arquivo: {f}" for f in result["files"])]))
+    return 0
+
+
+_SCAN_OPTIONS = {"scan", "video", "video_start", "exclude_rect", "out_dir", "overwrite", "json", "summary", "json_out"}
+
+
+def _run_scan(args: argparse.Namespace) -> int:
+    defaults = vars(_build_parser().parse_args([]))
+    extra = sorted(k for k, v in vars(args).items() if k not in _SCAN_OPTIONS and v != defaults.get(k))
+    if extra:
+        flags = ", ".join("image inputs" if k == "images" else "--" + k.replace("_", "-") for k in extra)
+        raise ValidationError("unsupported_option", f"--scan reads the whole video to say where to look. Not used with it: {flags}.")
+    result = registry.load("video_scan")(args)
+    payload = {"version": __version__, **result}
+    if args.json_out is not None:
+        atomic_write_json(payload, args.json_out)
+    if args.json and not args.summary:
+        print(dumps_strict_json(payload))
+    else:
+        print("\n".join([*result["summary_pt"], *(f"Aviso: {w}" for w in result["warnings"]),
+                         *(f"Arquivo: {f}" for f in result["files"])]))
+    return 0
+
+
 # Options the scene and texture tools accept; anything else set beside them is refused, never ignored.
 _SCENE_TOOL_OPTIONS = {"images", "scenelang", "boxes", "previous_round", "scene_draft", "texture", "texture_request",
-                       "out_dir", "overwrite", "json", "mood", "summary", "json_out"}
+                       "out_dir", "overwrite", "json", "mood", "summary", "json_out", "texture_convert",
+                       "texture_size", "seam", "flatten_light", "height_invert", "normal_strength"}
 
 
 def _scene_tool(args: argparse.Namespace) -> str | None:
@@ -604,9 +689,15 @@ def _scene_tool(args: argparse.Namespace) -> str | None:
         name for name, used in (
             ("scene_check", args.scenelang is not None),
             ("scene_draft", args.scene_draft),
-            ("texture_check", args.texture or args.texture_request is not None),
+            ("texture_check", args.texture or (args.texture_request is not None and not args.texture_convert)),
+            ("texture_convert", args.texture_convert),
         ) if used
     ]
+    if not args.texture_convert:
+        defaults = vars(_build_parser().parse_args([]))
+        for name in ("texture_size", "seam", "flatten_light", "height_invert", "normal_strength"):
+            if getattr(args, name) != defaults[name]:
+                raise ValidationError("unsupported_option", f"--{name.replace('_', '-')} needs --texture-convert.")
     if not chosen:
         for flag, value in (("--boxes", args.boxes), ("--previous-round", args.previous_round)):
             if value is not None:
@@ -677,11 +768,13 @@ def _check_media_options(args: argparse.Namespace) -> None:
     _check_frames_alone(args)
     if args.probe_only and (args.report is not None or args.summary or args.query or args.verify or args.answer):
         raise ValidationError("video_exclusive", "--probe-only reads metadata only: no report or verification.")
+    # Areas to leave out work on the analyses that compare frames; the panel only draws, and has --regions.
+    takes_exclusion = (args.video is not None or args.frames is not None) and args.panel is None and not args.probe_only
     unsupported = [
         flag for flag, used in (
             ("--capture-meta", args.capture_meta is not None), ("--register", args.register is not None),
             ("--regions", args.regions is not None), ("--goals", args.goals is not None), ("--auto-align", args.auto_align),
-            ("--crop", args.crop is not None), ("--exclude-rect", args.exclude_rect is not None),
+            ("--crop", args.crop is not None), ("--exclude-rect", args.exclude_rect is not None and not takes_exclusion),
             ("--roi", args.roi != "auto"), ("--neutral-sample", args.neutral_sample is not None),
             ("--check-hdr", args.check_hdr and args.video is None), ("--source-lossy", args.source_lossy), ("--same-camera", args.same_camera),
             ("--scene", args.scene is not None), ("--foliage", args.foliage), ("--suggest", args.suggest),
@@ -1145,6 +1238,12 @@ def _run(args: argparse.Namespace) -> int:
         raise ValidationError("unsupported_option", "--base-color needs --palette.")
     if args.ignore_sky:
         raise ValidationError("unsupported_option", "--ignore-sky needs --palette.")
+    if args.panel is not None:
+        return _run_panel(args)
+    if args.compare_start is not None or args.compare_video is not None:
+        raise ValidationError("unsupported_option", "--compare-start and --compare-video need --panel.")
+    if args.scan:
+        return _run_scan(args)
     bridge = _scene_tool(args)
     if bridge is not None:
         result = registry.load(bridge)(args)
@@ -1417,6 +1516,8 @@ def run_cli(argv: Sequence[str] | None = None) -> int:
             return _run(args)
     except VIAError as err:
         return _print_error(err, as_json=wants_json)
+    except BrokenPipeError:
+        raise
     except OSError as exc:
         return _print_error(VIAError("io_error", str(exc)), as_json=wants_json)
     except ValueError as exc:
@@ -1430,7 +1531,15 @@ def run_cli(argv: Sequence[str] | None = None) -> int:
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Primary programmatic entrypoint returning process exit code."""
-    return run_cli(argv)
+    try:
+        code = run_cli(argv)
+        sys.stdout.flush()
+    except BrokenPipeError:
+        # The reader left (``| head``). Point stdout at nothing so the final flush stays quiet.
+        null = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(null, sys.stdout.fileno())
+        return 0
+    return code
 
 
 def entrypoint() -> None:

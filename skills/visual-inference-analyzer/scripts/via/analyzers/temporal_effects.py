@@ -8,6 +8,11 @@ and the object has to move far enough to uncover the background within three fra
 
 *Fade*: several transitions in a row that are a change of gain and offset of the previous frame.
 *Dissolve*: several frames in a row that are the average of their neighbours over a large area.
+
+*Flash screening*: counts, in any one second, pairs of opposing changes of relative luminance (or of saturated
+red) that happen together over a large enough part of some area of the picture. The thresholds follow WCAG 2.3.1
+(https://www.w3.org/WAI/WCAG22/Understanding/three-flashes-or-below-threshold.html). It is a screening: viewing
+distance and screen size are unknown, so it certifies nothing and is not medical advice.
 """
 
 from __future__ import annotations
@@ -22,6 +27,111 @@ _ALPHA = (0.12, 0.85)
 _MIN_PIXELS = 60
 _GHOST_SHARE_PCT = 3.0
 _MIN_RUN = 3
+_FLASH_WIDTH = 96
+_FLASH_STEP = 0.10  # relative luminance
+_FLASH_DARK_BELOW = 0.80
+_RED_STEP = 20.0  # on max(0, R - G - B) * 320
+_RED_SATURATED = 0.8
+_FLASH_AREA = 0.25  # of a window a third of the picture wide and high
+_FLASHES_PER_SECOND = 3
+_LINEAR = np.array([v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in np.arange(256) / 255.0],
+                   dtype=np.float32)
+
+
+class _Swings:
+    """Per pixel: did the value just move by ``step`` against its last extreme (+1 up, -1 down, 0 no)?"""
+
+    def __init__(self, first: np.ndarray, step: float, dark_below: float | None) -> None:
+        self.step, self.dark_below = step, dark_below
+        self.low, self.high = first.copy(), first.copy()
+        self.way = np.zeros(first.shape, dtype=np.int8)
+
+    def add(self, value: np.ndarray) -> np.ndarray:
+        up = (self.way <= 0) & (value - self.low >= self.step)
+        down = (self.way >= 0) & (self.high - value >= self.step)
+        if self.dark_below is not None:
+            up &= self.low < self.dark_below
+            down &= value < self.dark_below
+        np.minimum(self.low, value, out=self.low)
+        np.maximum(self.high, value, out=self.high)
+        for moved, way in ((up, 1), (down, -1)):
+            self.way[moved] = way
+            self.low[moved] = value[moved]
+            self.high[moved] = value[moved]
+        return up.astype(np.int8) - down.astype(np.int8)
+
+
+class FlashMeter:
+    """Fed once per RGB frame; ``result`` says whether any one second holds more than three flashes."""
+
+    def __init__(self) -> None:
+        self._light: _Swings | None = None
+        self._red: _Swings | None = None
+        self._events: dict[str, list[list[tuple[int, int]]]] = {}
+        self.count = 0
+
+    def _measure(self, rgb: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        k = max(1, rgb.shape[1] // _FLASH_WIDTH)
+        h, w = rgb.shape[0] // k, rgb.shape[1] // k
+        linear = _LINEAR[rgb[: h * k, : w * k]].reshape(h, k, w, k, 3).mean(axis=(1, 3))
+        r, g, b = linear[..., 0], linear[..., 1], linear[..., 2]
+        light = 0.2126 * r + 0.7152 * g + 0.0722 * b
+        saturated = r >= _RED_SATURATED * np.maximum(r + g + b, 1e-6)
+        red = np.where(saturated, np.maximum(r - g - b, 0.0) * 320.0, 0.0).astype(np.float32)
+        return light.astype(np.float32), red
+
+    def add(self, rgb: np.ndarray) -> None:
+        light, red = self._measure(rgb)
+        index, self.count = self.count, self.count + 1
+        if self._light is None:
+            self._light = _Swings(light, _FLASH_STEP, _FLASH_DARK_BELOW)
+            self._red = _Swings(red, _RED_STEP, None)
+            return
+        assert self._red is not None
+        height, width = light.shape
+        wh, ww = max(1, height // 3), max(1, width // 3)
+        tops = sorted({round(i * (height - wh) / 4) for i in range(5)})
+        lefts = sorted({round(i * (width - ww) / 4) for i in range(5)})
+        for kind, moved in (("general", self._light.add(light)), ("red", self._red.add(red))):
+            if not moved.any():
+                continue
+            windows = self._events.setdefault(kind, [[] for _ in range(len(tops) * len(lefts))])
+            for n, (top, left) in enumerate((t, l) for t in tops for l in lefts):
+                part = moved[top : top + wh, left : left + ww]
+                up, down = float((part > 0).mean()), float((part < 0).mean())
+                way = 1 if up >= _FLASH_AREA and up >= down else -1 if down >= _FLASH_AREA else 0
+                if way and (not windows[n] or windows[n][-1][1] != way):
+                    windows[n].append((index, way))
+
+    def result(self, times_s: list[float] | None) -> dict[str, Any]:
+        if times_s is None or len(times_s) < self.count or self.count < 2:
+            return {"status": "not_measured", "reason": "needs the time of each frame"}
+        most = {"general": 0, "red": 0}
+        hot: list[float] = []
+        for kind, windows in self._events.items():
+            for events in windows:
+                stamps = [times_s[i] for i, _ in events]
+                start = 0
+                for end, stamp in enumerate(stamps):
+                    while stamp - stamps[start] >= 1.0:
+                        start += 1
+                    flashes = (end - start + 1) // 2
+                    most[kind] = max(most[kind], flashes)
+                    if flashes > _FLASHES_PER_SECOND:
+                        hot.extend((stamps[start], stamp))
+        intervals: list[list[float]] = []
+        for a, b in sorted(zip(hot[::2], hot[1::2])):
+            if intervals and a <= intervals[-1][1] + 0.5:
+                intervals[-1][1] = max(intervals[-1][1], b)
+            else:
+                intervals.append([a, b])
+        return {
+            "status": "exceeds_three_per_second" if intervals else "within_three_per_second",
+            "max_general_flashes_in_1s": most["general"],
+            "max_red_flashes_in_1s": most["red"],
+            "intervals_s": [[round(a, 3), round(b, 3)] for a, b in intervals[:20]],
+            "note": "Screening after WCAG 2.3.1 thresholds; not a certified photosensitivity test and not medical advice.",
+        }
 
 
 def _shifted(frame: np.ndarray, dx: float, dy: float) -> tuple[np.ndarray, np.ndarray]:

@@ -48,7 +48,8 @@ def job(tmp_path):
 def _finish_first(job):
     for scene in ("sol", "noite"):
         ws("see", job, scene, "--note", LONG)
-    return ws("done", job, "achados", "--note", LONG)
+    ws("done", job, "achados", "--note", LONG)
+    return ws("skip", job, "itens", "--note", "olhamos as cenas e não há problema a registrar")
 
 
 def test_the_next_command_can_be_run_as_printed(job):

@@ -1,5 +1,35 @@
 ================================================================================
-VISUAL INFERENCE ANALYZER v5.10.1 — GUIA PRATICO DE USO
+VISUAL INFERENCE ANALYZER v5.12.0 — GUIA PRATICO DE USO
+================================================================================
+NOVIDADES DA 5.12 - CORRECOES, RITMO DE QUADROS, CLAROES E AREAS IGNORADAS
+================================================================================
+a) Video com HUD ou contador de FPS: deixe a area de fora (x,y,w,h em %):
+    python3 scripts/analyze_visual_inference.py --video jogo.mp4 --motion --exclude-rect 0,0,20,10
+   Vale para --motion, --scan, --av-sync e --frames. Nao vale para --panel.
+b) Log de FPS: a linha "Pacing" mostra quadros desiguais (curto/longo).
+c) Triagem de claroes em --motion e --scan. NAO e certificacao nem orientacao medica.
+d) Referencias da AMD para consulta: references/video_and_temporal.md
+
+================================================================================
+NOVIDADES DA 5.11 - PAINEL DE VIDEO, TEXTURA E LISTA DE ITENS (experimental)
+================================================================================
+a) Video lado a lado (original e mapa):
+    python3 scripts/analyze_visual_inference.py --video jogo.mp4 --scan --out-dir varredura
+      (video longo: mostra onde olhar antes de fazer o painel)
+    python3 scripts/analyze_visual_inference.py --video jogo.mp4 --panel all --out-dir painel
+   Ou so alguns: --panel light_flow,binary_entropy,sharpness,keypoints
+   Grafico de brilho por regiao (retangulos fixos, com from_s e to_s): --regions regioes.json
+   Comparar dois trechos (A/B): --panel light_flow --video-start 104 --compare-start 114
+     ou duas capturas: --video antes.mp4 --panel light_flow --compare-video depois.mp4
+b) Imagem gerada para mapas de textura (cor, altura, normal, rugosidade):
+    python3 scripts/analyze_visual_inference.py --texture-convert parede.png --out-dir mapas
+   Altura e normal sao estimativas pelo brilho; rugosidade e um palpite.
+c) Um item por problema, para o modelo nao dizer que terminou antes da hora:
+    python3 scripts/workspace.py start PASTA --name "Meu jogo" --goal "o que voce quer" --only-items
+    python3 scripts/workspace.py item PASTA add "P1: primeiro problema" "P2: segundo"
+    python3 scripts/workspace.py finish PASTA     (recusa enquanto houver item aberto)
+   Detalhes em references/workspace.md.
+
 ================================================================================
 
 COMECE AQUI
@@ -14,7 +44,7 @@ Mapa de toda a documentacao: references/README.md
 
 1. VISAO GERAL RAPIDA E REQUISITOS
 --------------------------------------------------------------------------------
-O Visual Inference Analyzer (v5.10.1) e uma ferramenta leve de diagnostico visual
+O Visual Inference Analyzer (v5.12.0) e uma ferramenta leve de diagnostico visual
 para jogos (3D realista, estilizado, pixel art, cel-shading, retro/low-poly),
 fotografias reais, ilustracoes e interfaces (UI/HUD), sem dependencia de IA
 pesada ou OpenCV. SciPy so entra para conferir uma imagem contra uma cena.
@@ -401,7 +431,7 @@ Para executar categorias especificas:
   pytest -v evaluations/stress/        # 4K, banners extremos, 8x8 e streaming
   pytest -v evaluations/calibration/   # Gabarito de regressao v2.1 (ondas 1 e 2)
 
-Resultado esperado na v5.10.1: nenhum teste falha. Sem FFmpeg, alguns testes de
+Resultado esperado na v5.12.0: nenhum teste falha. Sem FFmpeg, alguns testes de
 video e audio podem ser pulados.
 
 No GitHub (.github/workflows/via.yml) os testes rodam sozinhos a cada envio:

@@ -17,7 +17,7 @@
     "purpose": { "type": "string", "minLength": 10 },
     "inputs": {
       "type": "array", "minItems": 1,
-      "items": { "enum": ["image", "image_pair", "image_set", "fps_csv", "radiograph", "frame_dir", "video", "sequence", "audio", "av", "replay_dir", "replay_plan", "scene_file", "scene_image", "reference", "texture"] }
+      "items": { "enum": ["image", "image_pair", "image_set", "fps_csv", "radiograph", "frame_dir", "video", "sequence", "audio", "av", "replay_dir", "replay_plan", "scene_file", "scene_image", "reference", "texture", "texture_image", "video_panel", "video_scan"] }
     },
     "optional_inputs": { "type": "array", "items": { "type": "string" } },
     "requirements": { "type": "array", "items": { "type": "string", "pattern": "^(module|binary):.+" } },

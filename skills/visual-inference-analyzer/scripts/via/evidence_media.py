@@ -28,6 +28,8 @@ _SEQUENCE = {
     "instability.edge_alternation_pct": ("% of edge pixels", "Edge pixels that change and change back while the camera is still."),
     "instability.flat_alternation_pct": ("% of flat pixels", None),
     "cuts.count": ("cuts", "Hard cuts found by a heuristic."),
+    "flashes.max_general_flashes_in_1s": ("flashes", "Most flashes in any one second over a large area; screening only, more than 3 needs a warning."),
+    "flashes.max_red_flashes_in_1s": ("flashes", None),
     "ghosting.assessed_frames": ("frames", "Frames where uncovered background allowed the trail test."),
     "ghosting.frames_with_candidate": ("frames", "Frames holding a mixture of an old position and the background."),
     "ghosting.mean_share_pct": ("% of uncovered area", None),
@@ -54,6 +56,9 @@ _AUDIO = {
 _AV = {
     "events.offset_ms": ("ms", "Positive: sound events come after visual events. A time relation, not causality."),
     "events.matched": ("events", None),
+    "events.drift_ms_per_min": ("ms/min", "The offset grows or shrinks along the video. A time relation, not causality."),
+    "events.offset_first_ms": ("ms", None),
+    "events.offset_last_ms": ("ms", None),
     "streams.audio_start_minus_video_start_ms": ("ms", "Start offset declared by the container."),
     "streams.audio_minus_video_duration_ms": ("ms", None),
 }
@@ -283,7 +288,7 @@ def build_media_report(payload: dict[str, Any], sources: dict[str, dict[str, Any
         sync = payload.get("av_sync")
         if sync:
             limitations.extend(sync.get("limitations", []))
-            if _get(sync, "events.offset_ms") is None:
+            if _get(sync, "events.offset_ms") is None and sync.get("status") != "drift":
                 build.missing("av:events.offset_ms", sync.get("reason") or _WHY_ABSENT["events.offset_ms"])
             streams = sync.get("streams")
             if streams and streams.get("audio_start_minus_video_start_ms") is None:
@@ -291,7 +296,9 @@ def build_media_report(payload: dict[str, Any], sources: dict[str, dict[str, Any
             if streams and (streams.get("audio_packets") or {}).get("gaps_over_5ms", 0) is None:
                 build.missing("av:streams.audio_packets.gaps_over_5ms", "audio packets carry no duration")
             for metric, (unit, _) in _AV.items():
-                if metric == "events.matched" and sync.get("status") != "ok":
+                if metric == "events.matched" and sync.get("status") not in ("ok", "drift"):
+                    continue
+                if metric.startswith("events.") and metric != "events.matched" and _get(sync, metric) is None:
                     continue
                 build.add("av", metric, _get(sync, metric), unit, "audio-video relation (references/audio_analysis.md)", "analyzed window", lossy=False)
 
