@@ -580,7 +580,8 @@ def _build_parser() -> _StructuredArgumentParser:
         "--regions", action=_Once,
         type=Path,
         default=None,
-        help="JSON with named polygons, rectangles or mask images to measure (see references).",
+        help="JSON with named polygons, rectangles or mask images to measure (see references). With --panel: a brightness "
+        "graph of each, where from_s and to_s say when it counts.",
     )
     return parser
 
@@ -619,7 +620,7 @@ def _make_plan(args: argparse.Namespace, analyzers: set[str], is_default_all: bo
     )
 
 
-_PANEL_OPTIONS = {"panel", "video", "video_start", "video_max_frames", "video_width", "grid", "out_dir", "overwrite",
+_PANEL_OPTIONS = {"regions", "panel", "video", "video_start", "video_max_frames", "video_width", "grid", "out_dir", "overwrite",
                   "json", "summary", "json_out"}
 
 

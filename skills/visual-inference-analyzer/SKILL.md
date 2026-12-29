@@ -59,7 +59,7 @@ Details: [workspace.md](./references/workspace.md).
 | Audio | `analyze_visual_inference.py --audio FILE --answer` | [audio](./references/audio_analysis.md) |
 | Prompt, texture or check for an image generator; material maps (height and normal are estimates, roughness a guess) | `--scenelang`, `--texture`, `--texture-convert` | [scenes and textures](./references/scenes_and_textures.md) |
 | A video that shows the findings | `--replay-dir DIR` | [replay studio](./references/replay_studio.md) |
-| See a map along a video, original on the left and map on the right | `--video CLIP --panel light_flow,binary_entropy --out-dir DIR` (or `all`). You cannot watch it: read the `*_quadros.png` sheet and the per-frame numbers in `*_painel.json`; give the person the `.mp4` | [video](./references/video_and_temporal.md) |
+| See a map along a video, original on the left and map on the right | `--video CLIP --panel light_flow,binary_entropy --out-dir DIR` (or `all`). You cannot watch it: read the `*_quadros.png` sheet and the per-frame numbers in `*_painel.json`; add `--regions r.json` for a brightness graph of fixed regions; give the person the `.mp4` | [video](./references/video_and_temporal.md) |
 | Any other option | `--help`, `--list-capabilities` | [full manual](./references/full_manual.md) |
 
 All scripts are in `scripts/`. Everything written about this skill is listed in [references/README.md](./references/README.md).

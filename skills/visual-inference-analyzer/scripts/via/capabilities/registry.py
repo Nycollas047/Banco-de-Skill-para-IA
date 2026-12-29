@@ -581,6 +581,7 @@ CAPABILITIES: tuple[Capability, ...] = (
             "Shows where a measure changes, never why or whether it is a defect.",
             "No sound; constant frame rate.",
             "Maps are computed at the analysis width.",
+            "With --regions, areas stay fixed on screen: nothing is recognised or followed.",
         ),
     ),
     Capability(

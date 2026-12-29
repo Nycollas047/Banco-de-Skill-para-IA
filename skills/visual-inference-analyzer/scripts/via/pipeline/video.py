@@ -286,6 +286,81 @@ def _panel_views(text: str) -> list[str]:
     return list(dict.fromkeys(names))
 
 
+def _panel_region_specs(path: Path) -> list[dict[str, Any]]:
+    """The regions file of --regions, where each entry may also say from when to when it counts."""
+    import json
+
+    from via.analyzers.semantic_roi import load_regions
+
+    specs = load_regions(path)
+    if len(specs) > 6:
+        raise ValidationError("invalid_regions", "The panel graph takes up to 6 regions.")
+    items = json.loads(path.read_text(encoding="utf-8"))["regions"]
+    for letter, spec, item in zip("ABCDEF", specs, items):
+        if spec["role"] != "measure":
+            raise ValidationError("invalid_regions", f"Region {spec['name']!r}: the panel only measures; role 'exclude' is not used.")
+        first, last = item.get("from_s", 0.0), item.get("to_s")
+        numbers = [first] if last is None else [first, last]
+        if not all(isinstance(n, (int, float)) and not isinstance(n, bool) and 0 <= n < float("inf") for n in numbers) or (
+            last is not None and last <= first
+        ):
+            raise ValidationError("invalid_regions", f"Region {spec['name']!r}: from_s and to_s are video seconds, to_s after from_s.")
+        spec.update(letter=letter, from_s=float(first), to_s=None if last is None else float(last))
+    return specs
+
+
+def _measure_regions(specs: list[dict[str, Any]], frames: Iterator[np.ndarray], seconds: list[float], size: tuple[int, int]) -> list[str]:
+    """Fill each spec with one mean per frame (None outside its time) and say when a fixed region stops meaning one place."""
+    from via.analyzers.motion import _CUT_CHANGED_PCT, _CUT_MAX_CORRELATION, STEP, _global_shift, _overlap_ncc
+    from via.analyzers.semantic_roi import rasterize
+    from via.core import to_luma
+
+    masks = []
+    for spec in specs:
+        mask = rasterize(spec, size)
+        if not mask.any():
+            raise ValidationError("invalid_regions", f"Region {spec['name']!r} is smaller than one pixel at this width.")
+        masks.append(mask)
+        ys, xs = np.nonzero(mask)
+        spec["points"] = (
+            [(x / 100 * (size[0] - 1), y / 100 * (size[1] - 1)) for x, y in spec["polygon"]] if "polygon" in spec
+            else [(xs.min(), ys.min()), (xs.max(), ys.min()), (xs.max(), ys.max()), (xs.min(), ys.max())]
+        )
+        spec["values"] = []
+    cuts: list[list[float]] = [[] for _ in specs]
+    moved = [0 for _ in specs]
+    counted = [0 for _ in specs]
+    previous = None
+    for seconds_now, rgb in zip(seconds, frames):
+        luma = to_luma(rgb)
+        cut = shifted = False
+        changed = 0.0 if previous is None else float(np.mean(np.abs(luma - previous) > STEP)) * 100.0
+        if changed > 0.5:
+            dx, dy = _global_shift(previous, luma)
+            cut = changed > _CUT_CHANGED_PCT and _overlap_ncc(previous, luma, dx, dy)[0] < _CUT_MAX_CORRELATION
+            shifted = not cut and (dx, dy) != (0, 0)
+        for i, (spec, mask) in enumerate(zip(specs, masks)):
+            inside = seconds_now >= spec["from_s"] - 1e-3 and (spec["to_s"] is None or seconds_now <= spec["to_s"] + 1e-3)
+            spec["values"].append(round(float(luma[mask].mean()) * 255.0, 2) if inside else None)
+            if inside and counted[i]:
+                if cut:
+                    cuts[i].append(seconds_now)
+                moved[i] += shifted
+            counted[i] += inside
+        previous = luma
+    notes = []
+    for spec, times, shifts, count in zip(specs, cuts, moved, counted):
+        label = f"Região {spec['letter']} ({spec['name']})"
+        if not count:
+            notes.append(f"{label}: nenhum quadro da janela cai no tempo dela.")
+        if times:
+            shown = ", ".join(f"{t:.2f} s" for t in times[:4])
+            notes.append(f"{label}: corte provável ou mudança brusca em {shown}; antes e depois são cenas diferentes.")
+        if shifts:
+            notes.append(f"{label}: a imagem se desloca em {shifts} de {count} quadros; o retângulo fica parado e pode medir outro lugar.")
+    return notes
+
+
 def _clip_cut(frames: Iterator[np.ndarray]) -> tuple[int, bool]:
     """One black-and-white cut for the whole window, from the histogram of every frame."""
     from via.analyzers.photometric import _otsu_from_hist
@@ -392,13 +467,17 @@ def run_panel(args: Any) -> dict[str, Any]:
     if uniform:
         warnings.append("The window has a single brightness level: the black-and-white view says nothing.")
 
+    regions = _panel_region_specs(args.regions) if args.regions is not None else []
+    if regions:
+        warnings += _measure_regions(regions, frames(), seconds, size)
+
     args.out_dir.mkdir(parents=True, exist_ok=True)
     encoder = _encoder()
     picks = sorted({round(i * (total - 1) / (_SHEET_FRAMES - 1)) for i in range(_SHEET_FRAMES)})
     stem = args.video.stem or "video"
     result: dict[str, Any] = {"mode": "video_panel", "files": [], "warnings": warnings, "views": {}, "summary_pt": []}
     for name in views:
-        canvas = PanelCanvas(name, size)
+        canvas = PanelCanvas(name, size, regions, seconds)
         values: list[list[float]] = []
         kept: list[Image.Image] = []
 
@@ -427,6 +506,18 @@ def run_panel(args: Any) -> dict[str, Any]:
         low, high = " | ".join(f"{min(c):.1f}" for c in columns), " | ".join(f"{max(c):.1f}" for c in columns)
         result["summary_pt"].append(f"{PANEL_VIEWS[name][0]}: {PANEL_VIEWS[name][2]} de {low} a {high} -> {video.name}")
 
+    if regions:
+        result["regions"] = []
+        for region in regions:
+            inside = [v for v in region["values"] if v is not None]
+            entry = {key: region[key] for key in ("letter", "name", "from_s", "to_s", "values")}
+            entry.update(frames=len(inside), min=min(inside, default=None), max=max(inside, default=None),
+                         mean=round(float(np.mean(inside)), 2) if inside else None)
+            result["regions"].append(entry)
+            if inside:
+                result["summary_pt"].append(
+                    f"Região {region['letter']} ({region['name']}): brilho médio {entry['mean']:.1f}, de {entry['min']:.1f} a {entry['max']:.1f}"
+                )
     result.update(
         source={"video": args.video.name, "start_s": start, "frames": total, "fps": round(fps, 4), "width": size[0], "height": size[1]},
         times_s=[round(t, 4) for t in seconds], frames_in_sheet=picks,

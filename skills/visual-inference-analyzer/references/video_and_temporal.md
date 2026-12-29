@@ -83,7 +83,18 @@ números; o vídeo é para a pessoa.
 
 A janela segue `--video-start` e `--video-max-frames` (240 por padrão) e `--video-width` (640). Sem som e em
 cadência constante: uma travada de vídeo de taxa variável não aparece no tempo do painel. O painel mostra
-onde uma medida muda; não diz a causa nem se é defeito. O arquivo sai convertido e marcado como BT.709, para que o
+onde uma medida muda; não diz a causa nem se é defeito.
+
+**Gráfico por região:** `--regions regioes.json` junto de `--panel` desenha as regiões no original e, embaixo, o
+brilho médio de cada uma ao longo da janela. Até 6 regiões, no formato de sempre, com `from_s` e `to_s`
+(segundos do vídeo) para dizer quando cada uma vale:
+
+```json
+{"regions": [{"name": "chao", "rect": [60, 60, 20, 15], "from_s": 102, "to_s": 110}]}
+```
+
+As regiões são fixas na tela: a VIA não sabe o que há dentro nem segue um objeto. Ela avisa quando há corte
+provável ou quando a imagem se desloca dentro do tempo de uma região. O arquivo sai convertido e marcado como BT.709, para que o
 player não precise adivinhar as cores do mapa. Medido numa VM Linux de 2 núcleos, 240 quadros de um
 trailer a 640 px, sete mapas: 35 s e 135 MB de pico no maior processo.
 

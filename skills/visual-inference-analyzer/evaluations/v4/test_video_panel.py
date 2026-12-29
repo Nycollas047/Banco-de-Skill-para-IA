@@ -132,3 +132,66 @@ def test_the_panel_says_which_colour_matrix_it_used_and_used_it(tmp_path):
     shown = np.frombuffer(raw, dtype=np.uint8).reshape(stream["height"], stream["width"], 3).astype(int)
     # The centre of the left half, which holds the original picture below the 40-pixel header.
     assert np.abs(shown[40 + 48, 80] - read[48, 80]).max() <= 4
+
+
+def _regions(folder: Path, *entries: dict) -> Path:
+    path = folder / "regions.json"
+    path.write_text(json.dumps({"regions": list(entries)}), encoding="utf-8")
+    return path
+
+
+@needs_ffmpeg
+def test_each_region_is_measured_only_in_its_own_time(tmp_path):
+    clip = _clip(tmp_path, [40, 60, 80, 100, 120])  # 10 fps: frames at 0.0 .. 0.4 s
+    regions = _regions(
+        tmp_path,
+        {"name": "square", "rect": [15, 22, 10, 20]},
+        {"name": "floor", "rect": [60, 60, 30, 30], "from_s": 0.1, "to_s": 0.3},
+    )
+    out = tmp_path / "out"
+    done = run_cli(["--video", str(clip), "--panel", "light_flow", "--regions", str(regions), "--out-dir", str(out)])
+    assert done.returncode == 0, done.stderr
+    record = json.loads((out / "clip_painel.json").read_text(encoding="utf-8"))
+    square, floor = record["regions"]
+    assert square["values"] == [0.0] * 5 and square["letter"] == "A"
+    assert floor["values"][0] is None and floor["values"][4] is None and floor["frames"] == 3
+    assert floor["values"][1:4] == pytest.approx([60, 80, 100], abs=1.5)  # the clip is re-encoded once
+    assert not any("corte" in w or "desloca" in w for w in record["warnings"])
+    plain = tmp_path / "plain"
+    assert run_cli(["--video", str(clip), "--panel", "light_flow", "--out-dir", str(plain)]).returncode == 0
+    with_graph = Image.open(out / "clip_painel_light_flow_quadros.png").size
+    without = Image.open(plain / "clip_painel_light_flow_quadros.png").size
+    assert with_graph[0] == without[0] and with_graph[1] > without[1]
+
+
+@needs_ffmpeg
+def test_a_region_across_a_cut_or_a_moving_picture_is_warned_about(tmp_path):
+    rng = np.random.default_rng(3)
+    wide = np.repeat(np.repeat(rng.integers(0, 256, (24, 60), dtype=np.uint8), 8, axis=0), 8, axis=1)
+    other = np.repeat(np.repeat(rng.integers(0, 256, (24, 40), dtype=np.uint8), 8, axis=0), 8, axis=1)
+    frames = [wide[:192, x:x + 320] for x in (0, 6, 12)] + [other]
+    for index, frame in enumerate(frames):
+        Image.fromarray(np.repeat(frame[..., None], 3, axis=2)).save(tmp_path / f"f{index:03d}.png")
+    clip = tmp_path / "clip.mp4"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", "-framerate", "10", "-i", str(tmp_path / "f%03d.png"),
+         "-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p", str(clip)], check=True)
+    regions = _regions(tmp_path, {"name": "middle", "rect": [25, 25, 50, 50]})
+    out = tmp_path / "out"
+    assert run_cli(["--video", str(clip), "--panel", "edges", "--regions", str(regions), "--out-dir", str(out)]).returncode == 0
+    warnings = " ".join(json.loads((out / "clip_painel.json").read_text(encoding="utf-8"))["warnings"])
+    assert "corte provável" in warnings and "desloca em 2 de 4" in warnings
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("entry", [
+    {"name": "a", "rect": [0, 0, 10, 10], "from_s": 2, "to_s": 1},
+    {"name": "a", "rect": [0, 0, 10, 10], "role": "exclude"},
+    {"name": "a", "rect": [0, 0, 10, 10], "from_s": "1"},
+])
+def test_a_region_the_panel_cannot_use_is_refused(tmp_path, entry):
+    clip = _clip(tmp_path, [40, 60, 80])
+    done = run_cli(["--video", str(clip), "--panel", "light_flow", "--regions", str(_regions(tmp_path, entry)),
+                    "--out-dir", str(tmp_path / "out")])
+    assert done.returncode != 0 and "invalid_regions" in done.stdout + done.stderr
+    assert not list(tmp_path.glob("out/*.mp4"))

@@ -6,6 +6,7 @@ NOVIDADES DA 5.11 - PAINEL DE VIDEO, TEXTURA E LISTA DE ITENS (experimental)
 a) Video lado a lado (original e mapa):
     python3 scripts/analyze_visual_inference.py --video jogo.mp4 --panel all --out-dir painel
    Ou so alguns: --panel light_flow,binary_entropy,sharpness,keypoints
+   Grafico de brilho por regiao (retangulos fixos, com from_s e to_s): --regions regioes.json
 b) Imagem gerada para mapas de textura (cor, altura, normal, rugosidade):
     python3 scripts/analyze_visual_inference.py --texture-convert parede.png --out-dir mapas
    Altura e normal sao estimativas pelo brilho; rugosidade e um palpite.
