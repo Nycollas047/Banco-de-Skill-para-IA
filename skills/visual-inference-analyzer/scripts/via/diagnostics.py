@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from via.input_quality import _SMALL_SIDE
+
 SUPPORTED_STYLES = (
     "auto",
     "photorealistic",
@@ -542,6 +544,10 @@ def build_diagnostics(
     ) -> None:
         caps = list(global_caps) + extra_caps
         limits = list(global_limitations) + extra_limits
+        if category.startswith("sharpness") and min(vp_w, vp_h) < _SMALL_SIDE:
+            # The same line the input check draws: below it there is not enough data for micro-detail.
+            caps.append((0.35, "small_image"))
+            limits.append(f"Shortest side under {_SMALL_SIDE} px: not enough data for micro-detail conclusions (hard cap <= 0.35 Low).")
         quality = metrics.get("input_quality") or {}
         if quality.get("almost_black") and category not in ("input", "fidelity", "hdr"):
             return  # halo, blur or contrast of a black frame mean nothing

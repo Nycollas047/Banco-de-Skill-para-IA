@@ -737,7 +737,7 @@ def _check_media_options(args: argparse.Namespace) -> None:
             raise ValidationError("motion_needs_sequence", "--motion needs --frames (--video already includes it).")
         if args.audio is None and audio_window:
             raise ValidationError("audio_required", "--audio-start and --audio-max-seconds need --audio.")
-        if not args.motion and args.audio is None:
+        if not args.motion and args.audio is None and args.frames is None:
             return
     if args.audio is not None:
         limit = 2 if args.video is None else 1
@@ -769,7 +769,7 @@ def _check_media_options(args: argparse.Namespace) -> None:
     if args.probe_only and (args.report is not None or args.summary or args.query or args.verify or args.answer):
         raise ValidationError("video_exclusive", "--probe-only reads metadata only: no report or verification.")
     # Areas to leave out work on the analyses that compare frames; the panel only draws, and has --regions.
-    takes_exclusion = (args.video is not None or args.frames is not None) and args.panel is None and not args.probe_only
+    takes_exclusion = (args.video is not None or (args.frames is not None and args.motion)) and args.panel is None and not args.probe_only
     unsupported = [
         flag for flag, used in (
             ("--capture-meta", args.capture_meta is not None), ("--register", args.register is not None),
@@ -1049,6 +1049,9 @@ def _run_temporal(args: argparse.Namespace) -> int:
         raise ValidationError("unsupported_option", "Add --motion to verify claims about --frames.")
     if args.source_lossy:
         raise ValidationError("unsupported_option", "--source-lossy applies to still images.")
+    unused = [flag for flag, used in (("--report", args.report is not None), ("--summary", args.summary), ("--query", bool(args.query))) if used]
+    if unused:
+        raise ValidationError("unsupported_option", f"Add --motion to use {', '.join(unused)} with --frames.")
     payload = {
         "version": __version__,
         "schema_version": SCHEMA_VERSION,
@@ -1215,7 +1218,7 @@ def _run_batch(args: argparse.Namespace) -> int:
         result = batch.compare_dirs(
             *args.compare_dirs, passthrough=extra, same_camera=args.same_camera, scene=args.scene,
             out_dir=args.out_dir, auto_regions=args.auto_regions, same_camera_only=vouched, analyzers=args.analyzers or "all",
-            noise=args.noise_dir, target=args.target_dir, jobs=args.jobs,
+            noise=args.noise_dir, target=args.target_dir, jobs=args.jobs, overwrite=args.overwrite,
         )
     if passes:
         result["gpu_passes"] = passes
@@ -1230,6 +1233,15 @@ def _run(args: argparse.Namespace) -> int:
     if args.list_claims:
         print(dumps_strict_json({"version": __version__, "claims": list_claims()}))
         return 0
+    if args.plan:
+        # These run before the planner is reached, so "--plan" would do the work it promises not to do.
+        runs = [flag for flag, used in (
+            ("--compare-dirs", args.compare_dirs), ("--diff-reports", args.diff_reports), ("--replay-render", args.replay_render is not None),
+            ("--palette", args.palette), ("--panel", args.panel is not None), ("--scan", args.scan),
+            ("--from-report", args.from_report is not None), ("that scene or texture tool", _scene_tool(args) is not None),
+        ) if used]
+        if runs:
+            raise ValidationError("unsupported_option", f"--plan does not cover {', '.join(runs)}: run it without --plan.")
     if args.palette:
         from via.pipeline.palette import run_palette
 

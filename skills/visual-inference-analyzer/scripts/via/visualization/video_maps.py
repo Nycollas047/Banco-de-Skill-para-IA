@@ -412,10 +412,15 @@ def scan_sheet(thumbs: list[tuple[int, float, np.ndarray]], clock) -> Image.Imag
     height, width = thumbs[0][2].shape[:2]
     columns = min(4, len(thumbs))
     rows = (len(thumbs) + columns - 1) // columns
-    sheet = Image.new("RGB", (columns * (width + 8), rows * (height + 22)), _PANEL_BG)
+    # Without this line the sheet reads as a list of problems; a menu or a logo stands still and is in it.
+    title = "Trechos com a imagem parada: onde olhar, sem defeito apontado"
+    top = 22
+    sheet = Image.new("RGB", (max(columns * (width + 8), int(ImageDraw.Draw(Image.new("RGB", (1, 1))).textlength(title)) + 8),
+                              top + rows * (height + 22)), _PANEL_BG)
     draw = ImageDraw.Draw(sheet)
+    draw.text((4, 5), title, fill=(226, 232, 240))
     for place, (number, start, rgb) in enumerate(thumbs):
-        x, y = place % columns * (width + 8) + 4, place // columns * (height + 22)
+        x, y = place % columns * (width + 8) + 4, top + place // columns * (height + 22)
         draw.text((x, y + 5), f"{number}.  {clock(start)}", fill=(226, 232, 240))
         sheet.paste(Image.fromarray(rgb), (x, y + 20))
     return sheet

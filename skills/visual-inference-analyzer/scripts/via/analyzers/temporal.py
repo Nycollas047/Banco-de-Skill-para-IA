@@ -8,6 +8,7 @@ global shift, and ghosting is not detected.
 from __future__ import annotations
 
 import csv
+import math
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +50,8 @@ def _timestamps(path: Path | None, count: int) -> list[float] | None:
         values = [float(r[column]) for r in rows]
     except (TypeError, ValueError) as exc:
         raise ValidationError("bad_timestamps", f"Non-numeric timestamp: {exc}") from exc
+    if not all(math.isfinite(v) for v in values):
+        raise ValidationError("bad_timestamps", "Timestamps must be finite numbers: the CSV has nan or inf.")
     if len(values) != count or any(b <= a for a, b in zip(values, values[1:])):
         raise ValidationError("bad_timestamps", f"Need {count} strictly increasing timestamps, got {len(values)} rows.")
     return values

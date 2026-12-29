@@ -16,6 +16,7 @@ _DARKER = 0.10  # share of the cell's own brightness
 _FLOOR = 0.015
 _COLOUR = 0.035
 _LISTED = 4
+_NEAR_BLACK = 0.05  # about 13 of 255
 
 
 def _small(rgb: np.ndarray) -> np.ndarray:
@@ -58,10 +59,13 @@ def local_changes(before: np.ndarray, after: np.ndarray) -> dict[str, Any]:
         if len(cells) < 4:
             continue
         rr, cc = np.array(cells).T
-        change = float(delta[rr, cc].mean() / max(float(la[rr, cc].mean()), 1e-3))
+        was = float(la[rr, cc].mean())
+        # A share of almost nothing explodes ("100000%"): from near black, say the step in levels instead.
+        change = float(delta[rr, cc].mean() / was) if was >= _NEAR_BLACK else None
         areas.append({
             "what": ("escureceu", "clareou", "mudou de cor")[kind[r0, c0] - 1], "where": _words((cc.mean() + 0.5) / cols, (rr.mean() + 0.5) / rows),
-            "screen_pct": round(100.0 * len(cells) / kind.size, 1), "brightness_change_pct": round(100.0 * change),
+            "screen_pct": round(100.0 * len(cells) / kind.size, 1), "brightness_change_pct": None if change is None else round(100.0 * change),
+            "brightness_change_levels": round(255.0 * float(delta[rr, cc].mean())),
             "box_pct": [round(100 * cc.min() / cols), round(100 * rr.min() / rows),
                         round(100 * (cc.max() - cc.min() + 1) / cols), round(100 * (rr.max() - rr.min() + 1) / rows)],
             "_rank": float(np.abs(delta[rr, cc]).sum() + 0.3 * len(cells) * _COLOUR),
@@ -72,5 +76,11 @@ def local_changes(before: np.ndarray, after: np.ndarray) -> dict[str, Any]:
 
 def sentence(area: dict[str, Any]) -> str:
     x, y, w, h = area["box_pct"]
-    amount = f" {abs(area['brightness_change_pct'])}%" if area["what"] != "mudou de cor" else ""
+    share = area["brightness_change_pct"]
+    if area["what"] == "mudou de cor":
+        amount = ""
+    elif share is None:
+        amount = f" {abs(area['brightness_change_levels'])} níveis de 255 (partindo do quase preto)"
+    else:
+        amount = f" {abs(share)}%"
     return f"{area['what']}{amount} em {area['screen_pct']:g}% da tela ({area['where']}; caixa x {x}-{x + w}%, y {y}-{y + h}%)"
