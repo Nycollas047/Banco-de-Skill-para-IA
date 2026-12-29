@@ -10,7 +10,13 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from via.analyzers.edge import detect_edges
-from via.analyzers.spatial import TIERS, compute_spatial_grid, detect_interest_points
+from via.analyzers.spatial import (
+    GRID_ALPHA,
+    GRID_BASE_LEVEL,
+    TIERS,
+    compute_spatial_grid,
+    detect_interest_points,
+)
 from via.core import FeatureCache
 from via.render import BLOWN_FROM, CRUSHED_BELOW, _LIGHT_FLOW_LUT, clipping_colors, edge_strength_overlay, load_font
 from via.visualization import colormaps
@@ -174,11 +180,12 @@ def panel_view(name: str, rgb: np.ndarray, *, cut: int, grid: tuple[int, int]) -
     if name == "heatmap":
         _metrics, cells, _warnings = compute_spatial_grid(cache.tracker_mask, *grid, need_cells_matrix=True)
         colors = dict(TIERS)
-        view = rgb.astype(np.float32)
+        view = np.repeat(cache.luma_u8[..., None], 3, axis=2).astype(np.float32) * GRID_BASE_LEVEL
+        keep = 1.0 - GRID_ALPHA / 255.0
         for row in cells:
             for cell in row:
                 x0, y0, x1, y1 = cell["box"]
-                view[y0:y1, x0:x1] = view[y0:y1, x0:x1] * 0.55 + np.array(colors[cell["tier"]], dtype=np.float32) * 0.45
+                view[y0:y1, x0:x1] = view[y0:y1, x0:x1] * keep + np.array(colors[cell["tier"]], dtype=np.float32) * (1.0 - keep)
                 view[y0, x0:x1] = 255.0
                 view[y0:y1, x0] = 255.0
         return view.astype(np.uint8), [float(cache.tracker_mask.mean() * 100.0)]

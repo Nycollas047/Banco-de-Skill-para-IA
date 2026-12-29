@@ -102,7 +102,7 @@ números; o vídeo é para a pessoa.
 | `binary_entropy` | preto e branco | um corte só (Otsu do histograma de toda a janela) |
 | `sharpness` | força local das bordas | 0 a 0,25 de degrau de brilho |
 | `keypoints` | pontos de interesse (Harris) | limiares fixos |
-| `heatmap` | densidade de detalhe por célula (`--grid`) | as oito faixas da imagem parada |
+| `heatmap` | densidade de detalhe por célula (`--grid`) | as oito faixas da imagem parada, sobre o quadro em cinza |
 | `edges` | bordas finas | limiares padrão |
 | `clipping` | preto abaixo de 8 em azul, branco a partir de 248 em vermelho | fixa |
 

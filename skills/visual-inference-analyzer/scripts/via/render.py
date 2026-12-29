@@ -12,7 +12,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from via import __version__
-from via.analyzers.spatial import TIERS
+from via.analyzers.spatial import GRID_ALPHA, GRID_BASE_LEVEL, GRID_DARK_TEXT, TIERS
 from via.core import atomic_save_png, resize_image_safe
 
 
@@ -184,7 +184,7 @@ def render_heatmap(
 ) -> Path:
     """Render 8-tier spatial detail density heatmap with side summary panel."""
     color_map = dict(TIERS)
-    base = work_img.convert("RGBA")
+    base = work_img.convert("L").point(lambda v: int(v * GRID_BASE_LEVEL)).convert("RGBA")
     overlay = Image.new("RGBA", base.size, (0, 0, 0, 0))
     draw = ImageDraw.Draw(overlay)
     font_cell = load_font(max(10, min(14, base.width // 90)))
@@ -193,9 +193,10 @@ def render_heatmap(
         for cell in row:
             x0, y0, x1, y1 = cell["box"]
             rgb = color_map[cell["tier"]]
-            draw.rectangle([x0, y0, x1, y1], fill=(*rgb, 92), outline=(255, 255, 255, 110), width=1)
+            draw.rectangle([x0, y0, x1, y1], fill=(*rgb, GRID_ALPHA), outline=(255, 255, 255, 110), width=1)
             if (x1 - x0) >= 34 and (y1 - y0) >= 20:
-                draw.text((x0 + 4, y0 + 3), str(cell["count"]), fill=(255, 255, 255, 235), font=font_cell)
+                ink = (0, 0, 0, 255) if cell["tier"] in GRID_DARK_TEXT else (255, 255, 255, 235)
+                draw.text((x0 + 4, y0 + 3), str(cell["count"]), fill=ink, font=font_cell)
 
     _draw_exclude_rects(overlay, metrics.get("exclude_rects_pct"))
     composed = Image.alpha_composite(base, overlay).convert("RGB")

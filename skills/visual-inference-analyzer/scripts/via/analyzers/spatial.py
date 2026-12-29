@@ -20,6 +20,13 @@ TIERS: list[tuple[str, tuple[int, int, int]]] = [
     ("Pouco Visível", (248, 250, 252)),
 ]
 
+# The grid map is drawn over the picture in darkened gray: over the picture's own colours a tier colour changes into
+# another one (the white "Pouco Visível" over blue water reads as the blue "Alto").
+GRID_BASE_LEVEL = 0.55
+GRID_ALPHA = 150
+# Tiers whose colour is too light for white figures.
+GRID_DARK_TEXT = ("Baixo", "Pouco Visível")
+
 TIER_THRESHOLDS: list[tuple[str, float]] = [
     ("Ultra Alto", 0.56),
     ("Alto", 0.40),
