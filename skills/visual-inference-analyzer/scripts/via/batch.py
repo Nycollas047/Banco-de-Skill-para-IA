@@ -277,16 +277,27 @@ def _apply_noise(row: dict[str, Any], repeat: dict[str, Any]) -> None:
 
 
 def run_suffix(out_dir: Path, names: list[str], overwrite: bool) -> str:
-    """'' for the first run in a folder, then '_1', '_2'...: an earlier comparison stays where it is."""
+    """'' for the first run in a folder, then '_1', '_2'...: an earlier comparison stays where it is.
+
+    The name is taken by creating its empty .md, so two runs at once never get the same one.
+    """
     if overwrite:
         return ""
+    try:
+        out_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise ValidationError("bad_output_dir", f"Cannot use {out_dir} as output folder: {exc}") from exc
     number = 0
     while True:
         suffix = f"_{number}" if number else ""
-        if not any((out_dir / f"compare{suffix}.{kind}").exists() for kind in ("md", "json")) \
-                and not any((out_dir / f"{name}{suffix}").exists() for name in names):
-            return suffix
         number += 1
+        if (out_dir / f"compare{suffix}.json").exists() or any((out_dir / f"{name}{suffix}").exists() for name in names):
+            continue
+        try:
+            (out_dir / f"compare{suffix}.md").open("x").close()
+        except FileExistsError:
+            continue
+        return suffix
 
 
 def compare_dirs(
@@ -323,13 +334,42 @@ def compare_dirs(
             raise ValidationError("no_matching_files", f"No file in {folder} is named like a compared scene.")
 
     suffix = run_suffix(out_dir, names, overwrite) if out_dir else ""
+    try:
+        rows, errors, floors = _run_pairs(names, a, b, repeats, targets, out_dir, suffix, jobs, passthrough=passthrough,
+                                          auto_regions=auto_regions, same_camera=same_camera,
+                                          same_camera_only=same_camera_only, scene=scene, scene_map=scene_map,
+                                          analyzers=analyzer_list)
+    except BaseException:
+        reserved = out_dir / f"compare{suffix}.md" if out_dir and not overwrite else None
+        if reserved and reserved.is_file() and not reserved.stat().st_size:
+            reserved.unlink()  # nothing was compared: give the name back
+        raise
+    for row in rows:
+        if row["scene"] in floors:
+            _apply_noise(row, floors[row["scene"]])
+    return {
+        "before": str(before), "after": str(after), "same_camera_declared": same_camera, "scenes": rows,
+        "errors": errors,
+        **({"run_suffix": suffix} if suffix else {}),
+        "only_before": sorted(set(a) - set(b)), "only_after": sorted(set(b) - set(a)),
+        **({"noise_dir": str(noise), "without_noise": [n for n in names if n not in floors]} if noise else {}),
+        **({"target_dir": str(target), "without_target": [n for n in names if n not in targets]} if target else {}),
+    }
+
+
+def _run_pairs(
+    names: list[str], a: dict[str, Path], b: dict[str, Path], repeats: dict[str, Path], targets: dict[str, Path],
+    out_dir: Path | None, suffix: str, jobs: int, *, passthrough: list[str], auto_regions: bool, same_camera: bool,
+    same_camera_only: list[str] | None, scene: str | None, scene_map: dict[str, str], analyzers: str,
+) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any]]:
+    """Compare every pair: the rows, what failed, and the repeat captures that measure noise."""
     tasks: list[dict[str, Any]] = []
     for name in names:
         task = {
             "name": name, "before": a[name], "after": b[name], "passthrough": passthrough, "auto_regions": auto_regions,
             "vouched": same_camera or name in (same_camera_only or []), "scene": scene_map.get(name, scene),
             "work": out_dir / f"{name}{suffix}" if out_dir else None, "target": targets.get(name),
-            "analyzers": analyzer_list,
+            "analyzers": analyzers,
         }
         tasks.append(task)
         if name in repeats:  # the same version captured again: whatever moves here is noise
@@ -351,17 +391,7 @@ def compare_dirs(
             floors[task["name"]] = row
         else:
             rows.append(row)
-    for row in rows:
-        if row["scene"] in floors:
-            _apply_noise(row, floors[row["scene"]])
-    return {
-        "before": str(before), "after": str(after), "same_camera_declared": same_camera, "scenes": rows,
-        "errors": errors,
-        **({"run_suffix": suffix} if suffix else {}),
-        "only_before": sorted(set(a) - set(b)), "only_after": sorted(set(b) - set(a)),
-        **({"noise_dir": str(noise), "without_noise": [n for n in names if n not in floors]} if noise else {}),
-        **({"target_dir": str(target), "without_target": [n for n in names if n not in targets]} if target else {}),
-    }
+    return rows, errors, floors
 
 
 def diff_reports(before: Path, after: Path, *, same_camera: bool) -> dict[str, Any]:
@@ -476,6 +506,9 @@ def markdown(result: dict[str, Any], lang: str = "pt") -> str:
         if not row.get("alerts_comparable", True):
             labels = (("new_alerts", ("Alertas só na imagem depois (as duas não são a mesma cena)", "Alerts only in the after picture (not the same shot)")),
                       ("resolved_alerts", ("Alertas só na imagem antes (não quer dizer que foi corrigido)", "Alerts only in the before picture (does not mean fixed)")))
+        elif row["comparability"] is None and not row.get("camera_vouched"):  # saved reports: nothing shows it is the same shot
+            labels = (("new_alerts", ("Alertas novos (sem conferir se é a mesma cena)", "New alerts (same shot not checked)")),
+                      ("resolved_alerts", ("Alertas que sumiram (sem conferir se é a mesma cena)", "Resolved alerts (same shot not checked)")))
         for field, label in labels:
             if row[field]:
                 lines.append(f"- {label[col]}: " + ", ".join(f"{k} ({v})" for k, v in row[field].items()))

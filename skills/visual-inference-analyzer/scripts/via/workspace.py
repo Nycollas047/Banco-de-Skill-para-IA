@@ -304,9 +304,7 @@ class Workspace:
         """Confirmed on the capture that is there now: a new capture asks for a new look."""
         record = stage.get("kept", {}).get(guarded["name"])
         path = here.get(guarded["scene"])
-        if record is None:
-            return False
-        return bool(record.get("removed")) or (path is not None and record.get("sha") == _digest(path))
+        return record is not None and path is not None and record.get("sha") == _digest(path)
 
     def _where(self, index: int, scene: str) -> str:
         table = self.folder(index) / "comparacao" / "compare.json"
@@ -708,10 +706,9 @@ def kept(work: Workspace, name: str, note: str | None, removed: bool, person: st
     record = {"note": _note(note, guarded["name"]), "when": _now()}
     if removed:
         record.update(removed=True, person=_note(person, "--person (as palavras da pessoa)"))
-    elif path is None:
+    if path is None:
         raise ValidationError("no_captures", f"Capture a cena {guarded['scene']} nesta etapa antes de confirmar.")
-    else:
-        record["sha"] = _digest(path)
+    record["sha"] = _digest(path)
     work.stage["kept"][guarded["name"]] = record
     return {"protected": f"{guarded['name']}: {'retirado ou reduzido, com o OK da pessoa' if removed else 'olhado e mantido'}"}
 

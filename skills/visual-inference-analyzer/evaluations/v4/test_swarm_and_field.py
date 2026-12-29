@@ -187,3 +187,60 @@ def test_the_full_manual_names_every_option() -> None:
     manual = (ROOT / "references" / "full_manual.md").read_text(encoding="utf-8")
     flags = [f for action in _build_parser()._actions for f in action.option_strings[:1] if f.startswith("--") and f != "--help"]
     assert [f for f in flags if not re.search(re.escape(f) + r"(?![a-z0-9-])", manual)] == []
+
+
+def test_a_removed_feature_is_looked_at_again_on_a_new_capture(tmp_path: Path) -> None:
+    root, shots = tmp_path / "work", tmp_path / "shots"
+    _picture(shots / "lago.png")
+    _ws("start", root, "--name", "Jogo", "--style", "painterly", *GOAL)
+    _ws("add", root, shots)
+    _ws("protect", root, "reflexo na agua", "--scene", "lago")
+    _ws("stage", root, "otimizar", "--unfinished", "so testando o recurso retirado")
+    removed = ["kept", root, "reflexo na agua", "--removed", "--person", "pode desligar o reflexo sim", "--note", "desligado no preset baixo"]
+    assert _code(*removed) == "no_captures"
+    _ws("add", root, shots)
+    assert _code(*removed) == "ok"
+
+    def step() -> str:
+        return next(s for s in _ws("status", root)[1]["steps"] if s["key"] == "protegidos")["status"]
+
+    assert step() == "feito"
+    _picture(root / "01-otimizar" / "capturas" / "lago.png", (10, 10, 10))
+    assert step() == "falta"
+
+
+def test_reports_that_cannot_prove_the_shot_say_so() -> None:
+    from via.batch import markdown
+
+    row = {"scene": "s", "comparability": None, "deltas_shown": True, "metrics": {}, "camera_vouched": False,
+           "new_alerts": {}, "resolved_alerts": {"SHP-HALO": "P1"}, "changed_alerts": {}, "pair_notes": {}, "alerts_comparable": True}
+    result = {"same_camera_declared": False, "scenes": [row], "errors": {}, "only_before": [], "only_after": []}
+    assert "sem conferir se é a mesma cena" in markdown(result)
+    row["camera_vouched"] = True
+    assert "sem conferir se é a mesma cena" not in markdown({**result, "same_camera_declared": True})
+
+
+def test_two_runs_at_once_never_share_a_name(tmp_path: Path) -> None:
+    from via.batch import run_suffix
+
+    assert [run_suffix(tmp_path / "out", ["s"], False) for _ in range(3)] == ["", "_1", "_2"]
+    before, after = _pair(tmp_path)
+    out = tmp_path / "shared"
+    command = [sys.executable, str(ROOT / "scripts" / "analyze_visual_inference.py"), "--compare-dirs", str(before), str(after), "--out-dir", str(out)]
+    running = [subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) for _ in range(3)]
+    assert [p.wait(timeout=300) for p in running] == [0] * 3
+    tables = sorted(out.glob("compare*.md"))
+    assert [t.name for t in tables] == ["compare.md", "compare_1.md", "compare_2.md"] and all(t.stat().st_size for t in tables)
+
+
+def test_a_failed_comparison_leaves_no_empty_table(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from via import batch
+
+    def stop(task):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(batch, "_compare_pair", stop)
+    before, after = _pair(tmp_path)
+    with pytest.raises(KeyboardInterrupt):
+        batch.compare_dirs(before, after, passthrough=[], same_camera=False, scene=None, out_dir=tmp_path / "out", auto_regions=False)
+    assert list((tmp_path / "out").glob("compare*")) == []
