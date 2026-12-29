@@ -65,6 +65,13 @@ Procura-se o atraso (±1 s) que pareia mais eventos visuais com onsets. **Positi
 | outro atraso explica quase tanto | eventos repetitivos |
 | onsets muito densos | casariam por acaso |
 
+**Arquivo inteiro.** Os eventos visuais são lidos do arquivo todo (a partir de `--video-start`), não só dos primeiros
+240 quadros; `coverage` diz quantos quadros foram lidos.
+
+**Deriva (`status: drift`).** Quando o atraso muda aos poucos, um só número está errado. A VIA ajusta uma reta aos
+pares (mínimo 5 eventos em 5 s, até 50 ms por segundo) e dá `offset_first_ms`, `offset_last_ms` e
+`drift_ms_per_min`. Informe o começo, o fim e a taxa. A causa (relógios, taxa de amostragem, edição) não sai daqui.
+
 `streams` traz o que o contêiner declara (início e duração das faixas, falhas entre pacotes). O valor pode
 incluir o atraso de priming do codec (ex.: AAC, ~21 ms).
 

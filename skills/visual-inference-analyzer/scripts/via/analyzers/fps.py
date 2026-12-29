@@ -157,6 +157,29 @@ def _norm_col(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "", s)
 
 
+# Uneven pacing: each frame time against the average of the frames just before it. An even window makes a two-beat
+# alternation average out exactly. The moving-average idea is the one AMD documents for FSR frame pacing
+# (references/video_and_temporal.md); the thresholds are VIA's own.
+_PACING_WINDOW = 10
+_PACING_REL = 0.25
+_PACING_MIN_MS = 2.0
+
+
+def _pacing(ft: np.ndarray) -> dict[str, float | None]:
+    """How much neighbouring frame times differ, which the average and the standard deviation do not show."""
+    if ft.size <= _PACING_WINDOW:
+        return {"frame_delta_p95_ms": None, "frame_delta_p99_ms": None, "uneven_pacing_pct": None}
+    delta = np.abs(np.diff(ft))
+    total = np.concatenate([[0.0], np.cumsum(ft)])
+    recent = (total[_PACING_WINDOW:-1] - total[:-_PACING_WINDOW - 1]) / _PACING_WINDOW
+    uneven = np.abs(ft[_PACING_WINDOW:] - recent) > np.maximum(_PACING_REL * recent, _PACING_MIN_MS)
+    return {
+        "frame_delta_p95_ms": _safe_float(float(np.percentile(delta, 95.0)), ndigits=3),
+        "frame_delta_p99_ms": _safe_float(float(np.percentile(delta, 99.0)), ndigits=3),
+        "uneven_pacing_pct": _safe_float(100.0 * float(uneven.mean()), ndigits=2),
+    }
+
+
 def _unmeasurable_result(
     *,
     status: str,
@@ -191,6 +214,9 @@ def _unmeasurable_result(
         "min_frametime_ms": None,
         "max_frametime_ms": None,
         "frame_pacing_cv": None,
+        "frame_delta_p95_ms": None,
+        "frame_delta_p99_ms": None,
+        "uneven_pacing_pct": None,
         "warnings": list(warnings_list or []),
         "error": error,
     }
@@ -209,6 +235,13 @@ def _read_lines_safe(path: Path) -> tuple[list[str] | None, str | None]:
 
     if not raw or not raw.strip():
         return None, "CSV file is empty."
+
+    # A byte order mark says UTF-16 (PowerShell redirection writes it); its NUL bytes are not a binary file.
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        try:
+            return raw.decode("utf-16").splitlines(), None
+        except UnicodeDecodeError:
+            return None, "The log starts like UTF-16 text but cannot be decoded."
 
     # Guard against accidental binary inputs (NUL bytes)
     if b"\x00" in raw[:4096]:
@@ -827,6 +860,7 @@ def analyze_fps_csv(
         "min_frametime_ms": _safe_float(min_ft, ndigits=3),
         "max_frametime_ms": _safe_float(max_ft, ndigits=3),
         "frame_pacing_cv": _safe_float(cv, ndigits=5),
+        **_pacing(ft),
         **({
             "displayed_fps": generation["displayed_fps"],
             "generated_frame_count": generation["generated_frames"],

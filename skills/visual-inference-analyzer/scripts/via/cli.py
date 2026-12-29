@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any, NoReturn, Sequence
@@ -655,7 +656,7 @@ def _run_panel(args: argparse.Namespace) -> int:
     return 0
 
 
-_SCAN_OPTIONS = {"scan", "video", "video_start", "out_dir", "overwrite", "json", "summary", "json_out"}
+_SCAN_OPTIONS = {"scan", "video", "video_start", "exclude_rect", "out_dir", "overwrite", "json", "summary", "json_out"}
 
 
 def _run_scan(args: argparse.Namespace) -> int:
@@ -767,11 +768,13 @@ def _check_media_options(args: argparse.Namespace) -> None:
     _check_frames_alone(args)
     if args.probe_only and (args.report is not None or args.summary or args.query or args.verify or args.answer):
         raise ValidationError("video_exclusive", "--probe-only reads metadata only: no report or verification.")
+    # Areas to leave out work on the analyses that compare frames; the panel only draws, and has --regions.
+    takes_exclusion = (args.video is not None or args.frames is not None) and args.panel is None and not args.probe_only
     unsupported = [
         flag for flag, used in (
             ("--capture-meta", args.capture_meta is not None), ("--register", args.register is not None),
             ("--regions", args.regions is not None), ("--goals", args.goals is not None), ("--auto-align", args.auto_align),
-            ("--crop", args.crop is not None), ("--exclude-rect", args.exclude_rect is not None),
+            ("--crop", args.crop is not None), ("--exclude-rect", args.exclude_rect is not None and not takes_exclusion),
             ("--roi", args.roi != "auto"), ("--neutral-sample", args.neutral_sample is not None),
             ("--check-hdr", args.check_hdr and args.video is None), ("--source-lossy", args.source_lossy), ("--same-camera", args.same_camera),
             ("--scene", args.scene is not None), ("--foliage", args.foliage), ("--suggest", args.suggest),
@@ -1513,6 +1516,8 @@ def run_cli(argv: Sequence[str] | None = None) -> int:
             return _run(args)
     except VIAError as err:
         return _print_error(err, as_json=wants_json)
+    except BrokenPipeError:
+        raise
     except OSError as exc:
         return _print_error(VIAError("io_error", str(exc)), as_json=wants_json)
     except ValueError as exc:
@@ -1526,7 +1531,15 @@ def run_cli(argv: Sequence[str] | None = None) -> int:
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Primary programmatic entrypoint returning process exit code."""
-    return run_cli(argv)
+    try:
+        code = run_cli(argv)
+        sys.stdout.flush()
+    except BrokenPipeError:
+        # The reader left (``| head``). Point stdout at nothing so the final flush stays quiet.
+        null = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(null, sys.stdout.fileno())
+        return 0
+    return code
 
 
 def entrypoint() -> None:

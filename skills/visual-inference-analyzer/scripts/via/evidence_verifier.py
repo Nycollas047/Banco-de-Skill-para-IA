@@ -134,7 +134,7 @@ class Facts:
             found.append("frametime_log")
         if any(i.startswith("audio") for i in self.measurements):
             found.append("audio_signal")
-        if self.value("av:events.offset_ms") is not None:
+        if self.value("av:events.offset_ms") is not None or self.value("av:events.drift_ms_per_min") is not None:
             found.append("av_event_match")
         if self.report.get("environment"):
             found.append("capture_metadata")
@@ -267,6 +267,12 @@ def _stutter(f: Facts) -> dict[str, Any]:
                 ["The log and the video were not synchronized: a spike in the log is not tied to a moment of the video."]
                 if "frame_sequence" in found else []
             )
+        uneven = f.value("fps:uneven_pacing_pct")
+        if uneven is not None and uneven >= 10.0:
+            apart = [*apart, (
+                f"Frame pacing is uneven ({uneven:g}% of frames differ by more than 25% from the frames before them): "
+                "a low or zero stutter count does not mean the motion is smooth."
+            )]
         return _out(
             "evidence_available", "A frametime log was analyzed.",
             "Report the spikes and pacing figures of the log; the log does not give their cause.",
@@ -582,6 +588,12 @@ def _audio_metric(name: str, cannot: str, allowed: str) -> Callable[[Facts], dic
 
 
 def _av_offset(f: Facts) -> dict[str, Any]:
+    if f.value("av:events.drift_ms_per_min") is not None:
+        return _out(
+            "evidence_available", "Visual events and audio onsets pair along a line: the offset changes over time.",
+            "State the offset at the start and at the end of the stretch and the rate; no single offset describes the file.",
+            evidence=f.ids("av:"),
+        )
     if "av_event_match" in f.available():
         return _out(
             "evidence_available", "Visual events and audio onsets pair with one offset.",

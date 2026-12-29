@@ -185,7 +185,7 @@ def test_long_tables_are_shortened_on_stdout_and_complete_in_the_file(tmp_path):
         (["--video-start", "1"], "video_required"),
         (["--video", "x.mp4", "--radiograph", "r.png"], "video_exclusive"),
         (["--video", "x.mp4", "--probe-only", "--summary"], "video_exclusive"),
-        (["--video", "x.mp4", "--exclude-rect", "0,0,10,10"], "unsupported_option"),
+        (["--video", "x.mp4", "--crop", "0,0,10,10"], "unsupported_option"),
         (["--video", "x.mp4", "--video-max-frames", "2"], "bad_video_option"),
         (["--video", "x.mp4", "--video-width", "32"], "bad_video_option"),
     ],

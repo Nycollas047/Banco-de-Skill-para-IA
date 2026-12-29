@@ -116,6 +116,42 @@ def run_audio(args: Any, *, maps: set[str]) -> dict[str, Any]:
     return payload
 
 
+def _whole_file_events(args: Any, media: dict[str, Any], analyzer: Any, times: list[float]) -> dict[str, Any]:
+    """Frame changes and brightness from --video-start to the end of the file, decoded small.
+
+    The motion window holds a few seconds; an offset that grows only shows over a longer stretch.
+    """
+    import numpy as np
+
+    from via.analyzers.media_probe import frame_timestamps_ms
+    from via.analyzers.motion import STEP
+    from via.core import to_luma
+    from via.pipeline.video import SCAN_LIMIT, _target_size, exclusion_boxes, hold_areas, video_frames
+
+    window = {"changes": analyzer.transitions, "luma": analyzer.luma_means, "times": times, "whole_file": False}
+    base = (media["container_start_time_s"] or 0.0) * 1000.0
+    stamps = [t for t in (frame_timestamps_ms(args.video, []) or []) if t >= base - 0.5]
+    stamps = [t for t in stamps if t >= base + args.video_start * 1000.0 - 0.5][:SCAN_LIMIT]
+    if len(stamps) <= analyzer.count:
+        return window
+    changes: list[dict[str, float]] = []
+    luma_means: list[float] = []
+    previous = None
+    size = _target_size(media["width"], media["height"], 160)
+    for rgb in hold_areas(video_frames(args.video, media, size, args.video_start, len(stamps)), exclusion_boxes(args)):
+        luma = to_luma(rgb)
+        luma_means.append(float(luma.mean(dtype=np.float64)) * 255.0)
+        if previous is not None:
+            changes.append({"changed_pct": float(np.mean(np.abs(luma - previous) > STEP)) * 100.0})
+        previous = luma
+    if len(luma_means) <= analyzer.count:
+        return window
+    return {
+        "changes": changes, "luma": luma_means, "times": [(t - base) / 1000.0 for t in stamps[: len(luma_means)]],
+        "whole_file": True,
+    }
+
+
 def run_av(args: Any, payload: dict[str, Any], analyzer: Any, stamps_ms: list[float] | None, maps: set[str]) -> None:
     """Add ``audio`` and ``av_sync`` to a video payload. Times are seconds from the start of the file."""
     from via.analyzers.av_sync import match_events, visual_events
@@ -160,6 +196,14 @@ def run_av(args: Any, payload: dict[str, Any], analyzer: Any, stamps_ms: list[fl
     base = (media["container_start_time_s"] or 0.0) * 1000.0
     times = [(t - base) / 1000.0 for t in stamps_ms]
     frame_s = float(sorted(b - a for a, b in zip(times, times[1:]))[(len(times) - 1) // 2])
+    seen = _whole_file_events(args, media, analyzer, times)
+    times = seen["times"]
+    total = (payload.get("coverage") or {}).get("total_frames")
+    sync["coverage"] = {
+        "frames_read": len(times), "total_frames": total, "from_s": round(times[0], 3), "to_s": round(times[-1], 3),
+    }
+    if total and len(times) < total and not args.video_start:
+        payload["warnings"].append(f"Sync was read from {len(times)} of {total} frames.")
     # One extra second on each side, so a shifted sound is still inside the window.
     start = max(0.0, times[0] - 1.0)
     length = times[-1] + frame_s + 1.0 - start
@@ -172,7 +216,7 @@ def run_av(args: Any, payload: dict[str, Any], analyzer: Any, stamps_ms: list[fl
     if result["status"] != "ok":
         sync["reason"] = "no audio samples in the video window"
         return
-    visual = visual_events(analyzer.transitions, analyzer.luma_means, times)
+    visual = visual_events(seen["changes"], seen["luma"], times)
     audio = [start + onset["t_s"] for onset in acc.onsets()]
     events = match_events(visual, audio, frame_s, result["duration_analyzed_s"])
     sync["events"] = events
@@ -184,7 +228,7 @@ def run_av(args: Any, payload: dict[str, Any], analyzer: Any, stamps_ms: list[fl
 
         artifacts = payload.setdefault("artifacts", {})
         render_av_timeline(
-            times, [row["changed_pct"] for row in analyzer.transitions], acc.envelope_db(), start,
+            times, [row["changed_pct"] for row in seen["changes"]], acc.envelope_db(), start,
             events, visual, audio, _targets(args, args.video.stem or "video", artifacts)("av_timeline"),
         )
     if maps and args.out_dir is not None:

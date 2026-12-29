@@ -16,7 +16,7 @@ description: >-
 
 # Visual Inference Analyzer
 
-Version 5.11.0 · NumPy + Pillow, CPU only · measures pictures, video, audio and frame logs, and says what each figure cannot prove
+Version 5.12.0 · NumPy + Pillow, CPU only · measures pictures, video, audio and frame logs, and says what each figure cannot prove
 
 The tool measures; you look, think and explain. A wrong reading makes you change the wrong thing, so every step here exists because skipping it once cost somebody a correct result.
 
@@ -54,7 +54,7 @@ Details: [workspace.md](./references/workspace.md).
 | Shadow at the feet, mesh, ray tracing, cost | `scene_tools.py --help` | [project decisions](./references/estudo/project_decisions.md) |
 | Pixel art grid | `scene_tools.py pixels IMG` | [style profiles](./references/estudo/style_profiles.md) |
 | FPS or frametime log | `analyze_visual_inference.py --fps-csv LOG.csv --answer` | [metrics](./references/metrics.md) |
-| Video, flicker, ghosting | `analyze_visual_inference.py --video CLIP --answer` | [video](./references/video_and_temporal.md) |
+| Video, flicker, ghosting | `analyze_visual_inference.py --video CLIP --answer` | [video, AMD docs](./references/video_and_temporal.md) |
 | HDR: nits, black, wide color | `analyze_visual_inference.py --video CLIP --check-hdr --answer` (or an HDR image) | [HDR video](./references/hdr_video.md) |
 | Audio | `analyze_visual_inference.py --audio FILE --answer` | [audio](./references/audio_analysis.md) |
 | Prompt, texture or check for an image generator; material maps (height and normal are estimates, roughness a guess) | `--scenelang`, `--texture`, `--texture-convert` | [scenes and textures](./references/scenes_and_textures.md) |

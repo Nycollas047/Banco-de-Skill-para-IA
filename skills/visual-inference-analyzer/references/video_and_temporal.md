@@ -40,7 +40,7 @@ Com mais de 60 transições, o terminal mostra os 10 quadros com mais outliers; 
 
 | Campo | O que é | Não é |
 |---|---|---|
-| `duplicates` | quadro quase idêntico ao anterior | prova de quadro descartado: cena parada dá o mesmo |
+| `duplicates` | quadro sem bloco compacto nem linha reta de 24 pixels mudados em relação ao anterior | prova de quadro descartado: cena parada dá o mesmo |
 | `unique_content_fps` | quadros com conteúdo novo por segundo da janela | FPS do jogo: depende da captura |
 | `motion.flow_median_px` | deslocamento típico entre quadros, na largura de análise | velocidade em unidades da cena |
 | `transitions[].camera_*` | ajuste global de translação, escala e rotação | pose de câmera 3D |
@@ -187,6 +187,62 @@ Medido em simulação (400 jogos sorteados, gravação a 60 FPS, 1% dos quadros 
 Uma confirmação isolada não prova o alinhamento: olhe o conjunto. O ajuste fino foi recusado em 31% de 150
 sorteios e, nos usados, o erro ficou sempre dentro da margem declarada.
 
+## Áreas ignoradas (`--exclude-rect`)
+
+`--exclude-rect x,y,w,h` (em %, repetível) vale para `--motion`, `--scan`, `--av-sync` e `--frames`. Use em HUD,
+contador de FPS, legenda ou partículas que não são o assunto.
+
+- A área fica congelada como no **primeiro quadro**: nada que mude ali conta como movimento, outlier, clarão ou evento.
+- As porcentagens continuam sobre a imagem inteira. A área parada puxa as médias para baixo.
+- Os mapas mostram a área parada, não o que o vídeo tinha ali.
+- Não vale para `--panel` (use `--regions`) nem para as medidas em nits (`--check-hdr`).
+- Não use para esconder um defeito: diga sempre o que ficou de fora.
+
+## Triagem de clarões (`flashes`)
+
+Sai em `--motion` e `--scan`. Segue o critério do [WCAG 2.3.1](https://www.w3.org/WAI/WCAG22/Understanding/three-flashes-or-below-threshold.html):
+mais de 3 clarões (ida e volta de luminância relativa) ou de clarões de vermelho saturado em 1 s, numa área grande.
+Aqui "área grande" é 25% de uma janela de 1/3 × 1/3 do quadro, um equivalente aproximado.
+
+| `status` | Significa |
+|---|---|
+| `exceeds_three_per_second` | avise a pessoa **antes** de mostrar o trecho; `intervals_s` diz onde |
+| `within_three_per_second` | esta triagem não achou; não garante que seja seguro |
+| `not_measured` | sem tempo por quadro |
+
+É triagem, não certificação nem orientação médica. Não mede tamanho da tela, distância, padrões de listras nem
+sensibilidade da pessoa. Cortes rápidos entre cenas claras e escuras também contam, porque a tela pisca de fato.
+
+## Referências da AMD (para consulta)
+
+Consulte quando a dúvida for sobre upscaling temporal, ghosting, desoclusão ou ritmo de entrega de quadros.
+
+| Assunto | Documentação |
+|---|---|
+| Repositório do SDK (AMD FSR SDK) | [FidelityFX-SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) |
+| Upscaler temporal: histórico, desoclusão, máscaras reativas | [super-resolution-upscaler](https://gpuopen.com/manuals/fidelityfx_sdk/techniques/super-resolution-upscaler/) |
+| Geração de quadros e ritmo por média móvel | [frame-interpolation-swap-chain](https://gpuopen.com/manuals/fidelityfx_sdk/techniques/frame-interpolation-swap-chain/) |
+| Licença do SDK | [license.md](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/blob/main/docs/license.md) |
+
+- A VIA **não roda, não inclui e não copia** código do SDK. Ela usa só ideias descritas na documentação, com
+  implementação própria. A licença é mista (parte permissiva, parte só em binário): leia antes de copiar qualquer coisa.
+- Essas páginas descrevem como a técnica da AMD funciona. Elas não provam que o jogo analisado usa FSR, nem a causa
+  de um defeito medido no vídeo.
+- Os links apontam para a versão atual e podem mudar. Sem rede, diga que não consultou.
+
+## Ritmo de quadros (log de FPS)
+
+`stutter_count` acha picos isolados. O ritmo compara cada quadro com o vizinho, contra a média móvel dos 10 quadros
+anteriores, e acha a alternância curto/longo (ex.: 8,3 e 25 ms) que a média e o pico não mostram.
+
+| Campo | O que é |
+|---|---|
+| `frame_delta_p95_ms`, `frame_delta_p99_ms` | diferença entre quadros vizinhos (percentis 95 e 99) |
+| `uneven_pacing_pct` | % dos quadros que diferem do vizinho por mais de 25% do ritmo recente (mínimo 2 ms) |
+
+Os limiares (10 quadros, 25%, 2 ms; alerta `FPS-UNEVEN-PACING` a partir de 10% e p95 de 4 ms) são escolhas da VIA,
+testadas em logs sintéticos, sem calibração com pessoas.
+
 ## Som
 
 `--av-sync` ou `--audio` junto do vídeo: ver [audio_analysis.md](audio_analysis.md).
@@ -197,7 +253,7 @@ sorteios e, nos usados, o erro ficou sempre dentro da margem declarada.
 - Rastejamento de borda de ~1 px cabe na tolerância 3×3 e não é contado.
 - Objetos menores que ~32 px não são compensados e podem contar como outliers.
 - Cortes, fades e dissoluções são achados por heurística.
-- Área alterada menor que ~6×6 px ainda conta como quadro repetido.
+- Quadro repetido, na largura de análise: borda fina que se move menos de 24 px de altura (ou largura) e sem parte compacta ainda conta como repetido. Vídeo muito comprimido (x264 CRF 28 ou pior) faz o inverso: parte dos quadros repetidos conta como novos.
 - HDR (PQ/HLG): esta análise usa valores codificados, que não são nits. Para nits, `--check-hdr` ([hdr_video.md](hdr_video.md)).
 - Quadros misturados: vídeo acelerado, editado ou convertido de taxa mostra o objeto inteiro em dobro, com peso perto de 0,5. Num
   vídeo de Final Fantasy IX acelerado pelo autor, 86 a 139 de cada 240 quadros deram candidato a rastro por isso. Pergunte a origem

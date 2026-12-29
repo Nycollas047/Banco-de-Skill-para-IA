@@ -99,6 +99,10 @@ def _focus(lab: np.ndarray, valid: np.ndarray) -> dict[str, Any]:
     }
 
 
+_BLACK_LUMA = 16 / 255
+_FLAT_SPAN = 3 / 255
+
+
 def _zone(values: np.ndarray, valid: np.ndarray) -> dict[str, float | None]:
     height, width = valid.shape
     out: dict[str, float | None] = {}
@@ -124,11 +128,15 @@ def measure_look(rgb: np.ndarray, *, exclude_mask: np.ndarray | None = None) -> 
     luma, lab = _luma(small), rgb_to_lab(small * 255.0)
     stops = np.log2(linear_luminance(small) + _FLOOR)
     values = luma[valid]
-    p05, p50, p95 = (float(v) for v in np.percentile(values, (5, 50, 95)))
+    p01, p05, p50, p95, p99 = (float(v) for v in np.percentile(values, (1, 5, 50, 95, 99)))
+    if p99 <= _BLACK_LUMA:
+        return {"measurable": False, "reason": "the picture is black or nearly black (fade, loading screen or cut)"}
+    dark, _, bright = tone_masks(luma, valid)
+    if p99 - p01 < _FLAT_SPAN or not dark.any() or not bright.any():
+        return {"measurable": False, "reason": "the picture is one flat tone: there is no light or color structure to read"}
     sigma = _LIGHT_SIGMA * min(valid.shape)
     light = _smooth(stops, valid, sigma)
     low, high = (float(v) for v in np.percentile(light[valid], (10, 90)))
-    dark, _, bright = tone_masks(luma, valid)
     shadow_lab, bright_lab = lab[dark].mean(axis=0), lab[bright].mean(axis=0)
     chroma = np.hypot(lab[..., 1], lab[..., 2])
     mean_lab = lab[valid].mean(axis=0)

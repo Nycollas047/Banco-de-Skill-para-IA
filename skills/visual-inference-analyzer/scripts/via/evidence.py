@@ -490,7 +490,14 @@ KEY_MEASUREMENTS = (
     "photometric.crushed_blacks_pct", "photometric.blown_highlights_pct", "photometric.effective_contrast_p99_p01",
     "photometric.mean_saturation", "photometric.normalized_warmth_index", "photometric.entropy_bits",
     "sharpness.blur_score", "color.banding_region_pct",
+    # video, audio and frame logs
+    "duration_s", "average_fps", "frame_count", "duplicates.count", "duplicates.unique_content_fps", "cuts.count",
+    "instability.max_outlier_pct", "flashes.max_general_flashes_in_1s", "events.offset_ms", "events.drift_ms_per_min",
+    "loudness.integrated_lkfs", "clipping.runs", "silence.total_s", "levels.ch1.peak_dbfs", "spectrum.highest_content_hz",
+    "sample_count", "avg_fps", "fps_1_pct_low", "stutter_count", "uneven_pacing_pct", "frame_delta_p95_ms",
 )
+# A video report has one input, "video"; its measurements are filed by the part of the file they come from.
+_VIDEO_PARTS = ("video", "media", "seq", "av", "hdr", "scan")
 
 
 def summarize(report: dict[str, Any]) -> dict[str, Any]:
@@ -517,7 +524,8 @@ def summarize(report: dict[str, Any]) -> dict[str, Any]:
         "key_measurements": {
             i["id"]: {
                 m["name"]: m["value"] for m in report["measurements"]
-                if m["input"] == i["id"] and m["id"].split(":", 1)[1] in KEY_MEASUREMENTS
+                if (m["input"] in _VIDEO_PARTS if i["id"] == "video" else m["input"] == i["id"])
+                and m["id"].split(":", 1)[1] in KEY_MEASUREMENTS
             }
             for i in report["input"]
         },

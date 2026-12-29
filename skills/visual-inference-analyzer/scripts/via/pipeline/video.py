@@ -69,6 +69,39 @@ def video_frames(path: Path, info: dict[str, Any], size: tuple[int, int], start_
 SCAN_LIMIT = 36000
 
 
+def exclusion_boxes(args: Any, warnings: list[str] | None = None) -> list[tuple[float, float, float, float]]:
+    """The --exclude-rect areas of a video run, saying once how they are treated."""
+    from via.core import parse_exclude_rects
+
+    rects = parse_exclude_rects(args.exclude_rect)
+    if rects and warnings is not None:
+        warnings.append(
+            f"{len(rects)} area(s) left out with --exclude-rect: each is held as in the first frame, so nothing that "
+            "changes there is counted. Percentages still refer to the whole picture."
+        )
+    return rects
+
+
+def hold_areas(frames: Iterator[np.ndarray], rects: list[tuple[float, float, float, float]]) -> Iterator[np.ndarray]:
+    """Every frame with the left-out areas copied from the first one (a HUD, a counter, particles)."""
+    patches: list[tuple[slice, slice, np.ndarray]] | None = None
+    for rgb in frames:
+        if rects and patches is None:
+            height, width = rgb.shape[:2]
+            patches = []
+            for x, y, w, h in rects:
+                area = (
+                    slice(int(y * height / 100.0), int(np.ceil((y + h) * height / 100.0))),
+                    slice(int(x * width / 100.0), int(np.ceil((x + w) * width / 100.0))),
+                )
+                patches.append((*area, rgb[area].copy()))
+        elif patches:
+            rgb = rgb.copy()
+            for rows, cols, first in patches:
+                rgb[rows, cols] = first
+        yield rgb
+
+
 def scan_repeats(path: Path, info: dict[str, Any], width: int, start_s: float, end_s: float) -> dict[str, Any] | None:
     """Repeated frames only, over a long stretch: far cheaper than the full analysis, by the same rule."""
     from via.analyzers.media_probe import frame_timestamps_ms
@@ -130,7 +163,8 @@ def run_video(args: Any, *, grid: tuple[int, int], maps: set[str]) -> dict[str, 
         size = _target_size(info["width"], info["height"], width)
         cut: list[str] = []
         all_stamps = frame_timestamps_ms(args.video, cut)
-        for index, rgb in enumerate(video_frames(args.video, info, size, args.video_start, count)):
+        rects = exclusion_boxes(args, warnings)
+        for index, rgb in enumerate(hold_areas(video_frames(args.video, info, size, args.video_start, count), rects)):
             analyzer.add(f"frame_{index:05d}", rgb)
         if all_stamps and analyzer.count:
             # ffmpeg counts --video-start from the start of the file, which may be before the picture starts.
@@ -156,6 +190,8 @@ def run_video(args: Any, *, grid: tuple[int, int], maps: set[str]) -> dict[str, 
 
             payload["hdr"] = measure_hdr_video(args.video, info, args.hdr_samples)
             warnings.extend(payload["hdr"]["warnings"])
+            if rects:
+                warnings.append("--exclude-rect is not applied to the HDR measurements: nits are read on the whole picture.")
             if payload["hdr"]["hdr_status"] != "verified_hdr":
                 warnings.append(payload["hdr"]["status_message"])
         payload["source"] = {"video": args.video.name, "start_s": args.video_start, "max_frames": count}
@@ -179,8 +215,11 @@ def run_video(args: Any, *, grid: tuple[int, int], maps: set[str]) -> dict[str, 
             raise ValidationError("frames_not_found", f"--frames must be a directory: {args.frames}")
         paths = sorted(p for p in args.frames.iterdir() if p.suffix.lower() in _FRAME_SUFFIXES)
         all_stamps = _timestamps(args.timestamps, len(paths)) if len(paths) >= 3 else None
-        for name, rgb in folder_frames(paths[:count], width):
-            analyzer.add(name, rgb)
+        rects = exclusion_boxes(args, warnings)
+        names: list[str] = []
+        held = hold_areas((names.append(name) or rgb for name, rgb in folder_frames(paths[:count], width)), rects)
+        for index, rgb in enumerate(held):
+            analyzer.add(names[index], rgb)
         stamps = None if all_stamps is None else all_stamps[: analyzer.count]
         payload["source"] = {"frames": args.frames.name, "max_frames": count}
         if len(paths) > count:
@@ -198,6 +237,12 @@ def run_video(args: Any, *, grid: tuple[int, int], maps: set[str]) -> dict[str, 
             f"Almost nothing moves in the analyzed window ({repeats} of {analyzer.count - 1} frames repeat): a title, a black opening "
             "or a frozen picture. It says nothing about the rest: choose a moving part with --video-start."
         )
+    flashes = result.get("flashes") or {}
+    if flashes.get("intervals_s"):
+        offset = zero_ms / 1000.0
+        flashes["intervals_s"] = [[round(a - offset, 3), round(b - offset, 3)] for a, b in flashes["intervals_s"]]
+        where = ", ".join(f"{a:.1f}-{b:.1f} s" for a, b in flashes["intervals_s"][:5])
+        warnings.append(_FLASH_WARNING.format(where=where))
     if stamps is not None and len(stamps) == analyzer.count and result["status"] == "ok":
         clock = "video" if args.video is not None else "frames"
         seconds = [(t - zero_ms) / 1000.0 for t in stamps]
@@ -214,6 +259,10 @@ def run_video(args: Any, *, grid: tuple[int, int], maps: set[str]) -> dict[str, 
 
 
 _LISTED_MOMENTS = 20
+_FLASH_WARNING = (
+    "Flash screening: more than three flashes in one second at {where}. Warn the person before showing it; this is a "
+    "screening after WCAG 2.3.1, not a certified test or medical advice. Hard cuts counted there may be the flashes."
+)
 
 
 def _timeline(result: dict[str, Any], seconds: list[float], clock: str) -> dict[str, Any]:
@@ -811,6 +860,7 @@ def run_scan(args: Any) -> dict[str, Any]:
     """``--video X --scan``: read the whole file small and say where to look, without judging what is there."""
     from via.analyzers.media_probe import frame_timestamps_ms, incomplete_warning, probe_video
     from via.analyzers.motion import _CUT_CHANGED_PCT, _CUT_MAX_CORRELATION, STEP, _global_shift, _overlap_ncc, is_duplicate
+    from via.analyzers.temporal_effects import FlashMeter
     from via.core import atomic_save_png, dumps_strict_json, to_luma
     from via.visualization.video_maps import scan_sheet, scan_timeline_svg
 
@@ -836,7 +886,11 @@ def run_scan(args: Any) -> dict[str, Any]:
     stretches: list[dict[str, Any]] = []
     previous = anchor = None
     current: dict[str, Any] = {}
-    for index, rgb in enumerate(video_frames(args.video, info, size, args.video_start, SCAN_LIMIT)):
+    meter = FlashMeter()
+    left_out: list[str] = []
+    rects = exclusion_boxes(args, left_out)
+    for index, rgb in enumerate(hold_areas(video_frames(args.video, info, size, args.video_start, SCAN_LIMIT), rects)):
+        meter.add(rgb)
         luma = to_luma(rgb)
         is_cut = broke = False
         changed, repeated = 0.0, False
@@ -871,7 +925,7 @@ def run_scan(args: Any) -> dict[str, Any]:
     total = len(means)
     if total < 3:
         raise ValidationError("no_frames", "Fewer than 3 frames were read; check --video-start and the file.")
-    warnings: list[str] = []
+    warnings: list[str] = list(left_out)
     timed = len(window) >= total and window[total - 1] > window[0]
     if timed:
         seconds = window[:total]
@@ -919,13 +973,16 @@ def run_scan(args: Any) -> dict[str, Any]:
     held = len(lone) > 0.2 * max(moving, 1)  # e.g. 30 fps content in a 60 fps recording
     isolated = [] if held else [round(seconds[i], 3) for i in lone]
 
+    flashes = meter.result(seconds)
+    if flashes.get("intervals_s"):
+        warnings.insert(0, _FLASH_WARNING.format(where=", ".join(f"{_clock(a)} a {_clock(b)}" for a, b in flashes["intervals_s"][:5])))
     step = max(1, total // 1200)
     result: dict[str, Any] = {
         "mode": "video_scan",
         "source": {"video": args.video.name, "start_s": args.video_start, "frames": total, "fps": round(fps, 4),
                    "end_s": round(seconds[-1], 3), "width": size[0], "height": size[1]},
         "still_stretches": still, "cuts_s": cuts, "dark_s": dark, "frozen_s": frozen, "flashes_s": spikes,
-        "pulsing_s": pulsing, "lone_repeats_s": isolated, "content_below_video_rate": held,
+        "pulsing_s": pulsing, "lone_repeats_s": isolated, "content_below_video_rate": held, "flash_screening": flashes,
         "timeline": {"times_s": [round(t, 3) for t in seconds[::step]],
                      "mean_luma_0_255": [round(float(np.mean(means[i:i + step])), 1) for i in range(0, total, step)]},
         "limits_pt": [
@@ -968,6 +1025,7 @@ def run_scan(args: Any) -> dict[str, Any]:
     else:
         summary.append(f"Nenhum trecho de câmera parada com {_STILL_MIN_S:g} s ou mais.")
     for label, text in (
+        ("Risco de clarões (mais de 3 por segundo; triagem, não certificação)", spans(flashes.get("intervals_s") or [])),
         ("Tela escura", spans(dark)), ("Imagem parada", spans(frozen)), ("Brilho pulsando", spans(pulsing)),
         ("Clarão de um quadro", moments(spikes)), ("Quadro repetido no meio do movimento", moments(isolated)),
     ):

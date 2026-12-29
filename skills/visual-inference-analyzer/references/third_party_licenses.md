@@ -38,6 +38,11 @@ execução). Toda dependência nova deve entrar aqui antes de ser usada.
 É chamado como processo separado; a skill não o inclui nem o redistribui.
 Usado também por `--audio` para formatos que não sejam WAV PCM/float.
 
+## Documentação consultada, sem código
+
+AMD FSR SDK (FidelityFX): só a documentação pública foi lida, para a ideia de ritmo por média móvel. Nenhum código,
+binário ou shader do SDK está no pacote. Links em [video_and_temporal.md](video_and_temporal.md).
+
 ## Métodos e constantes de referência
 
 | O quê | Origem | Observação |
