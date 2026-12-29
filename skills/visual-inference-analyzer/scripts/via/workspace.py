@@ -40,6 +40,7 @@ _TOOL = "python3 scripts/workspace.py"
 _PRIORITIES = ("P0", "P1", "P2")
 _OPEN = ("aberto", "corrigido")
 _CLOSED = ("conferido", "adiado", "descartado")
+_LOCK, _LOCK_WAIT_S = ".trava", 120.0  # one command at a time writes the workspace
 
 
 def _slug(text: str) -> str:
@@ -78,6 +79,70 @@ def _check_inside(root: Path, stages: list[Any]) -> None:
             raise ValidationError("outside_workspace", f"{entry} é um atalho para fora de {root}. Nada foi gravado.")
 
 
+def _take(handle: int) -> None:
+    if os.name == "nt":
+        import msvcrt
+
+        msvcrt.locking(handle, msvcrt.LK_NBLCK, 1)
+    else:
+        import fcntl
+
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def _give_back(handle: int) -> None:
+    if os.name == "nt":  # closing the file releases the lock elsewhere
+        import msvcrt
+
+        with contextlib.suppress(OSError):
+            msvcrt.locking(handle, msvcrt.LK_UNLCK, 1)
+
+
+@contextlib.contextmanager
+def locked(root: Path):
+    """Hold the workspace for one whole command: agents working at once take turns, so none writes over another."""
+    handle = os.open(root / _LOCK, os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o666)
+    try:
+        deadline = time.monotonic() + _LOCK_WAIT_S
+        while True:
+            try:
+                _take(handle)
+                break
+            except OSError as exc:
+                if time.monotonic() >= deadline:
+                    raise ValidationError("busy", f"Outro comando está usando {root} há mais de {_LOCK_WAIT_S:.0f} s. Espere ele terminar e rode de novo.") from exc
+                time.sleep(0.05)
+        try:
+            yield
+        finally:
+            _give_back(handle)
+    finally:
+        os.close(handle)
+
+
+def _check_state(state: Any) -> None:
+    """Refuse a damaged state with a clear message. Records missing from a stage come back empty, so they are asked again."""
+    def need(ok: bool) -> None:
+        if not ok:
+            raise ValueError("bad state")
+
+    need(isinstance(state, dict) and isinstance(state.get("stages"), list) and bool(state["stages"]))
+    need(all(isinstance(state.get(k), str) for k in ("name", "goal", "created")))
+    for stage in state["stages"]:
+        need(isinstance(stage, dict))  # the folder itself is judged by _check_inside
+        stage.setdefault("opened", state["created"])
+        for key in ("plan", "notes", "skipped", "seen", "scenes_skipped", "kept"):
+            need(isinstance(stage.setdefault(key, {}), dict))
+    need(isinstance(state.get("protected", []), list))
+    for guarded in state.get("protected", []):
+        need(isinstance(guarded, dict) and isinstance(guarded.get("name"), str) and isinstance(guarded.get("scene"), str))
+    need(isinstance(state.get("items", []), list))
+    for item in state.get("items", []):  # ids become file names: nothing else is accepted
+        need(isinstance(item, dict) and re.fullmatch(r"i\d{2,4}", item.get("id", "")) is not None)
+        need(item.get("status") in _OPEN + _CLOSED and item.get("priority") in _PRIORITIES)
+        need(isinstance(item.get("text"), str) and isinstance(item.get("history"), list))
+
+
 class Workspace:
     def __init__(self, root: Path, state: dict[str, Any]):
         self.root, self.state = root, state
@@ -90,18 +155,15 @@ class Workspace:
             raise ValidationError("not_a_workspace", f"{root} não tem {STATE}. Crie com: {_TOOL} start {root} --name \"...\" --style ... --goal \"...\"")
         try:
             state = json.loads(path.read_text(encoding="utf-8"))
-            assert isinstance(state["stages"], list) and state["stages"]
-            for item in state.get("items", []):  # ids become file names: nothing else is accepted
-                assert re.fullmatch(r"i\d{2,4}", item["id"]) and item["status"] in _OPEN + _CLOSED
-                assert item["priority"] in _PRIORITIES and isinstance(item["text"], str) and isinstance(item["history"], list)
-        except (ValueError, KeyError, AssertionError, TypeError) as exc:
+            _check_state(state)
+        except (ValueError, KeyError, TypeError) as exc:
             raise ValidationError("bad_state", f"{path} está danificado. Os arquivos das etapas continuam no lugar; não apague nada.") from exc
         _check_inside(root, state["stages"])
         return cls(root, state)
 
     def save(self) -> None:
         text = json.dumps(self.state, ensure_ascii=False, indent=2) + "\n"
-        temp = self.root / (STATE + ".tmp")
+        temp = self.root / f"{STATE}.{os.getpid()}.tmp"
         temp.write_text(text, encoding="utf-8")
         os.replace(temp, self.root / STATE)
         for index, stage in enumerate(self.state["stages"]):
@@ -213,6 +275,11 @@ class Workspace:
             stale = "ainda não foi feita" if not table.is_file() else "é mais antiga que as capturas" if table.stat().st_mtime < newest else None
             number = "" if index == len(stages) - 1 else f" --stage {index}"
             step("comparar", "A comparação com a etapa anterior foi feita", stale, f"{_TOOL} compare {d}{number}")
+            guarded = self.state.get("protected", [])
+            if guarded:
+                unlooked = [g["name"] for g in guarded if not self._looked_at(stage, g, here)]
+                step("protegidos", "Cada recurso protegido foi olhado na captura nova", f"faltam: {', '.join(unlooked)}" if unlooked else None,
+                     f'{_TOOL} kept {d} "{unlooked[0] if unlooked else "NOME"}" --note "o que você vê dele na captura nova"')
         unseen = [n for n in here if n not in seen or seen[n].get("sha") != _digest(here[n])]
         hint = ""
         if unseen and not first:
@@ -231,6 +298,13 @@ class Workspace:
                  f"{_TOOL} add {d} PASTA_COM_TELEMETRIA")
             written("resumo", "O resultado está resumido", "diga o que melhorou, o que piorou e o que fica para depois")
         return out
+
+    @staticmethod
+    def _looked_at(stage: dict[str, Any], guarded: dict[str, str], here: dict[str, Path]) -> bool:
+        """Confirmed on the capture that is there now: a new capture asks for a new look."""
+        record = stage.get("kept", {}).get(guarded["name"])
+        path = here.get(guarded["scene"])
+        return record is not None and path is not None and record.get("sha") == _digest(path)
 
     def _where(self, index: int, scene: str) -> str:
         table = self.folder(index) / "comparacao" / "compare.json"
@@ -369,7 +443,7 @@ def _cell(text: str) -> str:
 
 
 def _new_stage(number: int, name: str) -> dict[str, Any]:
-    return {"folder": f"{number:02d}-{_slug(name)}", "opened": _now(), "plan": {}, "notes": {}, "skipped": {}, "seen": {}, "scenes_skipped": {}}
+    return {"folder": f"{number:02d}-{_slug(name)}", "opened": _now(), "plan": {}, "notes": {}, "skipped": {}, "seen": {}, "scenes_skipped": {}, "kept": {}}
 
 
 def _make_folders(folder: Path) -> None:
@@ -449,7 +523,7 @@ def compare(work: Workspace, index: int | None = None) -> dict[str, Any]:
         raise ValidationError("no_captures", "Esta etapa ainda não tem capturas.")
     out_dir = work.folder(index) / "comparacao"
     result = batch.compare_dirs(work.folder(index - 1) / "capturas", work.folder(index) / "capturas", passthrough=["--same-camera", "--style", work.state["style"]],
-                                same_camera=True, scene=None, out_dir=out_dir, auto_regions=False)
+                                same_camera=True, scene=None, out_dir=out_dir, auto_regions=False, overwrite=True)
     with contextlib.redirect_stdout(io.StringIO()):  # the table goes to the file; here only what was written
         batch.write_outputs(result, out_dir, False, "pt")
     work.save()
@@ -529,6 +603,33 @@ def fix_item(work: Workspace, ident: str, note: str | None) -> dict[str, Any]:
     return {"item": f"{ident}: corrigido, ainda não conferido"}
 
 
+def _check_proof(proof: Path) -> None:
+    """A proof has to hold something: a picture that opens, or a file with some text. What it shows is still the reader's to check."""
+    if proof.suffix.lower() in IMAGES:
+        try:
+            with Image.open(proof) as picture:
+                picture.verify()
+        except Exception as exc:  # Pillow raises many kinds on a broken file
+            raise ValidationError("proof_needed", f"{proof.name} não abre como imagem. Capture de novo.") from exc
+        return
+    with proof.open("rb") as handle:
+        head = handle.read(4096)
+    if len(b"".join(head.split())) < _MIN_NOTE:
+        raise ValidationError("proof_needed", f"{proof.name} tem quase nada dentro (menos de {_MIN_NOTE} letras). Use a saída do teste, a comparação ou a captura nova.")
+
+
+def _lost_proofs(work: Workspace) -> list[str]:
+    """Items closed by a proof that is no longer there, or that changed after it closed the item."""
+    home, lost = work.root.resolve(), []
+    for item in work.items:
+        if item["status"] != "conferido":
+            continue
+        path = (work.root / str(item.get("proof") or ".")).resolve()
+        if not path.is_relative_to(home) or not path.is_file() or _digest(path) != item.get("proof_sha"):
+            lost.append(item["id"])
+    return lost
+
+
 def verify_item(work: Workspace, ident: str, proof: Path | None, note: str | None) -> dict[str, Any]:
     """Close an item with a file made after the fix; a copy of it is kept inside the workspace."""
     item = work.item(ident)
@@ -537,6 +638,7 @@ def verify_item(work: Workspace, ident: str, proof: Path | None, note: str | Non
     text = _note(note, ident)
     if proof is None or not proof.is_file() or proof.stat().st_size == 0:
         raise ValidationError("proof_needed", "--proof precisa de um arquivo com conteúdo: saída de teste, comparação ou captura nova.")
+    _check_proof(proof)
     if proof.stat().st_mtime < item.get("fixed_at", 0.0) - 1.0:
         raise ValidationError("old_proof", f"{proof.name} é anterior à correção de {ident}. Rode o teste ou capture de novo e use o arquivo novo.")
     digest = _digest(proof)
@@ -579,6 +681,47 @@ def reopen(work: Workspace, ident: str, note: str | None) -> dict[str, Any]:
     return {"item": f"{ident}: reaberto"}
 
 
+def protect(work: Workspace, name: str, scene: str | None) -> dict[str, Any]:
+    """Name a feature an optimisation must not lose, and the reference scene where it shows."""
+    name = " ".join(name.split())
+    scenes = work.scenes(0)
+    if len(name) < 3:
+        raise ValidationError("bad_value", 'Diga o nome do recurso: protect PASTA "reflexo na água" --scene CENA')
+    if scene not in scenes:
+        raise ValidationError("unknown_scene", f"--scene precisa ser uma cena da etapa 00, onde o recurso aparece: {', '.join(scenes) or 'nenhuma ainda (use add)'}.")
+    if any(g["name"].lower() == name.lower() for g in work.state.get("protected", [])):
+        raise ValidationError("already_there", f"Já protegido: {name}.")
+    work.state.setdefault("protected", []).append({"name": name, "scene": scene})
+    return {"protected": f"{name} (cena {scene})"}
+
+
+def kept(work: Workspace, name: str, note: str | None, removed: bool, person: str | None) -> dict[str, Any]:
+    """Record the look at a protected feature after a change: still there, or given up with the person's words."""
+    guarded = next((g for g in work.state.get("protected", []) if g["name"].lower() == " ".join(name.split()).lower()), None)
+    if guarded is None:
+        raise ValidationError("unknown_item", f"Protegidos: {', '.join(g['name'] for g in work.state.get('protected', [])) or 'nenhum'}.")
+    if len(work.state["stages"]) == 1:
+        raise ValidationError("wrong_stage", "A etapa 00 é a referência. Abra a próxima etapa, mude e capture de novo.")
+    path = work.scenes().get(guarded["scene"])
+    record = {"note": _note(note, guarded["name"]), "when": _now()}
+    if removed:
+        record.update(removed=True, person=_note(person, "--person (as palavras da pessoa)"))
+    if path is None:
+        raise ValidationError("no_captures", f"Capture a cena {guarded['scene']} nesta etapa antes de confirmar.")
+    record["sha"] = _digest(path)
+    work.stage["kept"][guarded["name"]] = record
+    return {"protected": f"{guarded['name']}: {'retirado ou reduzido, com o OK da pessoa' if removed else 'olhado e mantido'}"}
+
+
+def _protected_lines(work: Workspace) -> list[str]:
+    lines = []
+    for stage in work.state["stages"]:
+        for name, record in stage.get("kept", {}).items():
+            verdict = f"retirado ou reduzido com o OK da pessoa (\"{record['person']}\")" if record.get("removed") else "mantido"
+            lines.append(f"- {name}, etapa {stage['folder']}: {verdict}: {record['note']}")
+    return ["Recursos protegidos:", *lines] if lines else []
+
+
 def finish(work: Workspace) -> dict[str, Any]:
     """The closing report, refused while anything is open or a step is missing."""
     waiting = [f"{i['id']} ({i['status']}): {i['text']}" for i in work.open_items()]
@@ -587,10 +730,18 @@ def finish(work: Workspace) -> dict[str, Any]:
     missing = [s["key"] for s in work.steps() if s["status"] == "falta"]
     if missing:
         raise ValidationError("stage_open", f"NÃO terminou. Faltam os passos: {', '.join(missing)}.")
+    lost = _lost_proofs(work)
+    if lost:
+        raise ValidationError("proof_missing", f"NÃO terminou. A prova sumiu ou mudou em: {', '.join(lost)}. "
+                              f"Reabra cada um (item PASTA reopen ID --note ...), confira de novo e rode finish.")
     if work.items:
         lines = [f"Itens: {work.tally()}.", *work.item_lines()]
     else:
         lines = ["Nenhum item registrado. Isso não quer dizer que não haja problema."]
+    left = [f"Etapa {s['folder']} foi deixada com passos em falta: {s['notes']['aberta']}" for s in work.state["stages"][:-1] if "aberta" in s["notes"]]
+    for extra in (left, _protected_lines(work)):
+        if extra:
+            lines += ["", *extra]
     return {"report": "\n".join(lines), "do": "Cole o relatório na resposta, com os adiados e descartados."}
 
 
@@ -624,92 +775,115 @@ def main(argv: list[str] | None = None) -> int:
     p = command("done", "responde a um passo que pede texto"); p.add_argument("step"); p.add_argument("--note")
     p = command("skip", "pula um passo ou uma cena, com motivo"); p.add_argument("step", help="nome do passo, ou cena:NOME"); p.add_argument("--note")
     p = command("stage", "abre a próxima etapa"); p.add_argument("title"); p.add_argument("--unfinished", metavar="MOTIVO", help="abrir mesmo com passos em falta")
+    p = command("protect", "recurso que uma otimização não pode perder, e a cena onde aparece")
+    p.add_argument("feature", metavar="NOME"); p.add_argument("--scene")
+    p = command("kept", "depois da mudança: confirma que o recurso protegido continua lá")
+    p.add_argument("feature", metavar="NOME"); p.add_argument("--note"); p.add_argument("--removed", action="store_true", help="foi retirado ou reduzido: só com --person")
+    p.add_argument("--person", help="palavras da pessoa")
     p = command("import", "copia pastas de um trabalho antigo"); p.add_argument("stages", nargs="+", metavar="NOME=PASTA")
     args = parser.parse_args(argv)
     try:
         if args.action == "start":
-            work = start(args.dir, args.name, args.goal, args.style, args.only_items)
-            out: dict[str, Any] = {"created": str(args.dir)}
-        else:
-            work, out = Workspace.open(args.dir), {}
-        stage = work.stage
-        if work.only_items and args.action in ("plan", "add", "compare", "see", "stage", "import", "done"):
-            raise ValidationError("only_items", f"Este espaço só tem itens (sem capturas). Use: item, items, next, finish. '{args.action}' não se aplica.")
-        if args.action == "item":
-            if args.op == "add":
-                out = add_items(work, args.values, args.priority, args.check)
-            elif len(args.values) != 1:
-                raise ValidationError("bad_value", f"item PASTA {args.op} ID (um por vez).")
-            elif args.op == "fixed":
-                out = fix_item(work, args.values[0], args.note)
-            elif args.op == "verify":
-                out = verify_item(work, args.values[0], args.proof, args.note)
-            elif args.op == "reopen":
-                out = reopen(work, args.values[0], args.note)
-            else:
-                out = set_aside(work, args.values[0], "adiado" if args.op == "defer" else "descartado", args.reason, args.person)
-        elif args.action == "items":
-            out = {"summary": work.tally(), "may_say_finished": bool(work.items) and not work.open_items(), "items": work.item_lines()}
-        elif args.action == "finish":
-            out = finish(work)
-        elif args.action == "plan":
-            given = {k: _note(getattr(args, k), k) for k in _PLAN if getattr(args, k) is not None}
-            if len(work.state["stages"]) == 1:
-                raise ValidationError("wrong_stage", "A etapa 00 só registra como o projeto está. Abra a próxima etapa para planejar uma mudança.")
-            if given and any(stage["plan"].get(k) not in (None, v) for k, v in given.items()):
-                stage["notes"].pop("aprovacao", None)
-                out["warning"] = "O plano mudou: a aprovação anterior não vale mais."
-            stage["plan"].update(given)
-        elif args.action == "add":
-            out = add(work, args.files, args.scene)
-        elif args.action == "compare":
-            out = compare(work, args.stage)
-        elif args.action == "see":
-            scenes = work.scenes()
-            if args.scene not in scenes:
-                raise ValidationError("unknown_scene", f"Cenas desta etapa: {', '.join(scenes) or 'nenhuma'}.")
-            stage["seen"][args.scene] = {"note": _note(args.note, args.scene), "sha": _digest(scenes[args.scene]), "when": _now()}
-        elif args.action == "done":
-            texts = {"achados"} if len(work.state["stages"]) == 1 else {"aprovacao", "piorou", "resumo"}
-            if args.step not in texts:
-                raise ValidationError("not_by_hand", f"'{args.step}' não se marca à mão: a ferramenta confere os arquivos. Com texto: {', '.join(sorted(texts))}.")
-            blocked = {"aprovacao": ("plano",), "piorou": ("cenas", "comparar", "olhar"), "resumo": ("piorou",), "achados": ("cenas", "olhar")}[args.step]
-            waiting = [s["key"] for s in work.steps() if s["key"] in blocked and s["status"] == "falta"]
-            if waiting:
-                raise ValidationError("too_early", f"Antes de '{args.step}' falta: {', '.join(waiting)}.")
-            stage["notes"][args.step] = _note(args.note, args.step)
-        elif args.action == "skip":
-            kind, _, scene = args.step.partition(":")
-            if kind == "cena":
-                if scene not in work.scenes(0):
-                    raise ValidationError("unknown_scene", f"Cenas de referência: {', '.join(work.scenes(0))}.")
-                stage["scenes_skipped"][scene] = _note(args.note, scene)
-            elif args.step == "aprovacao":
-                raise ValidationError("cannot_skip", "A aprovação da pessoa não se pula.")
-            elif args.step not in {s["key"] for s in work.steps()}:
-                raise ValidationError("unknown_step", f"Passos: {', '.join(s['key'] for s in work.steps())}.")
-            else:
-                stage["skipped"][args.step] = _note(args.note, args.step)
-        elif args.action == "stage":
-            waiting = [s["key"] for s in work.steps() if s["status"] == "falta"]
-            if waiting and not args.unfinished:
-                raise ValidationError("stage_open", f"A etapa {stage['folder']} ainda tem: {', '.join(waiting)}. Termine, pule com motivo, ou use --unfinished \"motivo\".")
-            if waiting:
-                stage["notes"]["aberta"] = _note(args.unfinished, "--unfinished")
-            work.state["stages"].append(_new_stage(len(work.state["stages"]), args.title))
-            _make_folders(work.folder())
-        elif args.action == "import":
-            out = import_old(work, args.stages)
-        if args.action not in ("next", "status", "start", "items", "finish"):
-            work.save()
-        if args.action == "status":
-            out = {"steps": [{k: s[k] for k in ("key", "status", "text", "missing")} for s in work.steps()]}
-        out["next"] = work.next()
+            args.dir.mkdir(parents=True, exist_ok=True)
+        with locked(args.dir) if args.dir.is_dir() and (args.action == "start" or (args.dir / STATE).is_file()) else contextlib.nullcontext():
+            out = _run(args)
     except (ValidationError, OSError) as exc:
         print(json.dumps({"error": {"code": getattr(exc, "code", "cannot_read"), "message": str(exc)}}, ensure_ascii=False, indent=2))
         return 1
     print(json.dumps(out, ensure_ascii=False, indent=2, allow_nan=False))
     return 0
+
+
+def _run(args: argparse.Namespace) -> dict[str, Any]:
+    if args.action == "start":
+        work = start(args.dir, args.name, args.goal, args.style, args.only_items)
+        out: dict[str, Any] = {"created": str(args.dir)}
+    else:
+        work, out = Workspace.open(args.dir), {}
+    stage = work.stage
+    if work.only_items and args.action in ("plan", "add", "compare", "see", "stage", "import", "done", "protect", "kept"):
+        raise ValidationError("only_items", f"Este espaço só tem itens (sem capturas). Use: item, items, next, finish. '{args.action}' não se aplica.")
+    if args.action == "item":
+        if args.op == "add":
+            out = add_items(work, args.values, args.priority, args.check)
+        elif len(args.values) != 1:
+            raise ValidationError("bad_value", f"item PASTA {args.op} ID (um por vez).")
+        elif args.op == "fixed":
+            out = fix_item(work, args.values[0], args.note)
+        elif args.op == "verify":
+            out = verify_item(work, args.values[0], args.proof, args.note)
+        elif args.op == "reopen":
+            out = reopen(work, args.values[0], args.note)
+        else:
+            out = set_aside(work, args.values[0], "adiado" if args.op == "defer" else "descartado", args.reason, args.person)
+    elif args.action == "protect":
+        out = protect(work, args.feature, args.scene)
+    elif args.action == "kept":
+        out = kept(work, args.feature, args.note, args.removed, args.person)
+    elif args.action == "items":
+        out = {"summary": work.tally(), "may_say_finished": bool(work.items) and not work.open_items(), "items": work.item_lines()}
+    elif args.action == "finish":
+        out = finish(work)
+    elif args.action == "plan":
+        given = {k: _note(getattr(args, k), k) for k in _PLAN if getattr(args, k) is not None}
+        if len(work.state["stages"]) == 1:
+            raise ValidationError("wrong_stage", "A etapa 00 só registra como o projeto está. Abra a próxima etapa para planejar uma mudança.")
+        if given and any(stage["plan"].get(k) not in (None, v) for k, v in given.items()):
+            stage["notes"].pop("aprovacao", None)
+            out["warning"] = "O plano mudou: a aprovação anterior não vale mais."
+        stage["plan"].update(given)
+    elif args.action == "add":
+        out = add(work, args.files, args.scene)
+    elif args.action == "compare":
+        out = compare(work, args.stage)
+    elif args.action == "see":
+        scenes = work.scenes()
+        if args.scene not in scenes:
+            raise ValidationError("unknown_scene", f"Cenas desta etapa: {', '.join(scenes) or 'nenhuma'}.")
+        stage["seen"][args.scene] = {"note": _note(args.note, args.scene), "sha": _digest(scenes[args.scene]), "when": _now()}
+    elif args.action == "done":
+        texts = {"achados"} if len(work.state["stages"]) == 1 else {"aprovacao", "piorou", "resumo"}
+        if args.step not in texts:
+            raise ValidationError("not_by_hand", f"'{args.step}' não se marca à mão: a ferramenta confere os arquivos. Com texto: {', '.join(sorted(texts))}.")
+        blocked = {"aprovacao": ("plano",), "piorou": ("cenas", "comparar", "olhar", "protegidos"), "resumo": ("piorou",), "achados": ("cenas", "olhar")}[args.step]
+        # An approval needs a written plan: a plan that was skipped leaves nothing to approve.
+        unmet = ("falta", "pulado") if args.step == "aprovacao" else ("falta",)
+        waiting = [s["key"] for s in work.steps() if s["key"] in blocked and s["status"] in unmet]
+        if waiting:
+            raise ValidationError("too_early", f"Antes de '{args.step}' falta: {', '.join(waiting)}.")
+        stage["notes"][args.step] = _note(args.note, args.step)
+    elif args.action == "skip":
+        kind, _, scene = args.step.partition(":")
+        if kind == "cena":
+            if scene not in work.scenes(0):
+                raise ValidationError("unknown_scene", f"Cenas de referência: {', '.join(work.scenes(0))}.")
+            stage["scenes_skipped"][scene] = _note(args.note, scene)
+        elif args.step == "protegidos":
+            raise ValidationError("cannot_skip", "Recurso protegido não se pula: olhe (kept), ou registre que a pessoa abriu mão (kept --removed --person).")
+        elif args.step == "aprovacao":
+            raise ValidationError("cannot_skip", "A aprovação da pessoa não se pula.")
+        elif args.step == "plano":
+            raise ValidationError("cannot_skip", "O plano não se pula: sem ele não há o que a pessoa aprovar.")
+        elif args.step not in {s["key"] for s in work.steps()}:
+            raise ValidationError("unknown_step", f"Passos: {', '.join(s['key'] for s in work.steps())}.")
+        else:
+            stage["skipped"][args.step] = _note(args.note, args.step)
+    elif args.action == "stage":
+        waiting = [s["key"] for s in work.steps() if s["status"] == "falta"]
+        if waiting and not args.unfinished:
+            raise ValidationError("stage_open", f"A etapa {stage['folder']} ainda tem: {', '.join(waiting)}. Termine, pule com motivo, ou use --unfinished \"motivo\".")
+        if waiting:
+            stage["notes"]["aberta"] = _note(args.unfinished, "--unfinished")
+        work.state["stages"].append(_new_stage(len(work.state["stages"]), args.title))
+        _make_folders(work.folder())
+    elif args.action == "import":
+        out = import_old(work, args.stages)
+    if args.action not in ("next", "status", "start", "items", "finish"):
+        work.save()
+    if args.action == "status":
+        out = {"steps": [{k: s[k] for k in ("key", "status", "text", "missing")} for s in work.steps()]}
+    out["next"] = work.next()
+    return out
 
 
 if __name__ == "__main__":

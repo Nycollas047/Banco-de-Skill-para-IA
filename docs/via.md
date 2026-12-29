@@ -1,6 +1,6 @@
 **Português** · [English](via.en.md)
 
-# Guia da VIA (Visual Inference Analyzer) 5.12.0
+# Guia da VIA (Visual Inference Analyzer) 5.13.0
 
 [← Voltar ao catálogo](../README.md)
 
@@ -63,6 +63,31 @@ O objetivo (`--goal`) precisa ter pelo menos 15 letras.
 Mais detalhes: [COMO_USAR](../skills/visual-inference-analyzer/COMO_USAR.txt) ·
 [comparar versões](../skills/visual-inference-analyzer/GUIA_COMPARAR.txt) ·
 [índice das referências](../skills/visual-inference-analyzer/references/README.md)
+
+## Testar um jogo no Proton (Linux e Steam Deck)
+
+Compare duas condições (por exemplo, duas versões do Proton) na mesma cena, com os mesmos ajustes e a mesma resolução.
+
+1. Crie a pasta dos logs (`mkdir -p ~/mangologs`) e ponha nas opções de inicialização do jogo na Steam, trocando `USER` pelo seu usuário:
+   `MANGOHUD_CONFIG="output_folder=/home/USER/mangologs" PROTON_LOG=1 mangohud %command%`
+2. Não defina `log_interval`: com intervalo, o log não tem uma linha por quadro e a VIA recusa.
+3. No jogo, `Shift_L+F2` liga e desliga o log. Faça o mesmo caminho nas duas vezes.
+4. Capture em PNG (nas opções "Em jogo" da Steam, salvar cópia sem compressão). Esconda o HUD com `Shift_R+F12`.
+   Use o mesmo nome de arquivo para a mesma cena em cada pasta.
+5. Compare:
+   ```bash
+   python3 scripts/analyze_visual_inference.py --compare-dirs antes/ depois/ --out-dir comparacao/
+   python3 scripts/analyze_visual_inference.py --fps-csv log-antes.csv --answer
+   python3 scripts/analyze_visual_inference.py --fps-csv log-depois.csv --answer
+   ```
+6. `PROTON_LOG=1` cria `~/steam-APPID.log`. É o arquivo que os desenvolvedores do Proton leem; a VIA não o lê.
+
+**Para mostrar ao pessoal do Proton:** o rastreador deles (`ValveSoftware/Proton`) tem um tópico por jogo, para
+relatar problemas. Procure o número do jogo (AppID) antes de abrir outro, anexe o `steam-APPID.log`, descreva como
+reproduzir e junte só as imagens e números que você conferiu no olho. Cite a skill em uma linha, com o link.
+
+A VIA não diz qual camada (Proton, DXVK, VKD3D-Proton, driver ou jogo) causou a diferença. Este roteiro ainda não
+foi experimentado num computador com Proton.
 
 ## Como ler o resultado
 

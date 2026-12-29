@@ -852,6 +852,21 @@ def resolve_output_path(out_dir: Path, filename: str, overwrite: bool = False) -
         counter += 1
 
 
+def _read_umask() -> int:
+    mask = os.umask(0)
+    os.umask(mask)
+    return mask
+
+
+_UMASK = _read_umask()  # read once, at import: os.umask is not safe to toggle while threads run
+
+
+def _usual_mode(temporary: Path, target: Path) -> None:
+    """A temporary file is private (0600). Give it the mode of the file it replaces, or of an ordinary new file."""
+    mode = target.stat().st_mode & 0o777 if target.exists() else 0o666 & ~_UMASK
+    os.chmod(temporary, mode)
+
+
 def atomic_save_png(img: Image.Image, out_path: Path) -> Path:
     """Atomically save a PIL image as PNG via a temporary file in the target directory."""
     out_path = ensure_not_input(out_path)
@@ -868,6 +883,7 @@ def atomic_save_png(img: Image.Image, out_path: Path) -> Path:
             img.save(tmp_fh, format="PNG")
             tmp_fh.flush()
             os.fsync(tmp_fh.fileno())
+        _usual_mode(tmp_path, out_path)
         os.replace(tmp_path, out_path)
         return out_path
     except OSError as exc:
@@ -914,6 +930,7 @@ def atomic_write_json(payload: Any, out_path: Path) -> Path:
             tmp_fh.write("\n")
             tmp_fh.flush()
             os.fsync(tmp_fh.fileno())
+        _usual_mode(tmp_path, out_path)
         os.replace(tmp_path, out_path)
         return out_path
     except OSError as exc:

@@ -38,6 +38,23 @@ own memory (see performance.md); 3 processes took 52 s against 95 s for 21 pairs
 
 A difference is left blank when the pair is `not_matched` or `insufficient_data`.
 
+## Testing a game under Proton (Linux, Steam Deck)
+
+Per version to compare (for example two Proton versions), same scene, same settings, same resolution:
+
+1. `mkdir -p ~/mangologs`, then in the game's Steam launch options:
+   `MANGOHUD_CONFIG="output_folder=/home/USER/mangologs" PROTON_LOG=1 mangohud %command%`
+2. Leave `log_interval` unset. A log written every N ms is not one row per frame, and VIA refuses it.
+3. `Shift_L+F2` starts and stops the frametime log. Walk the same route each time.
+4. Capture PNG (in Steam: In-Game, "save an uncompressed copy"; the default JPEG hides detail). Hide the overlay
+   (`Shift_R+F12`) or leave it out with `--exclude-rect`. Same file name for the same scene in both folders.
+5. Compare the pictures with `--compare-dirs old/ new/ --out-dir out/`, and each log with
+   `--fps-csv log.csv --answer`.
+6. `PROTON_LOG=1` writes `~/steam-APPID.log`, which the Proton developers read; VIA does not read it.
+
+VIA cannot say which layer (Proton, DXVK, VKD3D-Proton, driver or game) caused a difference. Not tried on a
+machine running Proton; the log parser is tested with files in the MangoHud format.
+
 ## What the caller declares
 
 | Option | Declares | Effect | Never does |

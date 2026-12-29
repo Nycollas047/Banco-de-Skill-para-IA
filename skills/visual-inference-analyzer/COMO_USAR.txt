@@ -1,6 +1,17 @@
 ================================================================================
-VISUAL INFERENCE ANALYZER v5.12.0 — GUIA PRATICO DE USO
+VISUAL INFERENCE ANALYZER v5.13.0 — GUIA PRATICO DE USO
 ================================================================================
+NOVIDADES DA 5.13 - VARIOS AGENTES, COMPARACAO E PROTON
+================================================================================
+a) Varios agentes no mesmo workspace entram em fila: um nao apaga o que o outro gravou.
+b) Otimizando: python3 scripts/workspace.py protect PASTA "reflexo" --scene CENA
+c) --compare-dirs repetido na mesma pasta grava compare_1, sem apagar o anterior.
+d) Recorte pequeno (lado menor que 256 px): ruido, borrao e halo saem com confianca baixa.
+e) Teste de jogo no Proton: references/comparing_versions.md.
+
+5.12.1: a grade de detalhe (heatmap) e desenhada sobre a imagem em cinza, para a
+cor da faixa nao se misturar com a cor da cena. Os numeros nao mudam.
+
 NOVIDADES DA 5.12 - CORRECOES, RITMO DE QUADROS, CLAROES E AREAS IGNORADAS
 ================================================================================
 a) Video com HUD ou contador de FPS: deixe a area de fora (x,y,w,h em %):
@@ -44,7 +55,7 @@ Mapa de toda a documentacao: references/README.md
 
 1. VISAO GERAL RAPIDA E REQUISITOS
 --------------------------------------------------------------------------------
-O Visual Inference Analyzer (v5.12.0) e uma ferramenta leve de diagnostico visual
+O Visual Inference Analyzer (v5.13.0) e uma ferramenta leve de diagnostico visual
 para jogos (3D realista, estilizado, pixel art, cel-shading, retro/low-poly),
 fotografias reais, ilustracoes e interfaces (UI/HUD), sem dependencia de IA
 pesada ou OpenCV. SciPy so entra para conferir uma imagem contra uma cena.
@@ -352,8 +363,8 @@ c) Imagem de referencia (paleta e luz):
   --json-out ARQUIVO      Grava o JSON estrito atomicamente em arquivo.
 
 4.2. Artefatos PNG gerados em --out-dir:
-  *_heatmap.png           Grade colorida de 8 faixas de densidade espacial + painel
-                          lateral com resumo numerico.
+  *_heatmap.png           Grade colorida de 8 faixas de densidade espacial sobre a
+                          imagem em cinza + painel lateral com resumo numerico.
   *_zoom_check.png        Recorte 3x (nearest-neighbor) retirado da RESOLUCAO NATIVA
                           do viewport recortado (nao da copia reduzida), centrado no
                           hotspot de maior atividade de borda/overshoot.
@@ -431,7 +442,7 @@ Para executar categorias especificas:
   pytest -v evaluations/stress/        # 4K, banners extremos, 8x8 e streaming
   pytest -v evaluations/calibration/   # Gabarito de regressao v2.1 (ondas 1 e 2)
 
-Resultado esperado na v5.12.0: nenhum teste falha. Sem FFmpeg, alguns testes de
+Resultado esperado na v5.13.0: nenhum teste falha. Sem FFmpeg, alguns testes de
 video e audio podem ser pulados.
 
 No GitHub (.github/workflows/via.yml) os testes rodam sozinhos a cada envio:

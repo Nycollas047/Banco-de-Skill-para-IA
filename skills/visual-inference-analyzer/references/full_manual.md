@@ -247,3 +247,42 @@ Older v2.0.0 measurements on a different image set:
 - Never claim `High` confidence (`>= 0.75`) when any hard cap is active: lossy input (`<=0.65`), downsampled analysis (`<=0.65`), `--style auto` (`<=0.60`), unverified edge triage before native 3× zoom (`<=0.65`), auto/thirds ROI (`<=0.65`), `<128px` / `<50` edges (`<=0.35`), Mode B geometric mismatch (`0.0`), or temporal claims from a single static frame (`0.0`).
 - Never silently stretch mismatched aspect ratios in Mode B, and never treat Harris corner counts (`interest_points`) or raw tracker density as equivalent to human visual quality or Gestalt inference.
 - Never generate extra maps unless lighting, silhouette, ROI, or A/B pixel diff actually needs visual proof (`--maps` selects only what is needed).
+
+## Other options
+
+Options the sections above do not mention, with the text of `--help`.
+
+| Option | What it does |
+|---|---|
+| `--allow-8bit-downscale` | Explicit opt-in for 8-bit downscale warning in --radiograph calibration mode. |
+| `--colormap` | Colormap for the luminance, edge_magnitude and edge_density maps (default: viridis). |
+| `--timestamps` | CSV with timestamp_ms, one row per frame in --frames. |
+| `--capture-meta` | Capture environment JSON, one per image, in order. |
+| `--video-start` | Seconds to skip before the window. |
+| `--video-max-frames` | Frames in the window (3..3600, default 240). |
+| `--hdr-samples` | With --video and --check-hdr: frames read over the whole file (4..240). More frames find a shorter peak. |
+| `--video-width` | Analysis width, never upscales (64..1920). |
+| `--panel` | With --video and --out-dir: side-by-side videos, the frame and one map of it. 'all' or a comma list of light_flow,binary_entropy,sharpness,keypoints,heatmap,edges,clipping. |
+| `--compare-start` | With --panel: compare the window at --video-start with another at this second, side by side. |
+| `--compare-video` | With --panel: the second window comes from this file (same shape of picture). |
+| `--scan` | With --video: read the whole file small and list cuts, still-camera stretches, dark, frozen and flashing parts, with the options to analyse each one. Add --out-dir for a timeline, a sheet and a JSON. |
+| `--sync-uncertainty` | How far off the marks may be. |
+| `--sync-refine` | Refine the marked offset by the uneven pacing seen in repeated frames; refused when there is no signal. |
+| `--boxes` | With --scenelang and an image: where each element appeared, as fractions [x, y, width, height]. |
+| `--previous-round` | With --scenelang and an image: say what was fixed or broke since that report. |
+| `--scene-draft` | Read colors and light of one reference image as scene fields. |
+| `--texture-convert` | Make colour, height, normal and roughness files from the image(s) in --out-dir. All but colour are guesses. |
+| `--texture-size` | With --texture-convert: longest side, a power of two (default: nearest to the input). |
+| `--seam` | With --texture-convert: mix away a seam only where one was found (auto), always (fix) or never (keep). |
+| `--flatten-light` | With --texture-convert: even out slow changes of brightness. |
+| `--height-invert` | With --texture-convert: darker is higher. |
+| `--normal-strength` | With --texture-convert: relief strength (default 1). |
+| `--replay-mark` | A moment of the video you want in the replay; repeatable. |
+| `--replay-before` | Seconds before a moment (default 2). |
+| `--replay-after` | Seconds after a moment (default 2). |
+| `--replay-max` | Most moments in the replay (1..20, default 6). |
+| `--replay-info` | What you tell about the machine (jogo, placa, driver, resolucao, preset, gerador_de_quadros). |
+| `--audio-start` | Seconds to skip (audio only). |
+| `--audio-max-seconds` | Longest window, up to 3600 s (audio only, default 600). |
+| `--edge-operator` | Gradient operator. |
+| `--edge-thresholds` | Hysteresis 'low,high' in luma change per pixel (default: 0.03,0.08). |

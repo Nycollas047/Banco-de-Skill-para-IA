@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import sys
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -111,6 +112,8 @@ def scene_row(
         "changed_alerts": {k: [old[k], new[k]] for k in sorted(set(old) & set(new)) if old[k] != new[k]},
         "pair_notes": pair_notes,
         "camera_vouched": same_camera,
+        # Alerts of two different shots come and go with the content: that is not something fixed or broken.
+        "alerts_comparable": verdict not in ("not_matched", "insufficient_data"),
     }
 
 
@@ -148,14 +151,24 @@ def _same_shape(a: Path, b: Path) -> bool:
     return abs(w1 / h1 - w2 / h2) / (w1 / h1) <= 0.02
 
 
-def _where(before: Path, after: Path) -> dict[str, Any]:
-    """Areas that changed most, so that equal averages do not hide a local loss."""
+def _where(before: Path, after: Path, passthrough: list[str]) -> dict[str, Any]:
+    """Areas that changed most, so that equal averages do not hide a local loss.
+
+    Sees what the figures see: the same crop and bar trim, and nothing inside an ignored rectangle.
+    """
     import numpy as np
 
     from via.analyzers.local_change import local_changes
-    from via.core import load_and_prepare_image
+    from via.core import build_exclude_mask, load_and_prepare_image, parse_crop, parse_exclude_rects
 
-    first, second = (np.asarray(load_and_prepare_image(p)[0].convert("RGB")) for p in (before, after))
+    values = list(zip(passthrough, passthrough[1:]))
+    crop = next((parse_crop(v) for flag, v in values if flag == "--crop"), None)
+    trim = "--auto-trim-bars" in passthrough
+    first, second = (np.array(load_and_prepare_image(p, auto_trim=trim, crop_pct=crop)[0].convert("RGB")) for p in (before, after))
+    rects = parse_exclude_rects([v for flag, v in values if flag == "--exclude-rect"])
+    if rects and first.shape == second.shape:
+        mask, _ = build_exclude_mask(first.shape[1], first.shape[0], rects)
+        second[mask] = first[mask]
     return local_changes(first, second)
 
 
@@ -216,7 +229,7 @@ def _compare_pair(task: dict[str, Any]) -> tuple[dict[str, Any] | None, str | No
         row["border_change_pct"] = next(
             (m["value"] for m in report["measurements"] if m["id"] == "img2:vignette.border_change_pct"), None)
     if not task.get("repeat") and (verdict in ("comparable", "not_pixel_comparable") or task["vouched"]):
-        row["local_changes"] = _where(before, after)
+        row["local_changes"] = _where(before, after, task["passthrough"])
     if regions_note:
         row["regions_note"] = regions_note
     if task["auto_regions"] and (verdict == "comparable" or task["vouched"]):
@@ -263,11 +276,35 @@ def _apply_noise(row: dict[str, Any], repeat: dict[str, Any]) -> None:
         row["noise_border_change_pct"] = repeat["border_change_pct"]
 
 
+def run_suffix(out_dir: Path, names: list[str], overwrite: bool) -> str:
+    """'' for the first run in a folder, then '_1', '_2'...: an earlier comparison stays where it is.
+
+    The name is taken by creating its empty .md, so two runs at once never get the same one.
+    """
+    if overwrite:
+        return ""
+    try:
+        out_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise ValidationError("bad_output_dir", f"Cannot use {out_dir} as output folder: {exc}") from exc
+    number = 0
+    while True:
+        suffix = f"_{number}" if number else ""
+        number += 1
+        if (out_dir / f"compare{suffix}.json").exists() or any((out_dir / f"{name}{suffix}").exists() for name in names):
+            continue
+        try:
+            (out_dir / f"compare{suffix}.md").open("x").close()
+        except FileExistsError:
+            continue
+        return suffix
+
+
 def compare_dirs(
     before: Path, after: Path, *, passthrough: list[str], same_camera: bool, scene: str | None,
     out_dir: Path | None, auto_regions: bool, same_camera_only: list[str] | None = None,
     analyzers: str = "all",
-    noise: Path | None = None, target: Path | None = None, jobs: int = 1,
+    noise: Path | None = None, target: Path | None = None, jobs: int = 1, overwrite: bool = False,
 ) -> dict[str, Any]:
     from via.scene import SCENES
 
@@ -296,13 +333,43 @@ def compare_dirs(
         if folder and not set(found) & set(names):
             raise ValidationError("no_matching_files", f"No file in {folder} is named like a compared scene.")
 
+    suffix = run_suffix(out_dir, names, overwrite) if out_dir else ""
+    try:
+        rows, errors, floors = _run_pairs(names, a, b, repeats, targets, out_dir, suffix, jobs, passthrough=passthrough,
+                                          auto_regions=auto_regions, same_camera=same_camera,
+                                          same_camera_only=same_camera_only, scene=scene, scene_map=scene_map,
+                                          analyzers=analyzer_list)
+    except BaseException:
+        reserved = out_dir / f"compare{suffix}.md" if out_dir and not overwrite else None
+        if reserved and reserved.is_file() and not reserved.stat().st_size:
+            reserved.unlink()  # nothing was compared: give the name back
+        raise
+    for row in rows:
+        if row["scene"] in floors:
+            _apply_noise(row, floors[row["scene"]])
+    return {
+        "before": str(before), "after": str(after), "same_camera_declared": same_camera, "scenes": rows,
+        "errors": errors,
+        **({"run_suffix": suffix} if suffix else {}),
+        "only_before": sorted(set(a) - set(b)), "only_after": sorted(set(b) - set(a)),
+        **({"noise_dir": str(noise), "without_noise": [n for n in names if n not in floors]} if noise else {}),
+        **({"target_dir": str(target), "without_target": [n for n in names if n not in targets]} if target else {}),
+    }
+
+
+def _run_pairs(
+    names: list[str], a: dict[str, Path], b: dict[str, Path], repeats: dict[str, Path], targets: dict[str, Path],
+    out_dir: Path | None, suffix: str, jobs: int, *, passthrough: list[str], auto_regions: bool, same_camera: bool,
+    same_camera_only: list[str] | None, scene: str | None, scene_map: dict[str, str], analyzers: str,
+) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any]]:
+    """Compare every pair: the rows, what failed, and the repeat captures that measure noise."""
     tasks: list[dict[str, Any]] = []
     for name in names:
         task = {
             "name": name, "before": a[name], "after": b[name], "passthrough": passthrough, "auto_regions": auto_regions,
             "vouched": same_camera or name in (same_camera_only or []), "scene": scene_map.get(name, scene),
-            "work": out_dir / name if out_dir else None, "target": targets.get(name),
-            "analyzers": analyzer_list,
+            "work": out_dir / f"{name}{suffix}" if out_dir else None, "target": targets.get(name),
+            "analyzers": analyzers,
         }
         tasks.append(task)
         if name in repeats:  # the same version captured again: whatever moves here is noise
@@ -324,16 +391,7 @@ def compare_dirs(
             floors[task["name"]] = row
         else:
             rows.append(row)
-    for row in rows:
-        if row["scene"] in floors:
-            _apply_noise(row, floors[row["scene"]])
-    return {
-        "before": str(before), "after": str(after), "same_camera_declared": same_camera, "scenes": rows,
-        "errors": errors,
-        "only_before": sorted(set(a) - set(b)), "only_after": sorted(set(b) - set(a)),
-        **({"noise_dir": str(noise), "without_noise": [n for n in names if n not in floors]} if noise else {}),
-        **({"target_dir": str(target), "without_target": [n for n in names if n not in targets]} if target else {}),
-    }
+    return rows, errors, floors
 
 
 def diff_reports(before: Path, after: Path, *, same_camera: bool) -> dict[str, Any]:
@@ -364,10 +422,13 @@ def markdown(result: dict[str, Any], lang: str = "pt") -> str:
     col = 0 if pt else 1
     lines = ["# Comparação antes × depois" if pt else "# Before vs after", ""]
     if result["same_camera_declared"]:
-        lines += [
-            "> Você declarou que a câmera é a mesma. A ferramenta não conferiu isso." if pt
-            else "> Same camera was declared by you; the tool did not check it.", "",
-        ]
+        if any(row["comparability"] for row in result["scenes"]):
+            said = ("> Você declarou que a câmera é a mesma. A ferramenta compara a estrutura de cada par, mas não consegue provar a câmera." if pt
+                    else "> Same camera was declared by you; the tool compares the structure of each pair but cannot prove the camera.")
+        else:
+            said = ("> Você declarou que a câmera é a mesma. A ferramenta não conferiu isso." if pt
+                    else "> Same camera was declared by you; the tool did not check it.")
+        lines += [said, ""]
     for row in result["scenes"]:
         lines.append(f"## {row['scene']}")
         if row["comparability"]:
@@ -441,7 +502,14 @@ def markdown(result: dict[str, Any], lang: str = "pt") -> str:
         if row.get("explained_alerts"):
             lines.append("- SCN-SUNSET-COOL apareceu, mas a cor chegou mais perto do visual desejado: siga a referência." if pt
                          else "- SCN-SUNSET-COOL appeared, but the color got closer to the look wanted: follow the reference.")
-        for field, label in (("new_alerts", ("Alertas novos", "New alerts")), ("resolved_alerts", ("Alertas que sumiram", "Resolved alerts"))):
+        labels = (("new_alerts", ("Alertas novos", "New alerts")), ("resolved_alerts", ("Alertas que sumiram", "Resolved alerts")))
+        if not row.get("alerts_comparable", True):
+            labels = (("new_alerts", ("Alertas só na imagem depois (as duas não são a mesma cena)", "Alerts only in the after picture (not the same shot)")),
+                      ("resolved_alerts", ("Alertas só na imagem antes (não quer dizer que foi corrigido)", "Alerts only in the before picture (does not mean fixed)")))
+        elif row["comparability"] is None and not row.get("camera_vouched"):  # saved reports: nothing shows it is the same shot
+            labels = (("new_alerts", ("Alertas novos (sem conferir se é a mesma cena)", "New alerts (same shot not checked)")),
+                      ("resolved_alerts", ("Alertas que sumiram (sem conferir se é a mesma cena)", "Resolved alerts (same shot not checked)")))
+        for field, label in labels:
             if row[field]:
                 lines.append(f"- {label[col]}: " + ", ".join(f"{k} ({v})" for k, v in row[field].items()))
         if row["changed_alerts"]:
@@ -498,7 +566,12 @@ def write_outputs(result: dict[str, Any], out_dir: Path | None, as_json: bool, l
     text = markdown(result, lang)
     if out_dir:
         out_dir.mkdir(parents=True, exist_ok=True)
-        ensure_not_input(out_dir / "compare.md")  # check both before writing either
-        atomic_write_json(result, out_dir / "compare.json")
-        ensure_not_input(out_dir / "compare.md").write_text(text, encoding="utf-8")
+        suffix = result.get("run_suffix", "")
+        table = out_dir / f"compare{suffix}.md"
+        ensure_not_input(table)  # check both before writing either
+        atomic_write_json(result, out_dir / f"compare{suffix}.json")
+        ensure_not_input(table).write_text(text, encoding="utf-8")
+        if suffix:
+            print(f"Já havia uma comparação nesta pasta: esta foi gravada em {table.name}." if lang != "en"
+                  else f"The folder already held a comparison: this one is in {table.name}.", file=sys.stderr)
     print(dumps_strict_json(result) if as_json else text)

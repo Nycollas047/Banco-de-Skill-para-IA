@@ -86,6 +86,32 @@ Tarefa só de código, sem capturas:
 python3 scripts/workspace.py start correcoes --name "Relato de campo" --goal "o que a pessoa quer" --only-items
 ```
 
+## Recurso protegido (otimização)
+
+Antes de otimizar, nomeie o que não pode sumir e a cena da etapa 00 onde aparece:
+
+```bash
+python3 scripts/workspace.py protect analise-via "reflexo na água" --scene lago
+# depois da mudança, com a cena capturada de novo:
+python3 scripts/workspace.py kept analise-via "reflexo na água" --note "continua igual: conferi na captura nova"
+# se foi retirado ou reduzido, só com as palavras da pessoa:
+python3 scripts/workspace.py kept analise-via "reflexo na água" --removed --note "reflexo desligado no preset baixo" --person "pode tirar no preset baixo"
+```
+
+Cada etapa seguinte ganha o passo `protegidos`, que não se pula. Captura nova pede olhar de novo. A ferramenta não
+reconhece o reflexo: ela obriga a olhar e registra quem decidiu.
+
+**Aceitar uma otimização:** o log de frametime melhorou **e** a comparação das capturas não mostrou perda de detalhe
+nem alerta novo que o olho confirme. Uma diferença grande na imagem não diz sozinha se algo foi removido: abra e olhe.
+Uma mudança por etapa, para a diferença medida ter um dono só.
+
+## Vários agentes
+
+Os comandos do workspace entram numa fila (arquivo `.trava`), então dois agentes não gravam um por cima do outro. A
+trava vale para uma pasta no mesmo computador; em pasta de rede ela pode não funcionar. O caminho no Windows não foi
+testado. Ainda assim, prefira um agente que registra e os outros só medindo, cada um com o seu `--out-dir`, e um agente
+diferente do que corrigiu conferindo a prova.
+
 ## Trabalho antigo espalhado
 
 ```bash

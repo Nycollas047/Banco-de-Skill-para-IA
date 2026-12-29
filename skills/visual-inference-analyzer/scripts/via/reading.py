@@ -265,6 +265,8 @@ def contract(report: dict[str, Any], results: list[dict[str, Any]]) -> dict[str,
     for diagnosis in report.get("diagnostics", []):
         check = CHECK_FIRST.get(diagnosis["id"].split(":", 1)[-1])
         line = f"{diagnosis['id']} is a hypothesis raised by rules, not a finding" + (f"; {check}." if check else ".")
+        if "small_image" in diagnosis.get("applied_limits", []):
+            line += " The image is too small to judge fine detail: treat it as unknown until a larger capture is analyzed."
         if repeats_reference(diagnosis["id"], in_reference):
             line += " The reference raises the same alert, so its presence alone is not a difference between the images."
         unconfirmed.append(line)
