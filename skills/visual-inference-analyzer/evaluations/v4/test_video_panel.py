@@ -195,3 +195,79 @@ def test_a_region_the_panel_cannot_use_is_refused(tmp_path, entry):
                     "--out-dir", str(tmp_path / "out")])
     assert done.returncode != 0 and "invalid_regions" in done.stdout + done.stderr
     assert not list(tmp_path.glob("out/*.mp4"))
+
+
+def _scene(seed: int, size: tuple[int, int] = (160, 96)) -> np.ndarray:
+    """A layout of flat blocks: the same seed is the same place."""
+    blocks = np.random.default_rng(seed).integers(40, 200, (12, 20, 1), dtype=np.uint8)
+    return np.repeat(np.repeat(np.repeat(blocks, 8, axis=0), 8, axis=1), 3, axis=2)[: size[1], : size[0]]
+
+
+def _encode(folder: Path, frames: list[np.ndarray]) -> Path:
+    for index, frame in enumerate(frames):
+        Image.fromarray(frame).save(folder / f"f{index:03d}.png")
+    out = folder / "clip.mp4"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", "-framerate", "10", "-i", str(folder / "f%03d.png"),
+         "-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p", str(out)], check=True)
+    return out
+
+
+def _scan(video: Path, *extra: str) -> dict:
+    done = run_cli(["--video", video, "--scan", "--json", *extra])
+    assert done.returncode == 0, done.stdout + done.stderr
+    return done.payload
+
+
+@needs_ffmpeg
+def test_the_scan_finds_the_defects_put_at_known_times(tmp_path):
+    here, there = _scene(1), _scene(2)
+
+    def alive(base: np.ndarray, i: int) -> np.ndarray:  # something small moves, so frames are not repeats
+        frame = base.copy()
+        frame[60:72, 10 + i % 40 * 3:22 + i % 40 * 3] = 255
+        return frame
+
+    frames = [alive(here, i) for i in range(40)]  # 0.0 to 3.9 s: still camera
+    frames[20] = np.clip(frames[20].astype(int) + 60, 0, 255).astype(np.uint8)  # 2.0 s: one-frame flash
+    wide = _scene(3, (400, 96))
+    frames += [wide[:, i * 4:i * 4 + 160] for i in range(30)]  # 4.0 to 6.9 s: the camera pans
+    frames += [np.zeros_like(here)] * 10  # 7.0 to 7.9 s: black
+    frames += [alive(there, i) for i in range(10)] + [there] * 10 + [alive(there, i) for i in range(10)]  # 9.0 to 9.9: frozen
+    for i in range(30):  # 11.0 to 13.9 s: the first place again, under a cooler and darker light
+        frame = (alive(here, i) * np.array([0.6, 0.75, 1.0])).astype(np.uint8)
+        frames.append(frame)
+    out = _scan(_encode(tmp_path, frames), "--out-dir", str(tmp_path / "out"))
+
+    still = [(s["start_s"], s["end_s"]) for s in out["still_stretches"]]
+    assert still == [(0.0, 3.9), (8.0, 10.9), (11.0, 13.9)]  # the flash does not split the first one
+    assert out["flashes_s"] == [2.0]
+    assert out["dark_s"] == [[7.0, 7.9]]
+    assert any(a <= 9.1 and b >= 9.8 for a, b in out["frozen_s"])
+    assert {4.0, 8.0, 11.0} <= set(out["cuts_s"])
+    first, frozen, revisit = out["still_stretches"]
+    assert [m["id"] for m in first["same_framing_as"]] == [revisit["id"]] and not frozen["same_framing_as"]
+    assert first["options"] == "--video-start 0.00 --video-max-frames 40"
+    names = sorted(p.name for p in (tmp_path / "out").iterdir())
+    assert names == ["clip_varredura.json", "clip_varredura.svg", "clip_varredura_trechos.png"]
+    assert "<svg" in (tmp_path / "out" / "clip_varredura.svg").read_text(encoding="utf-8")
+
+
+@needs_ffmpeg
+def test_a_pulsing_picture_is_listed_and_a_slow_pan_is_not_called_still(tmp_path):
+    here = _scene(4)
+    pulse = [here if i % 2 else np.clip(here.astype(int) + 30, 0, 255).astype(np.uint8) for i in range(12)]
+    wide = _scene(5, (240, 96))
+    slow = [wide[:, i:i + 160] for i in range(60)]  # one pixel a frame
+    out = _scan(_encode(tmp_path, pulse + slow))
+    assert out["pulsing_s"] and out["pulsing_s"][0][0] <= 0.3 and out["pulsing_s"][0][1] >= 0.9
+    assert not [s for s in out["still_stretches"] if s["end_s"] > 3.0]
+    assert out["files"] == []
+
+
+@needs_ffmpeg
+def test_the_scan_refuses_options_it_would_ignore(tmp_path):
+    video = _encode(tmp_path, [_scene(1)] * 5)
+    for extra in (["--panel", "light_flow"], ["--video-max-frames", "10"], ["--check-hdr"]):
+        done = run_cli(["--video", video, "--scan", "--out-dir", tmp_path / "out", *extra, "--json"])
+        assert done.returncode == 1 and done.payload["error"]["code"] == "unsupported_option", done.stdout

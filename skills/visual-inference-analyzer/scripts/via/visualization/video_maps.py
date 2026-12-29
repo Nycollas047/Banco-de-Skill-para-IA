@@ -314,3 +314,67 @@ class PanelCanvas:
             (8, self.caption_top), f"t = {seconds:.2f} s  quadro {index}  {self.unit}: {shown}", fill=(248, 250, 252), font=self.small
         )
         return image
+
+
+_SHEET_LIMIT = 48
+
+
+def scan_sheet(thumbs: list[tuple[int, float, np.ndarray]], clock) -> Image.Image:
+    """One small frame per still stretch, numbered as in the summary (the first 48)."""
+    thumbs = thumbs[:_SHEET_LIMIT]
+    height, width = thumbs[0][2].shape[:2]
+    columns = min(4, len(thumbs))
+    rows = (len(thumbs) + columns - 1) // columns
+    sheet = Image.new("RGB", (columns * (width + 8), rows * (height + 22)), _PANEL_BG)
+    draw = ImageDraw.Draw(sheet)
+    for place, (number, start, rgb) in enumerate(thumbs):
+        x, y = place % columns * (width + 8) + 4, place // columns * (height + 22)
+        draw.text((x, y + 5), f"{number}.  {clock(start)}", fill=(226, 232, 240))
+        sheet.paste(Image.fromarray(rgb), (x, y + 20))
+    return sheet
+
+
+def scan_timeline_svg(result: dict, clock) -> str:
+    """Brightness along the whole video, with cuts, still stretches and dark or pulsing parts."""
+    times, values = result["timeline"]["times_s"], result["timeline"]["mean_luma_0_255"]
+    first, last = times[0], max(result["source"]["end_s"], times[0] + 1e-3)
+    left, width, top, height = 46, 1140, 40, 160
+
+    def x(t: float) -> float:
+        return left + (t - first) / (last - first) * width
+
+    def y(v: float) -> float:
+        return top + height - v / 255.0 * height
+
+    def block(a: float, b: float, top_y: float, tall: float, colour: str, opacity: str = "1") -> str:
+        return (f'<rect x="{x(a):.1f}" y="{top_y}" width="{max(x(b) - x(a), 1.5):.1f}" height="{tall}" '
+                f'fill="{colour}" fill-opacity="{opacity}"/>')
+
+    def text(tx: float, ty: float, value: str, size: int = 12, colour: str = "#94a3b8", anchor: str = "start") -> str:
+        return (f'<text x="{tx:.1f}" y="{ty}" font-family="sans-serif" font-size="{size}" fill="{colour}" '
+                f'text-anchor="{anchor}">{value}</text>')
+
+    out = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 290" width="1200" height="290">',
+           '<rect width="1200" height="290" fill="#0f172a"/>',
+           text(left, 24, "Brilho médio da imagem ao longo do vídeo (0 a 255)", 15, "#e2e8f0")]
+    for level in (0, 64, 128, 192, 255):
+        out.append(f'<line x1="{left}" y1="{y(level):.1f}" x2="{left + width}" y2="{y(level):.1f}" stroke="#334155"/>')
+        out.append(text(left - 6, y(level) + 4, str(level), anchor="end"))
+    out += [block(a, b, top, height, "#64748b", "0.35") for a, b in result["dark_s"]]
+    out += [f'<line x1="{x(t):.1f}" y1="{top}" x2="{x(t):.1f}" y2="{top + height}" stroke="#f472b6" stroke-width="0.7" '
+            'stroke-opacity="0.7"/>' for t in result["cuts_s"]]
+    points = " ".join(f"{x(t):.1f},{y(v):.1f}" for t, v in zip(times, values))
+    out.append(f'<polyline points="{points}" fill="none" stroke="#facc15" stroke-width="1.5"/>')
+    for item in result["still_stretches"]:
+        out.append(block(item["start_s"], item["end_s"], 208, 14, "#34d399"))
+        if x(item["end_s"]) - x(item["start_s"]) >= 14:
+            out.append(text((x(item["start_s"]) + x(item["end_s"])) / 2, 219, str(item["id"]), 11, "#0f172a", "middle"))
+    out += [block(a, b, 226, 8, "#f87171") for a, b in result["pulsing_s"]]
+    out += [block(t, t, 226, 8, "#f87171") for t in result["flashes_s"]]
+    for k in range(7):
+        t = first + (last - first) * k / 6
+        out.append(text(x(t), 252, clock(t), anchor=("start", "middle", "end")[(k > 0) + (k == 6)]))
+    out.append(text(left, 276, "verde: câmera parada (número da folha) · rosa: corte provável · cinza: tela escura · "
+                                "vermelho: clarão ou brilho pulsando", 12, "#cbd5e1"))
+    out.append("</svg>")
+    return "\n".join(out)

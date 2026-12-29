@@ -37,6 +37,7 @@ INPUT_KINDS = {
     "texture": "--texture with images, or --texture-request",
     "texture_image": "--texture-convert with images",
     "video_panel": "--video with --panel",
+    "video_scan": "--video with --scan",
 }
 COST_TIERS = ("low", "medium", "high", "optional_heavy")
 
@@ -585,6 +586,23 @@ CAPABILITIES: tuple[Capability, ...] = (
         ),
     ),
     Capability(
+        name="video_scan",
+        category="video",
+        purpose="Read a whole video small and list where to look: cuts, still-camera stretches, dark, frozen and flashing parts",
+        inputs=("video_scan",),
+        outputs=("summary", "timeline", "sheet"),
+        cost_tier="medium",
+        runner="via.pipeline.video:run_scan",
+        version="5.11.0",
+        maturity="experimental",
+        requirements=("module:numpy", "module:PIL", "binary:ffmpeg", "binary:ffprobe"),
+        limitations=(
+            "Says where to look, never whether something is a defect.",
+            "Reads at 240 px: very slow camera motion or small artifacts can pass.",
+            "Same framing is a guess from edges.",
+        ),
+    ),
+    Capability(
         name="radiograph",
         category="radiography",
         purpose="Tonal, contrast, noise and blur reference for calibrating radiograph display",
@@ -815,6 +833,7 @@ def plan(
         "texture": False,
         "texture_image": False,
         "video_panel": False,
+        "video_scan": False,
     }
     selected: dict[str, str] = {}
     conditional: dict[str, str] = {}

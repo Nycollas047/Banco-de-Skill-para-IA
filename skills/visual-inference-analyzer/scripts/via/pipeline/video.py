@@ -533,3 +533,252 @@ def run_panel(args: Any) -> dict[str, Any]:
     record.write_text(dumps_strict_json(result) + "\n", encoding="utf-8")
     result["files"].append(str(record))
     return result
+
+
+# -- quick scan of a whole video --------------------------------------------------------------------
+
+_SCAN_WIDTH = 240
+_STILL_MIN_S = 2.0
+_ANCHOR_EVERY = 5  # frames between checks against the first frame of a still stretch (catches slow pans)
+_ANCHOR_CHANGED_PCT = 35.0
+_ANCHOR_CORRELATION = 0.8  # a flash or a change of light keeps the layout; a screen opening over the scene does not
+_DARK_LEVEL, _DARK_MIN_S = 16.0, 0.5
+_FROZEN_MIN_S = 0.5
+_SPIKE_LEVELS, _PULSE_LEVELS, _PULSE_JUMPS = 8.0, 4.0, 6  # three up-and-down cycles; a menu opening has fewer
+_SAME_FRAMING = 0.55
+_LISTED = 8
+
+
+def _clock(seconds: float) -> str:
+    return f"{int(seconds // 60)}:{seconds % 60:04.1f}"
+
+
+def _edge_signature(luma: np.ndarray) -> np.ndarray:
+    """Edge strength with zero mean and unit length: the layout of a picture, little affected by the colour of its light."""
+    gy, gx = np.gradient(luma)
+    edges = np.hypot(gx, gy)
+    edges = edges - edges.mean()
+    norm = float(np.linalg.norm(edges))
+    return edges / norm if norm > 1e-9 else np.zeros_like(edges)
+
+
+def _runs(flags: list[bool], seconds: list[float], frame_s: float, min_s: float) -> list[list[float]]:
+    out, first = [], None
+    for i, flag in enumerate([*flags, False]):
+        if flag and first is None:
+            first = i
+        elif not flag and first is not None:
+            if seconds[i - 1] - seconds[first] + frame_s >= min_s:
+                out.append([round(seconds[first], 3), round(seconds[i - 1], 3)])
+            first = None
+    return out
+
+
+def _brightness_events(means: list[float], cut: list[bool], seconds: list[float]) -> tuple[list[float], list[list[float]]]:
+    """One-frame flashes, and stretches where the whole picture's brightness keeps jumping up and down."""
+    delta = [0.0] + [0.0 if cut[i] else means[i] - means[i - 1] for i in range(1, len(means))]
+    spikes = [
+        round(seconds[i], 3) for i in range(1, len(means) - 1)
+        if abs(delta[i]) > _SPIKE_LEVELS and abs(delta[i + 1]) > _SPIKE_LEVELS and delta[i] * delta[i + 1] < 0
+    ]
+    jumps = [(seconds[i], delta[i] > 0) for i in range(1, len(means)) if abs(delta[i]) >= _PULSE_LEVELS]
+    pulsing: list[list[float]] = []
+    for k in range(len(jumps) - _PULSE_JUMPS + 1):
+        group = jumps[k:k + _PULSE_JUMPS]
+        if group[-1][0] - group[0][0] > 1.0 or any(a[1] == b[1] for a, b in zip(group, group[1:])):
+            continue
+        if pulsing and group[0][0] <= pulsing[-1][1]:
+            pulsing[-1][1] = round(group[-1][0], 3)
+        else:
+            pulsing.append([round(group[0][0], 3), round(group[-1][0], 3)])
+    return spikes, pulsing
+
+
+def run_scan(args: Any) -> dict[str, Any]:
+    """``--video X --scan``: read the whole file small and say where to look, without judging what is there."""
+    from via.analyzers.media_probe import frame_timestamps_ms, incomplete_warning, probe_video
+    from via.analyzers.motion import _CUT_CHANGED_PCT, _CUT_MAX_CORRELATION, STEP, _global_shift, _overlap_ncc, is_duplicate
+    from via.core import atomic_save_png, dumps_strict_json, to_luma
+    from via.visualization.video_maps import scan_sheet, scan_timeline_svg
+
+    if args.video is None:
+        raise ValidationError("unsupported_option", "--scan needs --video.")
+    if args.out_dir is not None and args.out_dir.exists() and not args.out_dir.is_dir():
+        raise ValidationError("invalid_out_dir", f"--out-dir path exists and is not a directory: {args.out_dir}")
+    if not 0 <= args.video_start < float("inf"):
+        raise ValidationError("bad_video_start", "--video-start is a number of seconds, 0 or more.")
+
+    info = probe_video(args.video)
+    size = _target_size(info["width"], info["height"], _SCAN_WIDTH)
+    cut_off: list[str] = []
+    origin = (info["container_start_time_s"] or 0.0) * 1000.0
+    every = [t for t in frame_timestamps_ms(args.video, cut_off) if t >= origin - 0.5]
+    window = [(t - origin) / 1000.0 for t in every if t >= origin + args.video_start * 1000.0 - 0.5]
+    rate = float(info.get("average_fps") or info.get("nominal_fps") or 30.0)
+
+    means: list[float] = []
+    cut: list[bool] = []
+    changed_pct: list[float] = []
+    duplicate: list[bool] = []
+    stretches: list[dict[str, Any]] = []
+    previous = anchor = None
+    current: dict[str, Any] = {}
+    for index, rgb in enumerate(video_frames(args.video, info, size, args.video_start, SCAN_LIMIT)):
+        luma = to_luma(rgb)
+        is_cut = broke = False
+        changed, repeated = 0.0, False
+        if previous is not None:
+            diff = luma - previous
+            changed = float(np.mean(np.abs(diff) > STEP)) * 100.0
+            repeated = is_duplicate(diff)
+            if changed > 0.5:
+                dx, dy = _global_shift(previous, luma)
+                is_cut = changed > _CUT_CHANGED_PCT and _overlap_ncc(previous, luma, dx, dy)[0] < _CUT_MAX_CORRELATION
+                broke = is_cut or (dx, dy) != (0, 0) or (
+                    changed > _ANCHOR_CHANGED_PCT and _overlap_ncc(previous, luma, 0, 0)[0] < _ANCHOR_CORRELATION
+                )
+            if not broke and (index - current["first"]) % _ANCHOR_EVERY == 0:
+                broke = _global_shift(anchor, luma) != [0, 0] or (
+                    float(np.mean(np.abs(luma - anchor) > STEP)) * 100.0 > _ANCHOR_CHANGED_PCT
+                    and _overlap_ncc(anchor, luma, 0, 0)[0] < _ANCHOR_CORRELATION
+                )
+        if previous is None or broke:
+            current = {"first": index, "last": index, "thumb": rgb, "signature": None}
+            stretches.append(current)
+            anchor = luma
+        current["last"] = index
+        if index - current["first"] == int(round(rate)):  # one second in: past any transition
+            current["thumb"], current["signature"] = rgb, _edge_signature(luma)
+        means.append(float(luma.mean()) * 255.0)
+        cut.append(is_cut)
+        changed_pct.append(changed)
+        duplicate.append(repeated)
+        previous = luma
+
+    total = len(means)
+    if total < 3:
+        raise ValidationError("no_frames", "Fewer than 3 frames were read; check --video-start and the file.")
+    warnings: list[str] = []
+    timed = len(window) >= total and window[total - 1] > window[0]
+    if timed:
+        seconds = window[:total]
+        fps = (total - 1) / (seconds[-1] - seconds[0])
+    else:
+        fps = rate
+        seconds = [args.video_start + i / fps for i in range(total)]
+        warnings.append("The frames carry no usable time stamps: times are counted at the average frame rate.")
+    frame_s = 1.0 / fps
+    if cut_off:
+        warnings.insert(0, incomplete_warning(cut_off[0], info, len(every) or total))
+    if total == SCAN_LIMIT and len(window) > total:
+        warnings.append(f"Only the first {SCAN_LIMIT} frames were scanned: go on with --video-start {seconds[-1]:.0f}.")
+    if info["color_transfer"] in ("smpte2084", "arib-std-b67"):
+        warnings.append("HDR transfer: brightness is the encoded value without tone mapping, not nits.")
+
+    still: list[dict[str, Any]] = []
+    for item in stretches:
+        first, last = item["first"], item["last"]
+        length = seconds[last] - seconds[first] + frame_s
+        level = float(np.mean(means[first:last + 1]))
+        if length >= _STILL_MIN_S and item["signature"] is not None and level >= _DARK_LEVEL:
+            still.append({
+                "id": len(still) + 1, "start_s": round(seconds[first], 3), "end_s": round(seconds[last], 3),
+                "seconds": round(length, 2), "frames": last - first + 1, "mean_luma_0_255": round(level, 1),
+                "options": f"--video-start {seconds[first]:.2f} --video-max-frames {min(last - first + 1, MAX_FRAMES_LIMIT)}",
+                "same_framing_as": [], "_signature": item["signature"], "_thumb": item["thumb"],
+            })
+    for i, one in enumerate(still):
+        for other in still[i + 1:]:
+            score = float(np.sum(one["_signature"] * other["_signature"]))
+            if score >= _SAME_FRAMING:
+                one["same_framing_as"].append({"id": other["id"], "edge_correlation": round(score, 2)})
+                other["same_framing_as"].append({"id": one["id"], "edge_correlation": round(score, 2)})
+
+    cuts = [round(seconds[i], 3) for i in range(total) if cut[i]]
+    dark = _runs([m < _DARK_LEVEL for m in means], seconds, frame_s, _DARK_MIN_S)
+    frozen = _runs(duplicate, seconds, frame_s, _FROZEN_MIN_S)
+    spikes, pulsing = _brightness_events(means, cut, seconds)
+    moving = sum(1 for c in changed_pct[1:] if c > 0.5)
+    lone = [
+        i for i in range(2, total - 1)
+        if duplicate[i] and not duplicate[i - 1] and not duplicate[i + 1] and changed_pct[i - 1] > 0.5 and changed_pct[i + 1] > 0.5
+    ]
+    held = len(lone) > 0.2 * max(moving, 1)  # e.g. 30 fps content in a 60 fps recording
+    isolated = [] if held else [round(seconds[i], 3) for i in lone]
+
+    step = max(1, total // 1200)
+    result: dict[str, Any] = {
+        "mode": "video_scan",
+        "source": {"video": args.video.name, "start_s": args.video_start, "frames": total, "fps": round(fps, 4),
+                   "end_s": round(seconds[-1], 3), "width": size[0], "height": size[1]},
+        "still_stretches": still, "cuts_s": cuts, "dark_s": dark, "frozen_s": frozen, "flashes_s": spikes,
+        "pulsing_s": pulsing, "lone_repeats_s": isolated, "content_below_video_rate": held,
+        "timeline": {"times_s": [round(t, 3) for t in seconds[::step]],
+                     "mean_luma_0_255": [round(float(np.mean(means[i:i + step])), 1) for i in range(0, total, step)]},
+        "limits_pt": [
+            "A varredura diz onde olhar; não diz se há defeito nem qual é a causa.",
+            f"Lê os quadros com {size[0]} px de largura: movimento de câmera muito lento ou defeito pequeno pode passar.",
+            "Mesmo enquadramento é um palpite pelas bordas; confira na folha antes de comparar dois trechos.",
+            "Quadro repetido e piscada também vêm da gravação, da compressão ou do próprio jogo.",
+        ],
+        "warnings": warnings, "files": [],
+    }
+
+    def listed(items: list, show) -> str:
+        more = f" e mais {len(items) - _LISTED}" if len(items) > _LISTED else ""
+        return f"({len(items)}) " + ", ".join(show(i) for i in items[:_LISTED]) + more if items else ""
+
+    def spans(items: list[list[float]]) -> str:
+        return listed(items, lambda i: f"{_clock(i[0])} a {_clock(i[1])}")
+
+    def moments(items: list[float]) -> str:
+        return listed(items, _clock)
+
+    summary = [f"Varredura: {total} quadros, de {_clock(seconds[0])} a {_clock(seconds[-1])}, {len(cuts)} corte(s) provável(is)."]
+    if still:
+        # One line per framing, the longest of each, so a menu seen ten times does not fill the list.
+        chosen: list[dict[str, Any]] = []
+        covered: set[int] = set()
+        for s in sorted(still, key=lambda s: -s["seconds"]):
+            if s["id"] not in covered and len(chosen) < _LISTED:
+                chosen.append(s)
+                covered.update([s["id"], *(m["id"] for m in s["same_framing_as"])])
+        summary.append(
+            f"Câmera parada: {len(still)} trecho(s) de {_STILL_MIN_S:g} s ou mais. O mais longo de cada enquadramento:"
+        )
+        for s in sorted(chosen, key=lambda s: s["start_s"]):
+            alike = ", ".join(str(m["id"]) for m in s["same_framing_as"][:6])
+            summary.append(
+                f"  {s['id']}. {_clock(s['start_s'])} a {_clock(s['end_s'])}, brilho {s['mean_luma_0_255']:.0f}: {s['options']}"
+                + (f" (parece o mesmo enquadramento de {alike})" if alike else "")
+            )
+    else:
+        summary.append(f"Nenhum trecho de câmera parada com {_STILL_MIN_S:g} s ou mais.")
+    for label, text in (
+        ("Tela escura", spans(dark)), ("Imagem parada", spans(frozen)), ("Brilho pulsando", spans(pulsing)),
+        ("Clarão de um quadro", moments(spikes)), ("Quadro repetido no meio do movimento", moments(isolated)),
+    ):
+        if text:
+            summary.append(f"{label} {text}")
+    if held:
+        summary.append("O conteúdo se atualiza menos vezes que o vídeo (quadros repetidos a intervalos, como 30 em 60 fps).")
+    result["summary_pt"] = summary
+
+    thumbs = [(s["id"], s["start_s"], s.pop("_thumb")) for s in still]
+    for s in still:
+        del s["_signature"]
+    if args.out_dir is not None:
+        args.out_dir.mkdir(parents=True, exist_ok=True)
+        stem = args.video.stem or "video"
+        svg = resolve_output_path(args.out_dir, f"{stem}_varredura.svg", args.overwrite)
+        svg.write_text(scan_timeline_svg(result, _clock), encoding="utf-8")
+        result["files"].append(str(svg))
+        if thumbs:
+            sheet = atomic_save_png(
+                scan_sheet(thumbs, _clock), resolve_output_path(args.out_dir, f"{stem}_varredura_trechos.png", args.overwrite)
+            )
+            result["files"].append(str(sheet))
+        record = resolve_output_path(args.out_dir, f"{stem}_varredura.json", args.overwrite)
+        record.write_text(dumps_strict_json(result) + "\n", encoding="utf-8")
+        result["files"].append(str(record))
+    return result

@@ -60,6 +60,31 @@ Com mais de 60 transições, o terminal mostra os 10 quadros com mais outliers; 
 | `flow` | setas da transição com maior movimento |
 | `evidence_frames` | quadro de pico, vizinhos e máscara |
 
+## Varredura do vídeo inteiro (`--scan`)
+
+Antes de escolher um trecho. Lê o arquivo todo com 240 px de largura e diz **onde olhar**, sem julgar o que há lá.
+
+```
+vídeo inteiro ─► --scan ─► trecho de câmera parada ─► --panel / --regions (usa o --video-start sugerido)
+```
+
+```bash
+python3 scripts/analyze_visual_inference.py --video jogo.mp4 --scan --out-dir varredura
+```
+
+| Saída | O que é |
+|---|---|
+| resumo no terminal | cortes, trechos parados (o mais longo de cada enquadramento), tela escura, imagem parada, pulsos, repetições |
+| `*_varredura.svg` | brilho médio no tempo, com as marcas |
+| `*_varredura_trechos.png` | um quadro por trecho parado (até 48), com o número do resumo |
+| `*_varredura.json` | todos os trechos, instantes e correlações |
+
+- **Mesmo enquadramento** é correlação das bordas (0,55 ou mais): serve para achar o mesmo lugar com outra luz. Confira na folha.
+- Menu e tela de texto também são "câmera parada". A folha mostra quais são.
+- Movimento de câmera muito lento, defeito pequeno ou piscada de uma região podem passar.
+- Lê no máximo 36000 quadros por vez (20 min a 30 fps); continue com `--video-start`.
+- Sem `--out-dir` não grava nada. Testado com defeitos postos em instantes conhecidos; não validado por uso.
+
 ## Painel lado a lado (`--panel`)
 
 ```bash

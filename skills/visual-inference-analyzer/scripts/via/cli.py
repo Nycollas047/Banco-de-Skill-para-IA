@@ -470,6 +470,11 @@ def _build_parser() -> _StructuredArgumentParser:
         "light_flow,binary_entropy,sharpness,keypoints,heatmap,edges,clipping.",
     )
     video.add_argument(
+        "--scan", action="store_true",
+        help="With --video: read the whole file small and list cuts, still-camera stretches, dark, frozen and flashing "
+        "parts, with the options to analyse each one. Add --out-dir for a timeline, a sheet and a JSON.",
+    )
+    video.add_argument(
         "--sync-mark", action="append", default=None, metavar="VIDEO_S:LOG_S",
         help="With --video and --fps-csv: the same instant in both clocks. Twice (start and end) also measures drift.",
     )
@@ -631,6 +636,27 @@ def _run_panel(args: argparse.Namespace) -> int:
         flags = ", ".join("image inputs" if k == "images" else "--" + k.replace("_", "-") for k in extra)
         raise ValidationError("unsupported_option", f"--panel only renders the video panel. Not used with it: {flags}.")
     result = registry.load("video_panel")(args)
+    payload = {"version": __version__, **result}
+    if args.json_out is not None:
+        atomic_write_json(payload, args.json_out)
+    if args.json and not args.summary:
+        print(dumps_strict_json(payload))
+    else:
+        print("\n".join([*result["summary_pt"], *(f"Aviso: {w}" for w in result["warnings"]),
+                         *(f"Arquivo: {f}" for f in result["files"])]))
+    return 0
+
+
+_SCAN_OPTIONS = {"scan", "video", "video_start", "out_dir", "overwrite", "json", "summary", "json_out"}
+
+
+def _run_scan(args: argparse.Namespace) -> int:
+    defaults = vars(_build_parser().parse_args([]))
+    extra = sorted(k for k, v in vars(args).items() if k not in _SCAN_OPTIONS and v != defaults.get(k))
+    if extra:
+        flags = ", ".join("image inputs" if k == "images" else "--" + k.replace("_", "-") for k in extra)
+        raise ValidationError("unsupported_option", f"--scan reads the whole video to say where to look. Not used with it: {flags}.")
+    result = registry.load("video_scan")(args)
     payload = {"version": __version__, **result}
     if args.json_out is not None:
         atomic_write_json(payload, args.json_out)
@@ -1203,6 +1229,8 @@ def _run(args: argparse.Namespace) -> int:
         raise ValidationError("unsupported_option", "--ignore-sky needs --palette.")
     if args.panel is not None:
         return _run_panel(args)
+    if args.scan:
+        return _run_scan(args)
     bridge = _scene_tool(args)
     if bridge is not None:
         result = registry.load(bridge)(args)
