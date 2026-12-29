@@ -16,7 +16,7 @@ description: >-
 
 # Visual Inference Analyzer
 
-Version 5.12.1 · NumPy + Pillow, CPU only · measures pictures, video, audio and frame logs, and says what each figure cannot prove
+Version 5.13.0 · NumPy + Pillow, CPU only · measures pictures, video, audio and frame logs, and says what each figure cannot prove
 
 The tool measures; you look, think and explain. A wrong reading makes you change the wrong thing, so every step here exists because skipping it once cost somebody a correct result.
 
@@ -34,7 +34,7 @@ python3 scripts/workspace.py next analise-via      # prints ONE step, with the c
 1. If the folder already exists, read its `LEIA-PRIMEIRO.md` before anything else, then run `next`.
 2. Do only the step printed. Do not plan three steps ahead, and do not mark by hand what the tool checks in files.
 3. Never invent the person's approval. Show them the plan, wait, and copy their words into the note.
-4. **Several problems?** Register every one before fixing any: `item analise-via add "P0: ..." "P1: ..."`. Fix, then `item ... fixed ID` and `item ... verify ID --proof FILE` (a file made after the fix).
+4. **Several problems?** Register every one before fixing any: `item analise-via add "P0: ..." "P1: ..."`. Fix, then `item ... fixed ID` and `item ... verify ID --proof FILE` (a file made after the fix). Optimizing? `protect` what must survive.
 5. **Before saying you finished**, run `finish analise-via` and paste its report. If it refuses, you have not finished. Code only, no pictures: `start ... --only-items`.
 6. Old captures scattered in many folders? `import analise-via antes=PASTA1 "nome da etapa"=PASTA2` copies them in; the originals stay.
 

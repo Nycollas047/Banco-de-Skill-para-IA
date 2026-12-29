@@ -97,7 +97,7 @@ Every diagnostic report strictly separates five epistemic layers:
 
 ## 6. Temporal Analysis Feasibility Study (Spec Only — Future Phase 2)
 
-> **Status in v2.0.0:** Full video and temporal analysis is **not implemented** yet. Static single-image analysis cannot measure runtime FPS, frame pacing, temporal anti-aliasing (TAA) smearing, or sub-pixel shimmering.
+> **History:** this section was written for v2.0.0. Video and frame sequences are now measured (experimental): see [video_and_temporal.md](./video_and_temporal.md). What stays true: Static single-image analysis cannot measure runtime FPS, frame pacing, temporal anti-aliasing (TAA) smearing, or sub-pixel shimmering.
 
 ### 6.1 What lightweight temporal analysis can measure (without heavy AI)
 - **Phase 2A — Ordered frame sequences (2–30 sequential PNG/JPEG frames + `--fps`, zero new dependencies):**

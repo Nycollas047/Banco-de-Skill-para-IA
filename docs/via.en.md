@@ -1,6 +1,6 @@
 [Português](via.md) · **English**
 
-# VIA (Visual Inference Analyzer) 5.12.1 guide
+# VIA (Visual Inference Analyzer) 5.13.0 guide
 
 [← Back to the catalog](../README.en.md)
 
@@ -64,6 +64,31 @@ The goal must have at least 15 letters. The checklist messages are in Portuguese
 More detail (part of it in Portuguese): [COMO_USAR](../skills/visual-inference-analyzer/COMO_USAR.txt) ·
 [comparing versions](../skills/visual-inference-analyzer/references/comparing_versions.md) ·
 [reference index](../skills/visual-inference-analyzer/references/README.md)
+
+## Testing a game under Proton (Linux and Steam Deck)
+
+Compare two conditions (for example two Proton versions) on the same scene, with the same settings and resolution.
+
+1. Create the log folder (`mkdir -p ~/mangologs`) and set the game's Steam launch options, replacing `USER`:
+   `MANGOHUD_CONFIG="output_folder=/home/USER/mangologs" PROTON_LOG=1 mangohud %command%`
+2. Do not set `log_interval`: with an interval the log has no row per frame and VIA refuses it.
+3. In game, `Shift_L+F2` starts and stops the log. Walk the same route both times.
+4. Capture PNG (Steam, In-Game settings, save an uncompressed copy). Hide the HUD with `Shift_R+F12`. Use the same
+   file name for the same scene in each folder.
+5. Compare:
+   ```bash
+   python3 scripts/analyze_visual_inference.py --compare-dirs before/ after/ --out-dir comparison/
+   python3 scripts/analyze_visual_inference.py --fps-csv before.csv --answer
+   python3 scripts/analyze_visual_inference.py --fps-csv after.csv --answer
+   ```
+6. `PROTON_LOG=1` writes `~/steam-APPID.log`. Proton developers read that file; VIA does not.
+
+**Showing it to the Proton community:** their tracker (`ValveSoftware/Proton`) has one thread per game, for bug
+reports. Search the AppID before opening another, attach `steam-APPID.log`, say how to reproduce, and add only
+pictures and figures you checked by eye. Mention the skill in one line, with the link.
+
+VIA cannot say which layer (Proton, DXVK, VKD3D-Proton, driver or game) caused a difference. This recipe has not
+been tried on a machine running Proton.
 
 ## Reading the result
 

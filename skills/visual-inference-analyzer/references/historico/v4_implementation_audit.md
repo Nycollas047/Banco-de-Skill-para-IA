@@ -672,3 +672,22 @@ Pendente: `--palette` sem filtro por região; aviso de moldura do `--texture` em
 
 Testado com material sintético e com um trecho de trailer para o painel. Não validado por pessoa, em motor de
 jogo, nem com um modelo mais fraco usando a lista de itens.
+
+## Versões 5.12.0 e 5.12.1 (2026-12-28 e 29)
+
+- 5.12.0: os 10 bugs da auditoria da 5.11.0, ritmo de quadros por média móvel, `--exclude-rect` em vídeo.
+- 5.12.1: grade de detalhe sobre a imagem em cinza, para a cor da faixa não mudar.
+
+## Versão 5.13.0 — relato de outra IA e uso com vários agentes (2026-12-29)
+
+- Workspace: trava entre comandos simultâneos; o plano não se pula antes da aprovação; prova vazia é recusada e
+  o `finish` confere se as provas continuam lá; `protect`/`kept` para recursos que uma otimização não pode perder.
+- `--compare-dirs`: segunda execução grava `compare_1` sem apagar a primeira; "onde mudou" respeita recorte e
+  áreas ignoradas; alertas de cenas diferentes não aparecem como corrigidos; área que sai do quase preto é dita
+  em níveis.
+- Ruído, borrão e halo em imagem com lado menor que 256 px ficam com confiança no máximo 0,35.
+- `--plan` recusa os modos que ele teria de executar; `nan` nos timestamps é erro de entrada; `--frames` sem
+  `--motion` recusa o que ignorava; arquivos gravados com a permissão normal.
+- Roteiro para testar jogo no Proton (`references/comparing_versions.md`).
+
+Não testado: a trava no Windows e em pasta de rede; o roteiro num computador com Proton.

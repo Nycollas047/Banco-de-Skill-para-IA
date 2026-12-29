@@ -12,7 +12,7 @@ Experimental. Testado com sequências sintéticas e fotos com objetos colados; n
                                    analyzers/motion.py (no máximo 3 quadros em memória)
                                         +-- optical_flow.py  (grade Lucas-Kanade)
                                                         |
-                                        JSON "sequence" + 4 mapas PNG
+                                        JSON "sequence" + 5 mapas PNG
 ```
 
 ## Uso
