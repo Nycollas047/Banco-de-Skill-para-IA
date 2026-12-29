@@ -731,6 +731,7 @@ def test_3_4_before_after_side_by_side_and_v21_version(tmp_path: Path) -> None:
     assert via.__version__ == "5.12.0"
     pyproject_text = (PROJECT_ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert 'version = "5.12.0"' in pyproject_text
+    assert "v5.12.0 — GUIA" in (PROJECT_ROOT / "COMO_USAR.txt").read_text(encoding="utf-8")
 
     sc = make_rich_scene(480, 270, seed=42)
     p_ref = tmp_path / "before_ref.png"
