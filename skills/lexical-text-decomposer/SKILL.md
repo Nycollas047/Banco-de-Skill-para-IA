@@ -5,7 +5,7 @@ description: Decompose natural language word by word or, after explicit consent,
 
 # Lexical Text Decomposer
 
-Version 1.2 · Natural language and programming code
+Version 1.3 · Natural language and programming code
 
 Decompose supplied content while preserving its order and original form. Keep three layers distinct: natural-language lexicon and grammar, programming-language tokens, and higher-level code structure and semantics. Keep table cells concise and direct so analysis stays fast and verifiable without losing precision.
 
@@ -35,7 +35,7 @@ Use this protocol only for natural-language passages, including prose in comment
 1. Reproduce the complete source passage exactly, including spelling, capitalization, punctuation, and paragraph breaks. Do not correct, translate, summarize, or silently trim it.
 2. List each lexical occurrence in original order; repeated words get separate rows. Keep punctuation outside lexical rows and count contiguous punctuation runs (e.g., `.`, `,`, `...`, `?!`) as punctuation groups.
 3. Keep contractions and hyphenated compounds intact as their original surface forms; explain internal parts in morphology when useful.
-4. Count each number, percentage, date, time, e-mail address or URL as one row; `R$` is its own row. An abbreviation is one row and its dot counts as punctuation. List emoji and other symbols apart from punctuation.
+4. Count each number, percentage, date, time, e-mail address or URL as one row; `R$` is its own row. An abbreviation is one row and its final dot counts as punctuation; the inner dots of an acronym (`E.U.A.`) stay in the row. A time such as `12h30` and an ordinal such as `1º` are one row each. List emoji and other symbols apart from punctuation.
 5. For scripts without spaces between words, such as Japanese, use conventional language-specific word or morpheme segmentation. Preserve the exact source substring represented by each row. State the segmentation convention if it affects the count and flag genuinely ambiguous boundaries. Include particles and auxiliary elements separately when the chosen grammar treats them as separate units.
 6. For mixed-language prose (*code-switching*), identify each token's language when needed and use that language's grammatical categories rather than forcing English categories onto it.
 
