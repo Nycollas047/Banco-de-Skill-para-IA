@@ -1212,7 +1212,7 @@ def _run_batch(args: argparse.Namespace) -> int:
             ("--frames", args.frames is not None), ("--fps-csv", args.fps_csv is not None),
             ("--radiograph", args.radiograph is not None), ("--report", args.report is not None),
             ("--verify", args.verify is not None), ("--answer", args.answer), ("--json-out", args.json_out is not None),
-            ("--capture-meta", args.capture_meta is not None), ("--regions", args.regions is not None),
+            ("--capture-meta", args.capture_meta is not None and bool(args.diff_reports)), ("--regions", args.regions is not None),
             ("--maps", args.maps is not None), ("--zoom-at", args.zoom_at is not None),
         ) if used
     ]
@@ -1235,6 +1235,13 @@ def _run_batch(args: argparse.Namespace) -> int:
         raise ValidationError("unsupported_option", f"{', '.join(used)} need --compare-dirs.")
     passes = load_passes(args.gpu_passes) if args.gpu_passes is not None else None
     frametime = _frametimes(args)
+    environment = None
+    if args.compare_dirs and args.capture_meta is not None:
+        from via.environment import load_environment
+
+        if len(args.capture_meta) != 2:
+            raise ValidationError("capture_meta_count", "With --compare-dirs give two --capture-meta files: before, then after.")
+        environment = load_environment(args.capture_meta, 2)
     if args.diff_reports:
         result = batch.diff_reports(*args.diff_reports, same_camera=args.same_camera)
     else:
@@ -1254,6 +1261,8 @@ def _run_batch(args: argparse.Namespace) -> int:
         result["gpu_passes"] = passes
     if frametime:
         result["frametime"] = frametime
+    if environment:
+        result["environment"] = environment
     batch.write_outputs(result, args.out_dir, args.json, args.lang)
     return 1 if result["errors"] and not result["scenes"] else 0
 

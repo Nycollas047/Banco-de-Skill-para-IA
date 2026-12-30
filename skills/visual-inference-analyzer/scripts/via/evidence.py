@@ -329,6 +329,7 @@ def build_report(
     report: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
         "analysis_id": "",
+        "summary": {},  # filled at the end: what a reader needs first
         "generator": {"version": payload.get("version"), "algorithms": {"input_quality": 1, "comparability": 1, "evidence": 1}},
         "input": [],
         "measurements": [],
@@ -483,7 +484,21 @@ def build_report(
         sort_keys=True, default=str,
     )
     report["analysis_id"] = hashlib.sha256(seed.encode("utf-8")).hexdigest()[:16]
+    report["summary"] = _top_summary(report)
     return report
+
+
+def _top_summary(report: dict[str, Any]) -> dict[str, Any]:
+    short = summarize(report)
+    levels = [m["reliability"]["level"] for m in report["measurements"]]
+    return {
+        "data_status": short["data_status"],
+        "measurements_by_reliability": {level: levels.count(level) for level in ("normal", "reduced", "insufficient")},
+        "input_flags": {i["id"]: i["flags"] for i in short["inputs"]},
+        "comparability": {c["candidate"]: c["verdict"] for c in short["comparisons"]},
+        "diagnostics": [f"{d['id']} ({d['severity']})" for d in short["diagnostics"]],
+        "key_measurements": short["key_measurements"],
+    }
 
 
 KEY_MEASUREMENTS = (

@@ -203,3 +203,28 @@ def test_fps_compare_refuses_what_it_would_ignore(tmp_path, extra):
 def test_fps_compare_refuses_a_bad_log(tmp_path):
     (tmp_path / "bad.csv").write_text("a,b\n1,2\n")
     run("--fps-compare", tmp_path / "bad.csv", tmp_path / "bad.csv", ok=False)
+
+
+# -- capture conditions and the top of the report ----------------------------------------------------
+
+
+def test_capture_conditions_of_two_folders(tmp_path):
+    save(tmp_path / "a" / "s.png", landscape())
+    save(tmp_path / "b" / "s.png", landscape())
+    for name, shader, weather in (("a", "none", "rain"), ("b", "mine", "clear")):
+        (tmp_path / f"{name}.json").write_text(json.dumps({"game": "g", "shader": shader, "weather": weather, "time_of_day": "noon"}))
+    base = ["--compare-dirs", tmp_path / "a", tmp_path / "b", "--capture-meta", tmp_path / "a.json"]
+    text = run(*base, "--capture-meta", tmp_path / "b.json")
+    assert "weather: rain → clear" in text and "Mais de uma coisa mudou" in text
+    run(*base, ok=False)
+
+
+def test_report_starts_with_a_summary(tmp_path):
+    out = tmp_path / "r.json"
+    run(save(tmp_path / "s.png", landscape()), "--report", out, "--no-overlay")
+    report = json.loads(out.read_text())
+    assert list(report)[:3] == ["schema_version", "analysis_id", "summary"]
+    summary = report["summary"]
+    assert summary["data_status"] == "ok" and summary["key_measurements"]["img1"]
+    assert sum(summary["measurements_by_reliability"].values()) == len(report["measurements"])
+    run("--from-report", out, "--verify", "detail_loss")

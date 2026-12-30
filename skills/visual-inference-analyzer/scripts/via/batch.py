@@ -644,6 +644,20 @@ def markdown(result: dict[str, Any], lang: str = "pt") -> str:
                 what = ("brilho" if region["metric"] == "luma_mean" else "saturação") if pt else region["metric"]
                 lines.append(f"- {region['region']}: {what} {region['delta']:+.3f}")
         lines.append("")
+    for found in (result.get("environment") or {}).get("comparisons", []):
+        lines += ["## Condições de captura (declaradas)" if pt else "## Capture conditions (declared)", ""]
+        lines += [f"- {key}: {was} → {now}" for key, (was, now) in found["changed"].items()]
+        if found["recorded_on_one_side_only"]:
+            lines.append(("- Anotado só de um lado: " if pt else "- Recorded on one side only: ") + ", ".join(found["recorded_on_one_side_only"]))
+        if found["verdict"] == "several_variables_changed":
+            lines.append("> Mais de uma coisa mudou: não dá para atribuir a diferença a uma só." if pt
+                         else "> More than one thing changed: the difference cannot be put down to one of them.")
+        elif found["verdict"] == "no_recorded_change":
+            lines.append("- Nenhuma diferença anotada." if pt else "- No recorded difference.")
+        if result["environment"]["ignored_fields"]:
+            lines.append(("- Campos ignorados (nome desconhecido): " if pt else "- Ignored fields (unknown name): ")
+                         + ", ".join(result["environment"]["ignored_fields"]))
+        lines.append("")
     if result.get("frametime"):
         lines += frametime_markdown(result["frametime"], pt)
     passes = result.get("gpu_passes")
