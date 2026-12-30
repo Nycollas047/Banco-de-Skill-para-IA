@@ -60,6 +60,19 @@ class ScreensTest(unittest.TestCase):
         self.assertEqual(result["expand_canvas"], (1920, 1200))
         self.assertEqual(screens.fit((320, 180), (1280, 800))["integer_scale"], 4)
 
+    def test_audit_gives_size_to_draw_in_base(self):
+        deck, = screens.audit(self.data, (1920, 1080), [13, 14, 18], ["steam-deck-lcd"])
+        self.assertEqual(deck["draw_at_least_in_base"],
+                         [dict(rule="valve-deck", min_px=14, recommended_px=18, extrapolated=False)])
+        self.assertEqual([t["status"]["valve-deck"] for t in deck["texts"]],
+                         ["abaixo do mínimo", "atende o mínimo", "atende o recomendado"])
+
+    def test_audit_default_targets_have_rules(self):
+        for entry in screens.audit(self.data, (1920, 1080), [20]):
+            self.assertTrue(entry["draw_at_least_in_base"], entry["screen"])
+        thor, = screens.audit(self.data, (1920, 1080), [20], ["ayn-thor-top"])
+        self.assertIn("note", thor)
+
     def test_round_area(self):
         area = screens.round_area(192, line_top=0, line_height=10)
         self.assertAlmostEqual(area["square_side"], 192 / math.sqrt(2))

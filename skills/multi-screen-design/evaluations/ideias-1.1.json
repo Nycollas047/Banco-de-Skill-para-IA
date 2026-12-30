@@ -1,0 +1,29 @@
+{
+  "problem": "Melhorar a skill multi-screen-design depois do teste com o HUD de uma captura 1919x1080 simulada no Steam Deck: a skill exige saber a altura do texto em px e não mostra como a tela fica.",
+  "note": "Um só modelo, num só contexto, escreveu todas as rodadas; as rodadas não são independentes. Não é evidência de que multi-idioma ajuda.",
+  "criteria": [
+    {"id": "ganho", "name": "Resolve a falha vista no teste", "weight": 0.45},
+    {"id": "conferivel", "name": "Resultado conferível por conta ou fonte", "weight": 0.35},
+    {"id": "leve", "name": "Pequeno e fácil de manter", "weight": 0.2}
+  ],
+  "rounds": [
+    {"id": "pt", "language": "português", "role": "base", "why": "idioma do usuário"},
+    {"id": "en", "language": "inglês", "role": "other", "why": "idioma das diretrizes de Valve, Xbox e Android"},
+    {"id": "ja", "language": "japonês", "role": "other", "why": "tradição forte de interface em console portátil"},
+    {"id": "ctl", "language": "português", "role": "control", "why": "repetir o idioma base pedindo ideias novas"}
+  ],
+  "ideas": [
+    {"id": "i1", "round": "pt", "text": "Comando inverso: dado o alvo, qual a menor altura de letra em px que se deve desenhar na resolução de origem", "scores": {"ganho": 5, "conferivel": 5, "leve": 5}},
+    {"id": "i2", "round": "pt", "text": "Gerar a imagem da captura como ficaria na tela alvo, com barras, para olhar", "scores": {"ganho": 5, "conferivel": 4, "leve": 3}},
+    {"id": "i3", "round": "pt", "text": "Ler o texto da captura por OCR e apontar o que está pequeno", "scores": {"ganho": 4, "conferivel": 2, "leve": 1}},
+    {"id": "i4", "round": "en", "text": "One command that checks a list of measured text heights against every device at once", "original": true, "scores": {"ganho": 4, "conferivel": 5, "leve": 4}},
+    {"id": "i5", "round": "en", "text": "Document how to measure the smallest glyph height in a screenshot, and that compressed video captures make it approximate", "scores": {"ganho": 4, "conferivel": 4, "leve": 5}},
+    {"id": "i6", "round": "en", "duplicate_of": "i1", "text": "Minimum source size per target"},
+    {"id": "i7", "round": "ja", "text": "Ícones com letra dentro e marcadores de minimapa contam como texto e costumam ser os primeiros a sumir: pôr na lista de conferência", "scores": {"ganho": 4, "conferivel": 4, "leve": 5}},
+    {"id": "i8", "round": "ja", "text": "Opção de escala do HUD separada da resolução, com predefinição para portátil", "scores": {"ganho": 4, "conferivel": 3, "leve": 4}},
+    {"id": "i9", "round": "ja", "duplicate_of": "i2", "text": "実機サイズのプレビュー"},
+    {"id": "i10", "round": "ctl", "text": "Avisar que a simulação por redução de imagem não vale se o jogo redesenha o HUD na resolução do aparelho", "scores": {"ganho": 3, "conferivel": 4, "leve": 5}},
+    {"id": "i11", "round": "ctl", "text": "Conferir contraste do texto contra o fundo real da captura", "scores": {"ganho": 3, "conferivel": 3, "leve": 2}},
+    {"id": "i12", "round": "ctl", "duplicate_of": "i4", "text": "Tabela de todos os aparelhos para um texto"}
+  ]
+}

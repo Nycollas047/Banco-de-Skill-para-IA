@@ -6,6 +6,7 @@
   python screens.py text --screen ayn-thor-top --px 16 [--distance-cm 35]
   python screens.py equivalent --px 12 --from steam-deck-oled --to ayn-thor-top [--by angle]
   python screens.py fit --base 1920x1080 --to steam-deck-oled [--text-px 18]
+  python screens.py audit --base 1920x1080 --px 10 17 31 [--to steam-deck-lcd tv-1080p-55]
   python screens.py round wear-small [--line-top 20 --line-height 14]
   python screens.py table > ../references/screens.md
   python screens.py validate
@@ -114,6 +115,32 @@ def fit(base, target):
     )
 
 
+def audit(data, base, sizes, targets=None):
+    """Alturas medidas na tela de origem, levadas a cada alvo pela escala que cabe inteira (fit)."""
+    targets = targets or [d["id"] for d in data["devices"] if d["text_rules"]]
+    result = []
+    for ident in targets:
+        d = device(data, ident)
+        scale = fit(base, (d["width"], d["height"]))["fit_scale"]
+        draw = []
+        for rule in d["text_rules"]:
+            low, good, extrapolated = text_rule(data, rule, d)
+            # folga para o erro de ponto flutuante: 12 / (2/3) precisa dar 18, não 19
+            draw.append(dict(rule=rule, min_px=math.ceil(low / scale - 1e-9),
+                             recommended_px=None if good is None else math.ceil(good / scale - 1e-9),
+                             extrapolated=extrapolated))
+        texts = []
+        for px in sizes:
+            shown = round(px * scale, 2)
+            checks = check_text(data, d, shown)["checks"]
+            texts.append(dict(base_px=px, screen_px=shown, status={c["rule"]: c["status"] for c in checks}))
+        entry = dict(screen=ident, scale=round(scale, 4), draw_at_least_in_base=draw, texts=texts)
+        if not draw:
+            entry["note"] = "Sem regra oficial para esta tela."
+        result.append(entry)
+    return result
+
+
 def round_area(diameter, line_top=None, line_height=0):
     side = diameter / math.sqrt(2)
     result = dict(diameter=diameter, square_side=side, inset=(diameter - side) / 2)
@@ -216,6 +243,10 @@ def main(argv=None):
     p.add_argument("--base", default="1920x1080")
     p.add_argument("--to", dest="target", required=True)
     p.add_argument("--text-px", type=positive)
+    p = sub.add_parser("audit")
+    p.add_argument("--base", default="1920x1080")
+    p.add_argument("--px", type=positive, nargs="+", required=True)
+    p.add_argument("--to", dest="targets", nargs="+")
     p = sub.add_parser("round")
     p.add_argument("screen", help="id de tela redonda ou diâmetro")
     p.add_argument("--line-top", type=float)
@@ -251,6 +282,9 @@ def main(argv=None):
             scaled = args.text_px * result["fit_scale"]
             result["text"] = check_text(data, d, round(scaled, 2)) if d else dict(px=round(scaled, 2))
         show(result)
+    elif args.cmd == "audit":
+        base, _ = parse_resolution(data, args.base)
+        show(audit(data, base, args.px, args.targets))
     elif args.cmd == "round":
         named = {r["id"]: r["diameter"] for r in data["round_screens"]}
         diameter = named[args.screen] if args.screen in named else positive(args.screen)
