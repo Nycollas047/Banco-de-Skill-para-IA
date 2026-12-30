@@ -13,17 +13,54 @@ import tokenize
 import unicodedata
 from collections import Counter
 
-LEXICAL = re.compile(r"\d+(?:[.,]\d+)+|\w+(?:[-'\u2019]\w+)*|[^\w\s]+")
+LEXICAL = re.compile(
+    r"https?://\S*[\w/=]|www\.\S*[\w/=]|[\w.+-]+@[\w-]+(?:\.[\w-]+)+"  # addresses
+    r"|\d{1,2}/\d{1,2}(?:/\d{2,4})?|\d{1,2}:\d{2}(?::\d{2})?"  # dates and times
+    r"|R\$|\d+(?:[.,]\d+)*%?"
+    r"|\w+(?:[-'\u2019]\w+)*|[^\w\s]+"
+)
+# Characters that only modify the symbol before them (emoji joiner, variation, skin tone).
+JOINERS = {"\u200d", "\ufe0f", "\ufe0e", "\u20e3"} | {chr(c) for c in range(0x1F3FB, 0x1F400)}
 # Scripts written without spaces between words cannot be segmented here.
 NO_SPACES = re.compile(r"[\u0e00-\u0e7f\u3040-\u30ff\u3400-\u9fff]")
 DELIMITERS = {"(", ")", "[", "]", "{", "}", ",", ":", ";"}
 
 
+def split_marks(chunk: str) -> tuple[list[str], list[str]]:
+    """Separate punctuation runs from symbols, keeping each emoji sequence whole."""
+    punctuation: list[str] = []
+    symbols: list[str] = []
+    previous = None
+    for ch in chunk:
+        if symbols and previous == "symbol" and (ch in JOINERS or symbols[-1].endswith("\u200d")):
+            symbols[-1] += ch
+        elif unicodedata.category(ch).startswith("S"):
+            symbols.append(ch)
+            previous = "symbol"
+        elif previous == "punctuation":
+            punctuation[-1] += ch
+        else:
+            punctuation.append(ch)
+            previous = "punctuation"
+    return punctuation, symbols
+
+
 def text_inventory(text: str) -> dict:
-    words, punctuation = [], []
-    for match in LEXICAL.finditer(unicodedata.normalize("NFC", text)):
+    words, punctuation, symbols = [], [], []
+    normalized = unicodedata.normalize("NFC", text)
+    for match in LEXICAL.finditer(normalized):
         item = match.group()
-        (words if any(ch.isalnum() for ch in item) else punctuation).append(item)
+        if item == "R$" or any(ch.isalnum() for ch in item):
+            words.append(item)
+        else:
+            marks, found = split_marks(item)
+            punctuation.extend(marks)
+            symbols.extend(found)
+    warning = None
+    if NO_SPACES.search(text):
+        warning = "text has a script without spaces; segment it by hand"
+    elif any(unicodedata.category(ch) in ("Mn", "Mc") and ch not in JOINERS for ch in normalized):
+        warning = "text has combining marks the counter cannot join; count these words by hand"
     return {
         "mode": "text",
         "words": words,
@@ -31,7 +68,9 @@ def text_inventory(text: str) -> dict:
         "distinct_forms": len({word.casefold() for word in words}),
         "punctuation_groups": punctuation,
         "punctuation_group_count": len(punctuation),
-        "warning": "text has a script without spaces; segment it by hand" if NO_SPACES.search(text) else None,
+        "symbols": symbols,
+        "symbol_count": len(symbols),
+        "warning": warning,
     }
 
 
@@ -43,6 +82,8 @@ def python_inventory(source: str) -> dict:
     f_start = getattr(tokenize, "FSTRING_START", None)
     f_end = getattr(tokenize, "FSTRING_END", None)
     tokens, depth, begin, error = [], 0, None, None
+    line_start = True  # true until the first token of a logical line
+    soft: set[str] = set()
     try:
         for tok in tokenize.generate_tokens(io.StringIO(source).readline):
             if tok.type == f_start and f_start is not None:
@@ -58,8 +99,18 @@ def python_inventory(source: str) -> dict:
                         b = offsets[tok.end[0] - 1] + tok.end[1]
                         tokens.append((source[a:b], "literal_string", begin[0]))
                 continue
-            if tok.type == tokenize.NAME:
+            if tok.type in (tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT):
+                line_start = True
+                continue
+            first, line_start = line_start, line_start and tok.type in (tokenize.NL, tokenize.COMMENT)
+            if tok.string in {"$", "!", "?", "`"}:
+                kind = "uncertain"
+            elif tok.string == "..." or (tok.string == "@" and first):
+                kind = "language_specific"
+            elif tok.type == tokenize.NAME:
                 kind = "keyword" if keyword.iskeyword(tok.string) else "identifier"
+                if tok.string in ("match", "case", "type"):
+                    soft.add(tok.string)
             elif tok.type == tokenize.OP:
                 kind = "delimiter" if tok.string in DELIMITERS else "operator"
             elif tok.type == tokenize.NUMBER:
@@ -81,7 +132,8 @@ def python_inventory(source: str) -> dict:
         "token_count": len(tokens),
         "distinct_spellings": len({t for t, _, _ in tokens}),
         "count_by_type": dict(Counter(k for _, k, _ in tokens)),
-        "warning": f"incomplete or invalid source, inventory may be partial: {error}" if error else None,
+        "warning": f"incomplete or invalid source, inventory may be partial: {error}" if error else (
+            f"soft keywords counted as identifiers, check their use: {', '.join(sorted(soft))}" if soft else None),
     }
 
 

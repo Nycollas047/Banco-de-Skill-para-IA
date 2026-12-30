@@ -21,6 +21,23 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(sum(report["count_by_type"].values()), report["token_count"])
         self.assertIn('f"{a}!"', [t["token"] for t in report["tokens"]])
 
+    def test_addresses_dates_amounts_and_emoji(self):
+        report = text_inventory("Em 30/12/2026 paguei R$ 1.234,56 (25%) a ana.b@exemplo.com.br, veja https://exemplo.com/a?b=1. 😀👍.")
+        self.assertEqual(report["words"], ["Em", "30/12/2026", "paguei", "R$", "1.234,56", "25%", "a",
+                                           "ana.b@exemplo.com.br", "veja", "https://exemplo.com/a?b=1"])
+        self.assertEqual(report["symbols"], ["😀", "👍"])
+        self.assertEqual(report["punctuation_groups"][-2:], [".", "."])
+
+    def test_joined_emoji_is_one_symbol(self):
+        self.assertEqual(text_inventory("👨\u200d👩\u200d👧 ❤\ufe0f 👍🏽")["symbol_count"], 3)
+
+    def test_special_python_tokens(self):
+        report = python_inventory("@dec\ndef f(a):\n    return a @ a, ..., $\n")
+        kinds = [(t["token"], t["type"]) for t in report["tokens"]]
+        self.assertEqual([k for t, k in kinds if t == "@"], ["language_specific", "operator"])
+        self.assertIn(("...", "language_specific"), kinds)
+        self.assertIn(("$", "uncertain"), kinds)
+
     def test_code_needs_consent(self):
         self.assertEqual(main(["python", "-"]), 2)
 
