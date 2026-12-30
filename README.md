@@ -24,6 +24,7 @@ Depois siga o guia [**Instalar e usar**](docs/instalacao.md).
 | [`intelligent-file-architect`](skills/intelligent-file-architect/README.md) | Organizar e renomear arquivos, com registro e desfazer | "Mostre o plano para organizar esta pasta" | 56 testes, em Linux. Protege projetos de código e aceita um mapa de pastas feito pelo conteúdo. Mexe só nos arquivos soltos (subpastas com `--recursive`); `undo` desfaz a última execução |
 | [`universal-development-resource-scout`](skills/universal-development-resource-scout/README.md) | Procurar e comparar bibliotecas e recursos, sem baixar nada | "Ache uma biblioteca leve de imagem em Rust" | 42 testes sem rede |
 | [`skill-pointer`](skills/skill-pointer/SKILL.md) | Saber qual skill usar em cada fase e quando parar | "Quais skills uso neste projeto?" | Inventário com testes. Em 24 cenários, dois modelos escolheram certo com e sem ela ([medição](skills/skill-pointer/evaluations/how-to-measure.md)) |
+| [`multi-screen-design`](skills/multi-screen-design/README.md) | Desenvolver para portáteis, TV, ultrawide, telas redondas e painéis diferentes | "Meu HUD feito em 1080p fica legível no Steam Deck?" | 11 testes das contas e dos dados. Sem teste em aparelho real |
 
 ```
 skill-pointer (escolhe)
@@ -31,7 +32,8 @@ skill-pointer (escolhe)
  ├─▶ lexical-text-decomposer                texto e código
  ├─▶ eco-code-ai                            desempenho e energia
  ├─▶ intelligent-file-architect             arquivos e pastas
- └─▶ universal-development-resource-scout   bibliotecas e recursos
+ ├─▶ universal-development-resource-scout   bibliotecas e recursos
+ └─▶ multi-screen-design                    telas, escala e layout
 ```
 
 ## O que há em cada pasta

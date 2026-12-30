@@ -1,0 +1,336 @@
+{
+ "checked": "2026-12-30",
+ "devices": [
+  {
+   "id": "steam-deck-lcd",
+   "name": "Steam Deck LCD",
+   "group": "portatil",
+   "width": 1280,
+   "height": 800,
+   "diagonal_in": 7.0,
+   "panel": "LCD IPS",
+   "refresh_hz": 60,
+   "distance_cm": 30,
+   "confidence": "fabricante",
+   "sources": [
+    "https://steamdeck.com/",
+    "https://en.wikipedia.org/wiki/Steam_Deck"
+   ],
+   "text_rules": [
+    "valve-deck"
+   ],
+   "note": "Tipo IPS vem da Wikipedia."
+  },
+  {
+   "id": "steam-deck-oled",
+   "name": "Steam Deck OLED",
+   "group": "portatil",
+   "width": 1280,
+   "height": 800,
+   "diagonal_in": 7.4,
+   "panel": "OLED (HDR)",
+   "refresh_hz": 90,
+   "distance_cm": 30,
+   "confidence": "fabricante",
+   "sources": [
+    "https://steamdeck.com/tech"
+   ],
+   "text_rules": [
+    "valve-deck"
+   ],
+   "note": ""
+  },
+  {
+   "id": "switch-2",
+   "name": "Nintendo Switch 2 (modo portátil)",
+   "group": "portatil",
+   "width": 1920,
+   "height": 1080,
+   "diagonal_in": 7.9,
+   "panel": "LCD (HDR10)",
+   "refresh_hz": 120,
+   "distance_cm": 30,
+   "confidence": "fabricante",
+   "sources": [
+    "https://www.nintendo.com/us/gaming-systems/switch-2/tech-specs/"
+   ],
+   "text_rules": [],
+   "note": "Não encontrei regra pública da Nintendo para tamanho de texto."
+  },
+  {
+   "id": "ayn-thor-top",
+   "name": "AYN Thor, tela de cima",
+   "group": "portatil",
+   "width": 1920,
+   "height": 1080,
+   "diagonal_in": 6.0,
+   "panel": "AMOLED",
+   "refresh_hz": 120,
+   "distance_cm": 30,
+   "confidence": "fabricante",
+   "sources": [
+    "https://www.ayntec.com/products/ayn-thor",
+    "https://retrohandhelds.gg/ayn-thor-setup-guide/"
+   ],
+   "text_rules": [],
+   "note": "Fabricante confirma 6 pol., AMOLED e Full HD; 120 Hz vem de terceiros. Não encontrei regra oficial de texto para portátil Android. A regra de celular do XAG, se aplicada aqui, pediria 67 px; ela foi pensada para celular, então não a tratei como exigência."
+  },
+  {
+   "id": "ayn-thor-bottom",
+   "name": "AYN Thor, tela de baixo",
+   "group": "portatil",
+   "width": 1240,
+   "height": 1080,
+   "diagonal_in": 3.92,
+   "panel": "AMOLED",
+   "refresh_hz": 60,
+   "distance_cm": 30,
+   "confidence": "terceiros",
+   "sources": [
+    "https://www.ayntec.com/products/ayn-thor",
+    "https://retrohandhelds.gg/ayn-thor-setup-guide/"
+   ],
+   "text_rules": [],
+   "note": "Fabricante confirma 3,92 pol. AMOLED; 1240x1080 vem de terceiros. Um site lista 335 PPI, o que não fecha com 1240x1080 em 3,92 pol. (dá 419): confira no aparelho. Pela regra de celular do XAG seriam 76 px (mesma ressalva da tela de cima)."
+  },
+  {
+   "id": "rog-xbox-ally-x",
+   "name": "ROG Xbox Ally X",
+   "group": "portatil",
+   "width": 1920,
+   "height": 1080,
+   "diagonal_in": 7.0,
+   "panel": "LCD IPS",
+   "refresh_hz": 120,
+   "distance_cm": 30,
+   "confidence": "terceiros",
+   "sources": [
+    "https://www.tomshardware.com/video-games/xbox/asus-partners-with-microsoft-launch-first-xbox-gaming-handhelds-the-rog-xbox-ally-and-ally-x"
+   ],
+   "text_rules": [
+    "xbox-handheld"
+   ],
+   "note": ""
+  },
+  {
+   "id": "legion-go-2",
+   "name": "Lenovo Legion Go 2",
+   "group": "portatil",
+   "width": 1920,
+   "height": 1200,
+   "diagonal_in": 8.8,
+   "panel": "OLED",
+   "refresh_hz": 144,
+   "distance_cm": 30,
+   "confidence": "terceiros",
+   "sources": [
+    "https://www.windowscentral.com/hardware/handheld-gaming-pc/lenovo-legion-go-2-specs-officially-revealed"
+   ],
+   "text_rules": [
+    "xbox-handheld"
+   ],
+   "note": ""
+  },
+  {
+   "id": "tv-1080p-55",
+   "name": "TV 1080p de 55 pol.",
+   "group": "tv",
+   "width": 1920,
+   "height": 1080,
+   "diagonal_in": 55,
+   "panel": "varia",
+   "refresh_hz": null,
+   "distance_cm": 300,
+   "confidence": "exemplo",
+   "sources": [],
+   "text_rules": [
+    "xag-console"
+   ],
+   "note": ""
+  },
+  {
+   "id": "tv-4k-55",
+   "name": "TV 4K de 55 pol.",
+   "group": "tv",
+   "width": 3840,
+   "height": 2160,
+   "diagonal_in": 55,
+   "panel": "varia",
+   "refresh_hz": null,
+   "distance_cm": 300,
+   "confidence": "exemplo",
+   "sources": [],
+   "text_rules": [
+    "xag-console"
+   ],
+   "note": ""
+  },
+  {
+   "id": "monitor-24-fhd",
+   "name": "Monitor 24 pol. Full HD",
+   "group": "monitor",
+   "width": 1920,
+   "height": 1080,
+   "diagonal_in": 24,
+   "panel": "varia",
+   "refresh_hz": null,
+   "distance_cm": 60,
+   "confidence": "exemplo",
+   "sources": [],
+   "text_rules": [
+    "xag-pc"
+   ],
+   "note": ""
+  },
+  {
+   "id": "monitor-27-qhd",
+   "name": "Monitor 27 pol. QHD",
+   "group": "monitor",
+   "width": 2560,
+   "height": 1440,
+   "diagonal_in": 27,
+   "panel": "varia",
+   "refresh_hz": null,
+   "distance_cm": 60,
+   "confidence": "exemplo",
+   "sources": [],
+   "text_rules": [
+    "xag-pc"
+   ],
+   "note": ""
+  },
+  {
+   "id": "ultrawide-29",
+   "name": "Ultrawide 29 pol.",
+   "group": "monitor",
+   "width": 2560,
+   "height": 1080,
+   "diagonal_in": 29,
+   "panel": "varia",
+   "refresh_hz": null,
+   "distance_cm": 70,
+   "confidence": "exemplo",
+   "sources": [],
+   "text_rules": [
+    "xag-pc"
+   ],
+   "note": ""
+  },
+  {
+   "id": "ultrawide-34",
+   "name": "Ultrawide 34 pol.",
+   "group": "monitor",
+   "width": 3440,
+   "height": 1440,
+   "diagonal_in": 34,
+   "panel": "varia",
+   "refresh_hz": null,
+   "distance_cm": 70,
+   "confidence": "exemplo",
+   "sources": [],
+   "text_rules": [
+    "xag-pc"
+   ],
+   "note": ""
+  },
+  {
+   "id": "superwide-49",
+   "name": "Super ultrawide 49 pol. (32:9)",
+   "group": "monitor",
+   "width": 5120,
+   "height": 1440,
+   "diagonal_in": 49,
+   "panel": "varia",
+   "refresh_hz": null,
+   "distance_cm": 70,
+   "confidence": "exemplo",
+   "sources": [],
+   "text_rules": [
+    "xag-pc"
+   ],
+   "note": ""
+  }
+ ],
+ "text_rules": {
+  "valve-deck": {
+   "name": "Valve, Steam Deck Verified",
+   "measure": "menor caractere na tela",
+   "source": "https://partner.steamgames.com/doc/steamdeck/compat",
+   "by_height": {
+    "800": [
+     9,
+     12
+    ]
+   }
+  },
+  "xbox-handheld": {
+   "name": "Xbox, programa de compatibilidade com portáteis",
+   "measure": "altura da fonte",
+   "source": "https://learn.microsoft.com/en-us/gaming/gdk/docs/gdk-dev/pc-dev/handheld/handheld-guidelines-and-testcases",
+   "by_height": {
+    "720": [
+     9,
+     12
+    ],
+    "1080": [
+     14,
+     18
+    ]
+   }
+  },
+  "xag-console": {
+   "name": "Xbox XAG 101, console",
+   "measure": "corpo da letra (descendente ao ascendente)",
+   "source": "https://learn.microsoft.com/en-us/gaming/accessibility/xbox-accessibility-guidelines/101",
+   "by_height": {
+    "1080": [
+     26,
+     null
+    ],
+    "2160": [
+     52,
+     null
+    ]
+   }
+  },
+  "xag-pc": {
+   "name": "Xbox XAG 101, PC e VR",
+   "measure": "corpo da letra (descendente ao ascendente)",
+   "source": "https://learn.microsoft.com/en-us/gaming/accessibility/xbox-accessibility-guidelines/101",
+   "by_height": {
+    "1080": [
+     18,
+     null
+    ],
+    "2160": [
+     36,
+     null
+    ]
+   }
+  },
+  "xag-mobile": {
+   "name": "Xbox XAG 101, celular e streaming",
+   "measure": "corpo da letra",
+   "source": "https://learn.microsoft.com/en-us/gaming/accessibility/xbox-accessibility-guidelines/101",
+   "px_per_100_dpi": 18
+  }
+ },
+ "round_screens": [
+  {
+   "id": "wear-small",
+   "name": "Relógio Wear OS pequeno",
+   "diameter": 192,
+   "unit": "dp",
+   "note": "Desenhe primeiro para este.",
+   "source": "https://developer.android.com/training/wearables/design/screen-shapes"
+  },
+  {
+   "id": "wear-large",
+   "name": "Relógio Wear OS grande (ponto de quebra)",
+   "diameter": 225,
+   "unit": "dp",
+   "note": "A partir daqui pode mostrar mais conteúdo.",
+   "source": "https://developer.android.com/design/ui/wear/guides/foundations/canonical-adaptive-layouts"
+  }
+ ]
+}
