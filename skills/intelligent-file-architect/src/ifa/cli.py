@@ -11,7 +11,7 @@ from pathlib import Path
 from .architecture import BUILTIN_PROFILES, apply_architecture, plan_architecture
 from .environment import inspect_environment
 from .operations import OperationError, OperationManager
-from .organizer import plan_organization, plan_renames
+from .organizer import enclosing_project, plan_organization, plan_renames
 from .scanner import scan_files
 from .scaffolder import TEMPLATE_IDS, scaffold
 
@@ -49,6 +49,10 @@ def _parser() -> argparse.ArgumentParser:
     organize.add_argument("--apply", action="store_true", help="required to perform moves")
     organize.add_argument("--include-hidden", action="store_true")
     organize.add_argument("--recursive", action="store_true", help="also move files out of subfolders (flattens the tree)")
+    for command in (plan, organize):
+        command.add_argument("--map", type=Path, help='JSON object {"file": "Folder"} chosen after reading the files; "." keeps a file')
+    for command in (plan, organize, rename):
+        command.add_argument("--allow-project", action="store_true", help="move or rename files even inside a code project")
 
     undo = sub.add_parser("undo", help="roll back every move of the latest run")
     undo.add_argument("root", type=Path)
@@ -68,6 +72,28 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _organization(args: argparse.Namespace):
+    overrides, ignore = None, set()
+    if args.map:
+        overrides = json.loads(args.map.expanduser().read_text(encoding="utf-8"))
+        if not isinstance(overrides, dict) or not all(isinstance(value, str) for value in overrides.values()):
+            raise ValueError("--map must be a JSON object of file to folder")
+        root, map_file = args.root.expanduser().resolve(), args.map.expanduser().resolve()
+        if map_file.is_relative_to(root):
+            ignore.add(map_file.relative_to(root).as_posix())
+    return plan_organization(args.root, include_hidden=args.include_hidden, recursive=args.recursive,
+                             overrides=overrides, allow_project=args.allow_project, ignore=ignore)
+
+
+def _project_refusal(plan, args: argparse.Namespace) -> bool:
+    """Warn about a code project; True when nothing may be changed."""
+    if not any(item.status == "project_root" for item in plan):
+        return False
+    print(f"ifa: {args.root} is part of a code project ({enclosing_project(args.root.expanduser().resolve())}). "
+          "Moving or renaming its files can break it. Use --allow-project only if the user confirms.", file=sys.stderr)
+    return True
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
@@ -76,12 +102,18 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "scan":
             print(json.dumps([item.to_dict() for item in scan_files(args.root, include_hidden=args.include_hidden)], ensure_ascii=False, indent=2))
         elif args.command == "plan":
-            print(json.dumps([item.to_dict() for item in plan_organization(args.root, include_hidden=args.include_hidden, recursive=args.recursive)], ensure_ascii=False, indent=2))
+            plan = _organization(args)
+            print(json.dumps([item.to_dict() for item in plan], ensure_ascii=False, indent=2))
+            _project_refusal(plan, args)
         elif args.command == "rename":
-            plan = plan_renames(args.root, include_hidden=args.include_hidden, recursive=args.recursive)
+            plan = plan_renames(args.root, include_hidden=args.include_hidden, recursive=args.recursive,
+                                allow_project=args.allow_project)
             if not args.apply:
                 print(json.dumps([item.to_dict() for item in plan], ensure_ascii=False, indent=2))
+                _project_refusal(plan, args)
                 return 0
+            if _project_refusal(plan, args):
+                return 2
             manager = OperationManager(args.root)
             manager.batch_id = f"run-{uuid.uuid4().hex}"
             manager.record_run()
@@ -112,12 +144,15 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "organize":
             if not args.apply:
                 print("Dry run: add --apply to perform the listed moves.")
-                plan = plan_organization(args.root, include_hidden=args.include_hidden, recursive=args.recursive)
+                plan = _organization(args)
                 print(json.dumps([item.to_dict() for item in plan], ensure_ascii=False, indent=2))
+                _project_refusal(plan, args)
                 return 0
             manager = OperationManager(args.root)
             manager.batch_id = f"run-{uuid.uuid4().hex}"
-            plan = plan_organization(args.root, include_hidden=args.include_hidden, recursive=args.recursive)
+            plan = _organization(args)
+            if _project_refusal(plan, args):
+                return 2
             manager.record_run()
             moved = 0
             done: list[dict[str, str]] = []

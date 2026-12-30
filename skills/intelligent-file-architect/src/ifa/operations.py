@@ -304,6 +304,7 @@ class OperationManager:
         """Roll back, newest first, the moves of the latest run that was not undone yet."""
         recovered = self.recover_pending() if self.manifest.exists() else []
         runs: dict[str, list[tuple[str, str]]] = {}
+        folders: dict[str, list[str]] = {}
         reversed_ids: set[str] = set()
         closed: set[str] = set()
         for event in self.iter_manifest():
@@ -318,6 +319,8 @@ class OperationManager:
                 moves = runs.setdefault(event["batch_id"], [])
                 if kind == "move":
                     moves.append((event["operation_id"], event["new_path"]))
+                elif kind == "create_directory":
+                    folders.setdefault(event["batch_id"], []).append(event["path"])
         open_runs = [run for run in runs if run not in closed]
         if not open_runs:
             raise OperationError("there is no run left to undo")
@@ -332,9 +335,16 @@ class OperationManager:
                 restored.append(path)
             except (OperationError, OSError) as exc:
                 failed.append({"path": path, "operation_id": operation_id, "error": str(exc)})
+        removed: list[str] = []
+        for folder in reversed(folders.get(last, [])):  # children were created after their parents
+            try:
+                self._path(folder, must_exist=True).rmdir()  # only succeeds while the folder is empty
+                removed.append(folder)
+            except (OperationError, OSError):
+                continue
         if not failed or skip_failed:
             self._record(f"op-{uuid.uuid4().hex}", "close_run", "completed", closes=last)
-        result: dict[str, Any] = {"batch_id": last, "restored": len(restored), "restored_from": restored, "failed": failed}
+        result: dict[str, Any] = {"batch_id": last, "restored": len(restored), "restored_from": restored, "removed_folders": removed, "failed": failed}
         if recovered:
             result["recovered_first"] = recovered
         if not runs[last]:
