@@ -640,6 +640,29 @@ def segments_markdown(result: dict[str, Any], lang: str = "pt") -> str:
     return "\n".join(lines) + "\n"
 
 
+def budget_markdown(result: dict[str, Any], pt: bool) -> list[str]:
+    """What was gained against what changed. Only with frame times and a repeat of the reference (--noise-dir)."""
+    cost = (result.get("frametime") or {}).get("metrics", {}).get("median_frametime_ms")
+    if not cost or not result.get("noise_dir"):
+        return []
+    col = 0 if pt else 1
+    state = {"no_repeat": ("uma execução só", "single run"), "outside_runs": ("fora da variação", "outside the runs"),
+             "inside_runs": ("dentro da variação", "inside the runs")}[cost["state"]][col]
+    lines = ["## Orçamento: ganho e mudança visual" if pt else "## Budget: gain and visual change", "",
+             (f"- Frame time mediano: {cost['delta']:+g} ms ({state}); negativo = mais rápido." if pt
+              else f"- Median frame time: {cost['delta']:+g} ms ({state}); negative = faster.")]
+    for row in result["scenes"]:
+        above = [METRICS[k][col] for k, m in row["metrics"].items() if m.get("delta") and m.get("within_noise") is False]
+        checked = any("within_noise" in m for m in row["metrics"].values())
+        found = ", ".join(above) if above else ("nada acima do ruído" if pt else "nothing above noise")
+        if not checked:
+            found = "sem repetição válida desta cena" if pt else "no valid repeat of this scene"
+        lines.append(f"- {row['scene']}: {found}")
+    lines.append("> Medidas iguais não provam que o olho não vê diferença: confira as imagens lado a lado." if pt
+                 else "> Equal figures do not prove the eye sees no difference: check the pictures side by side.")
+    return lines + [""]
+
+
 def markdown(result: dict[str, Any], lang: str = "pt") -> str:
     """A table a person can read, one block per scene."""
     pt = lang != "en"
@@ -653,6 +676,7 @@ def markdown(result: dict[str, Any], lang: str = "pt") -> str:
             said = ("> Você declarou que a câmera é a mesma. A ferramenta não conferiu isso." if pt
                     else "> Same camera was declared by you; the tool did not check it.")
         lines += [said, ""]
+    lines += budget_markdown(result, pt)
     for row in result["scenes"]:
         lines.append(f"## {row['scene']}")
         if row["comparability"]:

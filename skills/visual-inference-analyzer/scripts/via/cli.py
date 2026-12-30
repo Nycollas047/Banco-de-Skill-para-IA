@@ -412,6 +412,7 @@ def _build_parser() -> _StructuredArgumentParser:
         help="The images come from a lossy source (video frame, re-saved JPEG), whatever their file format.",
     )
     v3.add_argument("--capture-meta", type=Path, action="append", default=None, help="Capture environment JSON, one per image, in order.")
+    v3.add_argument("--answer-out", action=_Once, type=Path, default=None, help="Save the --answer view to this file (implies --answer; folders are created).")
     v4 = parser.add_argument_group("capabilities")
     v4.add_argument("--list-capabilities", action="store_true", help="Print every capability and its contract as JSON.")
     v4.add_argument("--plan", action="store_true", help="Print what would run and why, without opening any file.")
@@ -869,6 +870,8 @@ def _run_from_report(args: argparse.Namespace) -> int:
         result = answer(report, args.claims) if args.answer else verify(report, args.claims)
     except (AttributeError, KeyError, TypeError) as exc:  # right shape, wrong value types
         raise ValidationError("bad_report", f"{args.from_report.name} holds unexpected values: {exc!r}") from exc
+    if args.answer_out is not None:
+        atomic_write_json({"analysis_id": report.get("analysis_id"), **result}, args.answer_out)
     print(dumps_strict_json({"analysis_id": report.get("analysis_id"), **result}))
     return 0
 
@@ -1425,6 +1428,7 @@ def _run(args: argparse.Namespace) -> int:
         args.mood_name = parse_mood(args.mood)
     if args.gpu_passes is not None and len(args.images) < 2:
         raise ValidationError("unsupported_option", "--gpu-passes needs two images or --compare-dirs.")
+    args.answer = args.answer or args.answer_out is not None
     args.zoom_points = _zoom_points(args)
     args.claims = parse_claims(args.verify) if args.verify is not None else None
     if args.from_report is not None:

@@ -279,3 +279,116 @@ def test_bad_segment_files_are_errors(tmp_path, spec):
     video = clip(tmp_path / "v.mp4", [landscape()] * 10)
     (tmp_path / "s.json").write_text(spec)
     run("--compare-segments", tmp_path / "s.json", "--video", video, "--out-dir", tmp_path / "out", ok=False)
+
+
+# -- the answer file and the budget block ----------------------------------------------------------------
+
+
+def test_answer_out_saves_what_was_printed(tmp_path):
+    path = save(tmp_path / "s.png", landscape())
+    out = tmp_path / "new" / "answer.json"
+    printed = run(path, "--answer-out", out, "--report", tmp_path / "r.json", "--no-overlay")
+    assert json.loads(out.read_text())["answer_contract"] == json.loads(printed)["answer_contract"]
+    again = tmp_path / "again.json"
+    run("--from-report", tmp_path / "r.json", "--answer-out", again)
+    assert "answer_contract" in json.loads(again.read_text())
+
+
+def test_budget_puts_gain_beside_what_changed(tmp_path):
+    for folder, picture in (("ref", landscape()), ("repeat", landscape()), ("new", dimmed(0.15))):
+        save(tmp_path / folder / "cave.png", picture)
+    one, two = log(tmp_path / "one.csv", 20.0), log(tmp_path / "two.csv", 15.0, seed=1)
+    text = run("--compare-dirs", tmp_path / "ref", tmp_path / "new", "--noise-dir", tmp_path / "repeat", "--fps-compare", one, two)
+    block = text.split("## Orçamento")[1].split("## cave")[0]
+    assert "-5" in block and "uma execução só" in block and "Preto total" in block
+    assert "## Orçamento" not in run("--compare-dirs", tmp_path / "ref", tmp_path / "new", "--fps-compare", one, two)
+
+
+# -- the simulated cuts of issue 1 ------------------------------------------------------------------------
+
+
+def _resample(a: np.ndarray, scale: float) -> np.ndarray:
+    image = Image.fromarray(a)
+    small = image.resize((round(image.width * scale), round(image.height * scale)), Image.Resampling.BOX)
+    return np.asarray(small.resize(image.size, Image.Resampling.BILINEAR))
+
+
+def _sharpened(a: np.ndarray) -> np.ndarray:
+    from PIL import ImageFilter
+
+    return np.asarray(Image.fromarray(a).filter(ImageFilter.UnsharpMask(radius=2, percent=200, threshold=0)))
+
+
+def _median(a: np.ndarray) -> np.ndarray:
+    from PIL import ImageFilter
+
+    return np.asarray(Image.fromarray(a).filter(ImageFilter.MedianFilter(5)))
+
+
+CUTS = {
+    "res77": lambda a: _resample(a, 0.77),
+    "res50": lambda a: _resample(a, 0.5),
+    "res50_sharpen": lambda a: _sharpened(_resample(a, 0.5)),
+    "noise": lambda a: np.clip(a + np.random.default_rng(5).normal(0, 12, a.shape), 0, 255).astype(np.uint8),
+    "denoise": _median,
+    "brighter": lambda a: np.clip(a * 1.1, 0, 255).astype(np.uint8),
+    "bits5": lambda a: (a // 8 * 8).astype(np.uint8),
+    "area_blur": lambda a: np.where((np.arange(640)[None, :, None] >= 320), _resample(a, 0.25), a).astype(np.uint8),
+    "lifted_shadows": lambda a: np.clip(40 + a * (215 / 255), 0, 255).astype(np.uint8),
+}
+# What each cut must move: (measurement, direction). Measured against the untouched picture.
+EXPECTED = {
+    "res77": [("sharpness.blur_score", "up")],
+    "res50": [("sharpness.blur_score", "up"), ("fidelity.psnr_db", "down")],
+    "res50_sharpen": [("fidelity.psnr_db", "down")],
+    "noise": [("fidelity.psnr_db", "down")],
+    "denoise": [("fidelity.psnr_db", "down")],
+    "brighter": [("tone.median_delta", "up")],
+    "bits5": [("fidelity.psnr_db", "down")],
+    "area_blur": [("fidelity.psnr_db", "down")],
+    "lifted_shadows": [("tone.median_delta", "up")],
+}
+
+
+def scene_with_detail() -> np.ndarray:
+    r = np.random.default_rng(9)
+    a = landscape().astype(np.int16)
+    a[160:] += r.integers(-18, 18, (200, 640, 1))
+    return np.clip(a, 0, 255).astype(np.uint8)
+
+
+def measure(tmp_path: Path, name: str, candidate: np.ndarray) -> tuple[dict, str, set[str]]:
+    a = save(tmp_path / "ref.png", scene_with_detail())
+    b = save(tmp_path / f"{name}.png", candidate)
+    report = tmp_path / f"{name}.json"
+    run(a, b, "--analyzers", "all,tone,chroma", "--report", report, "--no-overlay")
+    data = json.loads(report.read_text())
+    values = {}
+    for m in data["measurements"]:
+        owner, _, key = m["id"].partition(":")
+        if isinstance(m["value"], (int, float)):
+            values[(owner, key)] = m["value"]
+    alerts = {d["id"] for d in data["diagnostics"] if d["id"].startswith(("img2:", "FID"))}
+    return values, data["comparisons"][0]["comparability"]["verdict"], alerts
+
+
+@pytest.mark.parametrize("name", CUTS)
+def test_each_simulated_cut_is_noticed(tmp_path, name):
+    values, verdict, _ = measure(tmp_path, name, CUTS[name](scene_with_detail()))
+    assert verdict in ("comparable", "not_pixel_comparable"), verdict
+    for key, direction in EXPECTED[name]:
+        if key == "fidelity.psnr_db":
+            found = [v for (_, k), v in values.items() if k == key]
+            assert found and found[0] < 40, (key, found)
+        elif key == "tone.median_delta":
+            found = [v for (_, k), v in values.items() if k == key]
+            assert found and found[0] > 0, (key, found)
+        else:
+            assert values[("img2", key)] > values[("img1", key)], (key, values[("img1", key)], values[("img2", key)])
+
+
+def test_identical_control_raises_nothing_about_the_pair(tmp_path):
+    values, verdict, alerts = measure(tmp_path, "same", scene_with_detail())
+    assert verdict == "comparable"
+    assert not [a for a in alerts if a.startswith("FID")]
+    assert all(v == 0 for (_, k), v in values.items() if k == "tone.median_delta")

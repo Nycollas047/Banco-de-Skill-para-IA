@@ -378,7 +378,10 @@ def print_report_view(args: argparse.Namespace, build) -> bool:
     if args.report is not None:
         atomic_write_json(report, args.report)
     if args.answer:
-        print(dumps_strict_json(answer(report, args.claims)))
+        view = answer(report, args.claims)
+        if args.answer_out is not None:
+            atomic_write_json(view, args.answer_out)
+        print(dumps_strict_json(view))
     elif args.verify:
         print(dumps_strict_json({"analysis_id": report["analysis_id"], **verify(report, args.claims)}))
     elif args.query:
