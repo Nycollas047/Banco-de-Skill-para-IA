@@ -691,3 +691,9 @@ jogo, nem com um modelo mais fraco usando a lista de itens.
 - Roteiro para testar jogo no Proton (`references/comparing_versions.md`).
 
 Não testado: a trava no Windows e em pasta de rede; o roteiro num computador com Proton.
+
+## Sem número de versão — desfoque por faixas (2026-12-30)
+
+- `gaussian_blur_1d` processa 32 linhas por vez. Resultado idêntico bit a bit (864 casos comparados com a versão
+  anterior). Desfoque isolado cerca de 40% mais rápido; a análise completa de um par sintético, cerca de 5%
+  (20 execuções intercaladas em 720p e 1080p). Medido numa máquina só; não medido com capturas reais.
