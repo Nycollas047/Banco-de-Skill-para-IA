@@ -526,6 +526,120 @@ def frametime_markdown(data: dict[str, Any], pt: bool) -> list[str]:
     return lines + [""]
 
 
+def _segment_times(path: Path) -> dict[str, dict[str, list[float]]]:
+    """``{"cave": {"before": [12.5, 14], "after": [40, 41.5]}}``: seconds in each video."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        assert isinstance(data, dict) and data
+        out = {}
+        for name, sides in data.items():
+            out[str(name)] = {side: [float(t) for t in sides[side]] for side in ("before", "after")}
+            assert all(1 <= len(v) <= 12 and all(0 <= t < 1e7 for t in v) for v in out[str(name)].values())
+    except (OSError, ValueError, TypeError, KeyError, AssertionError) as exc:
+        raise ValidationError(
+            "bad_segments", f'{path.name}: expected {{"scene": {{"before": [seconds], "after": [seconds]}}}}, 1 to 12 times a side. {exc}'
+        ) from exc
+    return out
+
+
+def compare_segments(
+    spec: Path, video_a: Path, video_b: Path, *, out_dir: Path, passthrough: list[str], overwrite: bool = False,
+) -> dict[str, Any]:
+    """Median, lowest and highest figure over the chosen frames of each scene, plus a sheet to check them."""
+    from PIL import Image, ImageDraw
+
+    from via.analyzers.media_probe import probe_video
+    from via.cli import main
+    from via.core import atomic_save_png, resolve_output_path
+    from via.pipeline.video import video_frames
+
+    scenes = _segment_times(spec)
+    videos = {"before": video_a, "after": video_b}
+    info = {side: probe_video(path) for side, path in videos.items()}
+    out_dir.mkdir(parents=True, exist_ok=True)
+    result: dict[str, Any] = {"mode": "video_segments", "before": video_a.name, "after": video_b.name, "scenes": {}}
+    thumbs: list[tuple[str, list[tuple[float, Image.Image]]]] = []
+    with tempfile.TemporaryDirectory() as temp:
+        for number, (name, sides) in enumerate(scenes.items()):
+            scene: dict[str, Any] = {}
+            for side, times in sides.items():
+                width = min(1280, info[side]["width"])
+                size = (width, max(1, round(info[side]["height"] * width / info[side]["width"])))
+                values: dict[str, list[float]] = {}
+                alerts: dict[str, int] = {}
+                row: list[tuple[float, Image.Image]] = []
+                for index, second in enumerate(times):
+                    frame = next(iter(video_frames(videos[side], info[side], size, second, 1)), None)
+                    if frame is None:
+                        raise ValidationError("bad_segments", f"{videos[side].name} has no frame at {second:g} s.")
+                    picture = Image.fromarray(frame)
+                    image_path = Path(temp) / f"{number}_{side}_{index}.png"
+                    picture.save(image_path)
+                    report_path = image_path.with_suffix(".json")
+                    printed = io.StringIO()
+                    with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(printed):
+                        code = main([str(image_path), "--source-lossy", "--analyzers", "all,tone,chroma,vignette",
+                                     "--report", str(report_path), "--summary", "--no-overlay", *passthrough])
+                    if code != 0:
+                        raise ValidationError("bad_segments", printed.getvalue().strip()[-400:])
+                    report = load_report(report_path)
+                    for key, value in _values(report, "img1").items():
+                        values.setdefault(key, []).append(value)
+                    for alert in _alerts(report, "img1"):
+                        alerts[alert] = alerts.get(alert, 0) + 1
+                    picture.thumbnail((240, 240))
+                    row.append((second, picture))
+                thumbs.append((f"{name} / {side}", row))
+                scene[side] = {
+                    "frames": len(times), "alerts": alerts,
+                    "metrics": {k: {"median": round(float(np.median(v)), 4), "min": min(v), "max": max(v), "frames": len(v)}
+                                for k, v in values.items()},
+                }
+            result["scenes"][name] = scene
+    cell_w, cell_h = 248, max(t.height for _, row in thumbs for _, t in row) + 34
+    sheet = Image.new("RGB", (cell_w * max(len(row) for _, row in thumbs) + 8, cell_h * len(thumbs) + 4), (15, 23, 42))
+    draw = ImageDraw.Draw(sheet)
+    for y, (label, row) in enumerate(thumbs):
+        draw.text((8, y * cell_h + 4), label, fill=(226, 232, 240))
+        for x, (second, thumb) in enumerate(row):
+            sheet.paste(thumb, (x * cell_w + 8, y * cell_h + 18))
+            draw.text((x * cell_w + 8, y * cell_h + 20 + thumb.height), f"{second:g} s", fill=(148, 163, 184))
+    result["sheet"] = str(atomic_save_png(sheet, resolve_output_path(out_dir, "segments_frames.png", overwrite)))
+    return result
+
+
+def segments_markdown(result: dict[str, Any], lang: str = "pt") -> str:
+    pt = lang != "en"
+    col = 0 if pt else 1
+    lines = ["# Trechos de vídeo" if pt else "# Video segments", "",
+             ("> Confira primeiro a folha de quadros: se um quadro não for da cena, os números dela não valem." if pt
+              else "> Check the frame sheet first: a frame from another place spoils the figures of that scene."), ""]
+    for name, scene in result["scenes"].items():
+        a, b = scene["before"], scene["after"]
+        lines += [f"## {name}", "",
+                  f"| {'Medida' if pt else 'Measure'} | {'Antes' if pt else 'Before'}: mediana (mín–máx) | {'Depois' if pt else 'After'}: mediana (mín–máx) | {'Leitura' if pt else 'Reading'} |",
+                  "|---|---|---|---|"]
+        for key, labels in METRICS.items():
+            x, y = a["metrics"].get(key), b["metrics"].get(key)
+            if not x or not y:
+                continue
+            if min(x["frames"], y["frames"]) < 3:
+                reading = "poucos quadros (use 3 ou mais)" if pt else "too few frames (use 3 or more)"
+            elif y["min"] > x["max"] or y["max"] < x["min"]:
+                reading = "faixas separadas" if pt else "ranges apart"
+            else:
+                reading = "faixas se sobrepõem: não concluir" if pt else "ranges overlap: do not conclude"
+            cells = " | ".join(f"{v['median']:g} ({v['min']:g}–{v['max']:g})" for v in (x, y))
+            lines.append(f"| {labels[col]} | {cells} | {reading} |")
+        for label, side in (("Alertas antes" if pt else "Alerts before", a), ("Alertas depois" if pt else "Alerts after", b)):
+            if side["alerts"]:
+                lines.append(f"- {label}: " + ", ".join(f"{k} ({n}/{side['frames']})" for k, n in sorted(side["alerts"].items())))
+        lines.append("")
+    lines.append("Quadros de vídeo trazem compressão; os números são medições da imagem, não nota de qualidade." if pt
+                 else "Video frames carry compression; the figures measure the picture, they do not grade it.")
+    return "\n".join(lines) + "\n"
+
+
 def markdown(result: dict[str, Any], lang: str = "pt") -> str:
     """A table a person can read, one block per scene."""
     pt = lang != "en"

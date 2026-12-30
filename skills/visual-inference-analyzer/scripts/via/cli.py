@@ -434,6 +434,14 @@ def _build_parser() -> _StructuredArgumentParser:
     shots.add_argument("--auto-regions", action="store_true", help="With --compare-dirs: also report brightness and saturation per color area of the reference.")
     shots.add_argument("--diff-reports", action=_Once, nargs=2, type=Path, default=None, metavar=("OLD", "NEW"), help="Table of changes between two --report files.")
     shots.add_argument(
+        "--thumbnails", action="store_true",
+        help="With --scan and --out-dir: also a sheet of 24 frames spread over what was read, each with its time.",
+    )
+    shots.add_argument(
+        "--compare-segments", action=_Once, type=Path, default=None, metavar="SCENES.json",
+        help="With --video (and --compare-video for the second one) and --out-dir: median, min and max per scene over the times in the file.",
+    )
+    shots.add_argument(
         "--fps-compare", action=_Once, nargs=2, type=Path, default=None, metavar=("BEFORE", "AFTER"),
         help="Compare frame times: each side is a log, or a folder of repeated runs. Alone, or with --compare-dirs.",
     )
@@ -665,7 +673,7 @@ def _run_panel(args: argparse.Namespace) -> int:
     return 0
 
 
-_SCAN_OPTIONS = {"scan", "video", "video_start", "exclude_rect", "out_dir", "overwrite", "json", "summary", "json_out"}
+_SCAN_OPTIONS = {"thumbnails", "scan", "video", "video_start", "exclude_rect", "out_dir", "overwrite", "json", "summary", "json_out"}
 
 
 def _run_scan(args: argparse.Namespace) -> int:
@@ -1275,6 +1283,37 @@ def _frametimes(args: argparse.Namespace) -> dict[str, Any] | None:
     return batch.compare_frametimes(*args.fps_compare, source=args.fps_source, process=args.fps_process)
 
 
+def _run_segments(args: argparse.Namespace) -> int:
+    defaults = vars(_build_parser().parse_args([]))
+    allowed = {"compare_segments", "video", "compare_video", "out_dir", "overwrite", "lang", "json",
+               "exclude_rect", *_BATCH_VALUES, "auto_trim_bars", "foliage"}
+    extra = sorted(k for k, v in vars(args).items() if k not in allowed and v != defaults.get(k))
+    if extra:
+        flags = ", ".join("image inputs" if k == "images" else "--" + k.replace("_", "-") for k in extra)
+        raise ValidationError("unsupported_option", f"Not used with --compare-segments: {flags}.")
+    if args.video is None or args.out_dir is None:
+        raise ValidationError("missing_input", "--compare-segments needs --video and --out-dir.")
+    from via import batch
+    from via.core import resolve_output_path
+
+    passthrough = ["--" + n.replace("_", "-") for n in ("auto_trim_bars", "foliage") if getattr(args, n)]
+    for name in _BATCH_VALUES:
+        if getattr(args, name) != defaults[name]:
+            passthrough += ["--" + name.replace("_", "-"), str(getattr(args, name))]
+    for rect in args.exclude_rect or []:
+        passthrough += ["--exclude-rect", rect]
+    result = batch.compare_segments(
+        args.compare_segments, args.video, args.compare_video or args.video, out_dir=args.out_dir,
+        passthrough=passthrough, overwrite=args.overwrite,
+    )
+    text = batch.segments_markdown(result, args.lang)
+    table = resolve_output_path(args.out_dir, "segments.md", args.overwrite)
+    table.write_text(text, encoding="utf-8")
+    atomic_write_json(result, table.with_suffix(".json"))
+    print(dumps_strict_json(result) if args.json else text)
+    return 0
+
+
 def _run_fps_compare(args: argparse.Namespace) -> int:
     defaults = vars(_build_parser().parse_args([]))
     allowed = {"fps_compare", "fps_source", "fps_process", "lang", "json", "json_out", "overwrite"}
@@ -1304,10 +1343,12 @@ def _run(args: argparse.Namespace) -> int:
             ("--compare-dirs", args.compare_dirs), ("--diff-reports", args.diff_reports), ("--replay-render", args.replay_render is not None),
             ("--palette", args.palette), ("--panel", args.panel is not None), ("--scan", args.scan),
             ("--from-report", args.from_report is not None), ("that scene or texture tool", _scene_tool(args) is not None),
-            ("--fps-compare", args.fps_compare is not None),
+            ("--fps-compare", args.fps_compare is not None), ("--compare-segments", args.compare_segments is not None),
         ) if used]
         if runs:
             raise ValidationError("unsupported_option", f"--plan does not cover {', '.join(runs)}: run it without --plan.")
+    if args.compare_segments is not None:
+        return _run_segments(args)
     if args.fps_compare is not None and not (args.compare_dirs or args.diff_reports):
         return _run_fps_compare(args)
     if args.palette:
@@ -1322,6 +1363,8 @@ def _run(args: argparse.Namespace) -> int:
         return _run_panel(args)
     if args.compare_start is not None or args.compare_video is not None:
         raise ValidationError("unsupported_option", "--compare-start and --compare-video need --panel.")
+    if args.thumbnails and not (args.scan and args.out_dir is not None):
+        raise ValidationError("unsupported_option", "--thumbnails needs --scan and --out-dir.")
     if args.scan:
         return _run_scan(args)
     bridge = _scene_tool(args)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -228,3 +229,53 @@ def test_report_starts_with_a_summary(tmp_path):
     assert summary["data_status"] == "ok" and summary["key_measurements"]["img1"]
     assert sum(summary["measurements_by_reliability"].values()) == len(report["measurements"])
     run("--from-report", out, "--verify", "detail_loss")
+
+
+# -- video segments and thumbnails ----------------------------------------------------------------------
+
+needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+
+
+def clip(path: Path, frames: list[np.ndarray], fps: int = 10) -> Path:
+    command = ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "640x360", "-r", str(fps), "-i", "-",
+               "-c:v", "libx264", "-pix_fmt", "yuv420p", "-qp", "0", str(path)]
+    subprocess.run(command, input=b"".join(f.tobytes() for f in frames), check=True, timeout=120)
+    return path
+
+
+def dimmed(factor: float) -> np.ndarray:
+    return np.clip(landscape() * factor, 0, 255).astype(np.uint8)
+
+
+@needs_ffmpeg
+def test_segments_give_median_and_range_per_scene(tmp_path):
+    before = clip(tmp_path / "before.mp4", [landscape()] * 20 + [dimmed(0.5)] * 20)
+    after = clip(tmp_path / "after.mp4", [dimmed(0.15)] * 20 + [dimmed(0.5)] * 20)
+    spec = tmp_path / "scenes.json"
+    spec.write_text(json.dumps({"day": {"before": [0.2, 0.8, 1.4], "after": [0.2, 0.8, 1.4]},
+                                "cave": {"before": [2.2, 2.8, 3.4], "after": [2.2, 2.8, 3.4]}}))
+    text = run("--compare-segments", spec, "--video", before, "--compare-video", after, "--out-dir", tmp_path / "out")
+    day, cave = text.split("## day")[1].split("## cave")
+    crushed = [line for line in day.splitlines() if line.startswith("| Preto total")][0]
+    assert "faixas separadas" in crushed
+    assert "faixas separadas" not in cave
+    data = json.loads((tmp_path / "out" / "segments.json").read_text())
+    assert data["scenes"]["day"]["before"]["frames"] == 3 and (tmp_path / "out" / "segments_frames.png").exists()
+
+
+@needs_ffmpeg
+def test_thumbnails_of_the_whole_video(tmp_path):
+    video = clip(tmp_path / "v.mp4", [landscape()] * 30 + [dimmed(0.4)] * 30)
+    out = tmp_path / "out"
+    run("--video", video, "--scan", "--thumbnails", "--out-dir", out)
+    sheet = Image.open(out / "v_varredura_miniaturas.png")
+    assert sheet.width > 4 * 100 and sheet.height > 6 * 50
+    run("--video", video, "--thumbnails", "--out-dir", out, ok=False)
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("spec", ['{"a": {"before": [1]}}', "[]", '{"a": {"before": [99], "after": [0]}}'])
+def test_bad_segment_files_are_errors(tmp_path, spec):
+    video = clip(tmp_path / "v.mp4", [landscape()] * 10)
+    (tmp_path / "s.json").write_text(spec)
+    run("--compare-segments", tmp_path / "s.json", "--video", video, "--out-dir", tmp_path / "out", ok=False)
