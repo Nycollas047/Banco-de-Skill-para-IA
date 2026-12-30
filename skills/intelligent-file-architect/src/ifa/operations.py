@@ -35,6 +35,8 @@ class OperationManager:
             raise OperationError("selected root is a protected operating-system location")
         self.state_dir = self.root / ".ifa"
         self.manifest = self.state_dir / "operations.jsonl"
+        # Groups every operation of one run so it can be undone together.
+        self.batch_id: str | None = None
 
     def _path(self, relative: str | Path, *, must_exist: bool = False) -> Path:
         candidate = Path(relative)
@@ -75,9 +77,11 @@ class OperationManager:
             "status": status,
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "reversible": operation in {"move", "create_file"} and status == "completed",
+            **({"batch_id": self.batch_id} if self.batch_id else {}),
             **fields,
         }
         data = (json.dumps(event, ensure_ascii=False, sort_keys=True) + "\n").encode("utf-8")
+        self._repair_torn_tail()
         flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
         fd = os.open(self.manifest, flags, 0o600)
         try:
@@ -87,6 +91,27 @@ class OperationManager:
                 os.fsync(stream.fileno())
         except Exception:
             raise
+
+    def _repair_torn_tail(self) -> None:
+        """An interrupted write can leave an unfinished last line; keep it from joining the next one."""
+        if not self.manifest.exists():
+            return
+        fd = os.open(self.manifest, os.O_RDWR | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0))
+        with os.fdopen(fd, "r+b") as stream:
+            size = stream.seek(0, os.SEEK_END)
+            if size == 0:
+                return
+            stream.seek(size - 1)
+            if stream.read(1) == b"\n":
+                return
+            stream.seek(0)
+            data = stream.read()
+            start = data.rfind(b"\n") + 1
+            try:
+                json.loads(data[start:])
+                stream.write(b"\n")
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                stream.truncate(start)
 
     def create_directory(self, relative: str | Path) -> str:
         target = self._path(relative)
@@ -185,7 +210,10 @@ class OperationManager:
         if dst.exists() or dst.is_symlink():
             raise OperationError("destination exists; refusing to overwrite")
 
-        content_hash = _sha256(src)
+        try:
+            content_hash = _sha256(src)
+        except OSError as exc:
+            raise OperationError(f"cannot read the source file: {exc.strerror}") from exc
         fields = {
             "original_path": src.relative_to(self.root).as_posix(),
             "new_path": dst.relative_to(self.root).as_posix(),
@@ -240,8 +268,10 @@ class OperationManager:
             self._require_unchanged(current, completed["content_sha256"], completed["file_device"], completed["file_inode"])
             if original.exists() or original.is_symlink():
                 raise OperationError("original path is occupied; rollback refused")
-            if not original.parent.is_dir():
-                raise OperationError("original parent directory is missing")
+            try:
+                original.parent.mkdir(parents=True, exist_ok=True)
+            except OSError as exc:
+                raise OperationError(f"cannot recreate the original folder: {exc.strerror}") from exc
             self._record(rollback_id, "rollback", "started", reverses=operation_id, original_path=completed["new_path"], new_path=completed["original_path"])
             try:
                 os.link(current, original, follow_symlinks=False)
@@ -264,6 +294,64 @@ class OperationManager:
 
         self._record(rollback_id, "rollback", "completed", reverses=operation_id)
         return rollback_id
+
+    def record_run(self) -> None:
+        """Mark that a run happened, even if it ends up moving nothing."""
+        if self.batch_id:
+            self._record(self.batch_id, "run", "completed")
+
+    def undo_last_batch(self, *, skip_failed: bool = False) -> dict[str, Any]:
+        """Roll back, newest first, the moves of the latest run that was not undone yet."""
+        recovered = self.recover_pending() if self.manifest.exists() else []
+        runs: dict[str, list[tuple[str, str]]] = {}
+        folders: dict[str, list[str]] = {}
+        reversed_ids: set[str] = set()
+        closed: set[str] = set()
+        for event in self.iter_manifest():
+            if event.get("status") != "completed":
+                continue
+            kind = event.get("operation")
+            if kind == "rollback":
+                reversed_ids.add(event.get("reverses"))
+            elif kind == "close_run":
+                closed.add(event.get("closes"))
+            elif event.get("batch_id"):
+                moves = runs.setdefault(event["batch_id"], [])
+                if kind == "move":
+                    moves.append((event["operation_id"], event["new_path"]))
+                elif kind == "create_directory":
+                    folders.setdefault(event["batch_id"], []).append(event["path"])
+        open_runs = [run for run in runs if run not in closed]
+        if not open_runs:
+            raise OperationError("there is no run left to undo")
+        last = open_runs[-1]
+        restored: list[str] = []
+        failed: list[dict[str, str]] = []
+        for operation_id, path in reversed(runs[last]):
+            if operation_id in reversed_ids:
+                continue
+            try:
+                self.rollback(operation_id)
+                restored.append(path)
+            except (OperationError, OSError) as exc:
+                failed.append({"path": path, "operation_id": operation_id, "error": str(exc)})
+        removed: list[str] = []
+        for folder in reversed(folders.get(last, [])):  # children were created after their parents
+            try:
+                self._path(folder, must_exist=True).rmdir()  # only succeeds while the folder is empty
+                removed.append(folder)
+            except (OperationError, OSError):
+                continue
+        if not failed or skip_failed:
+            self._record(f"op-{uuid.uuid4().hex}", "close_run", "completed", closes=last)
+        result: dict[str, Any] = {"batch_id": last, "restored": len(restored), "restored_from": restored, "removed_folders": removed, "failed": failed}
+        if recovered:
+            result["recovered_first"] = recovered
+        if not runs[last]:
+            result["message"] = "the latest run moved nothing; run undo again to revert the one before it"
+        elif failed and not skip_failed:
+            result["message"] = "some files were left in place; use --skip-failed to move on to older runs"
+        return result
 
     def recover_pending(self) -> list[dict[str, str]]:
         """Resolve interrupted journal entries only when file identity is provable."""
@@ -344,7 +432,7 @@ class OperationManager:
             except (OSError, KeyError, OperationError) as exc:
                 error = f"{type(exc).__name__}: {exc}"
 
-            fields = {key: value for key, value in event.items() if key not in {"timestamp", "status", "operation", "operation_id"}}
+            fields = {key: value for key, value in event.items() if key not in {"timestamp", "status", "operation", "operation_id", "reversible"}}
             self._record(operation_id, kind, result, **fields, **({"error": error} if error else {}))
             outcomes.append({"operation_id": operation_id, "status": result, "detail": error})
         return outcomes
@@ -414,6 +502,9 @@ def _is_protected_system_root(root: Path) -> bool:
         if value == os.path.normcase(drive + os.sep).rstrip(os.sep):
             return True
     else:
+        # Removable drives are mounted here; they are the user's own folders.
+        if value.startswith("/run/media/"):
+            return False
         anchors.update({
             "/bin", "/boot", "/dev", "/etc", "/lib", "/lib64", "/proc", "/root",
             "/run", "/sbin", "/sys", "/usr", "/var/lib", "/var/log", "/var/run",

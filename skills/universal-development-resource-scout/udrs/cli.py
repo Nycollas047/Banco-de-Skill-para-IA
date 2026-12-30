@@ -64,7 +64,7 @@ def main(argv: list[str] | None = None) -> int:
         print("Query must be 2000 characters or fewer", file=sys.stderr)
         return 2
     http = JsonHttpClient(timeout=max(0.2, min(timeout, 30.0)),
-                          max_response_bytes=max(1024, min(int(config.get("maximum_response_bytes", 1_500_000)), 5_000_000)))
+                          max_response_bytes=max(1024, min(int(config.get("maximum_response_bytes", 5_000_000)), 8_000_000)))
     cache = BoundedTTLCache(max_entries=int(config.get("cache_entries", 256)),
                             ttls=config.get("cache_ttl_seconds", {}),
                             max_total_bytes=int(config.get("maximum_cache_bytes", 16 * 1024 * 1024)),

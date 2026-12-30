@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import asdict, dataclass, field
 
 
@@ -33,14 +34,16 @@ class TaskContextAnalyzer:
     }
 
     def analyze(self, request: str) -> TaskContext:
-        text = request.lower()
+        text = ''.join(c for c in unicodedata.normalize('NFKD', request.lower()) if not unicodedata.combining(c))
+        def has(*terms):
+            return any(re.search(rf'(?<![a-z0-9-]){re.escape(t)}s?(?![a-z0-9-])', text) for t in terms)
         context = TaskContext()
         for term, language in self.LANGUAGES.items():
             if re.search(rf"(?<![a-z0-9]){re.escape(term)}(?![a-z0-9])", text):
                 if language not in context.languages:
                     context.languages.append(language)
         for system in ("Linux", "Windows", "macOS", "Android", "iOS"):
-            if system.lower() in text:
+            if has(system.lower()):
                 context.platforms.append(system)
         for arch in ("x86_64", "x64", "arm64", "aarch64", "x86"):
             if re.search(rf"(?<![a-z0-9_]){re.escape(arch)}(?![a-z0-9_])", text):
@@ -50,19 +53,21 @@ class TaskContextAnalyzer:
                 context.graphics_api = api
                 break
         for framework in ("React", "Django", "FastAPI", "Bevy", "Godot", "Unreal Engine", "Unity"):
-            if framework.lower() in text:
+            if has(framework.lower()):
                 context.frameworks.append(framework)
-        if any(term in text for term in ("commercial", "commercial use", "sell", "redistribute commercially")):
-            context.commercial_usage = True
-        elif any(term in text for term in ("non-commercial", "noncommercial", "personal project", "not commercial")):
+        if has("non-commercial", "noncommercial", "not commercial", "nao comercial", "personal project", "projeto pessoal"):
             context.commercial_usage = False
-        if any(term in text for term in ("image", "icon", "texture", "illustration", "photo", "asset")):
-            context.resource_type = "visual_asset" if any(term in text for term in ("image", "icon", "texture", "illustration", "photo", "asset")) else None
-        elif any(term in text for term in ("sdk", "library", "crate", "package", "dependency", "framework")):
+        elif has("commercial", "commercial use", "uso comercial", "comercial", "sell", "vender"):
+            context.commercial_usage = True
+        code = has("sdk", "library", "crate", "package", "dependency", "framework", "biblioteca", "pacote")
+        asset = has("image", "imagem", "imagen", "icon", "icone", "texture", "textura", "illustration", "ilustracao", "photo", "foto", "asset")
+        if code:
             context.resource_type = "development_library"
-        elif any(term in text for term in ("model", "pretrained", "dataset")):
+        elif asset:
+            context.resource_type = "visual_asset"
+        elif has("model", "pretrained", "dataset"):
             context.resource_type = "model_or_dataset"
-        elif any(term in text for term in ("profiler", "debugger", "compiler", "build tool")):
+        elif has("profiler", "debugger", "compiler", "build tool"):
             context.resource_type = "development_tool"
         if "game" in text:
             context.project_type = "game"

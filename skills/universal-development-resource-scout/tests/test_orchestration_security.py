@@ -114,7 +114,7 @@ class RankingAndOrchestratorTests(unittest.TestCase):
         engine = RankingEngine({"functional_suitability": 2.0, "compatibility": 0.0,
                                 "source_reliability": 0.0, "maintenance": 0.0,
                                 "security_evidence": 0.0, "license_suitability": 0.0,
-                                "resource_efficiency": 0.0})
+                                "resource_efficiency": 0.0, "popularity": 0.0})
         self.assertEqual(engine.weights["functional_suitability"], 1.0)
         self.assertEqual(sum(engine.weights.values()), 1.0)
 

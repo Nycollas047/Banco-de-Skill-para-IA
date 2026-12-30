@@ -24,6 +24,19 @@ class DirectoryPlan:
         return asdict(self)
 
 
+def validate_directory(value: str) -> Path:
+    """A portable relative folder that stays inside the root and out of protected metadata."""
+    path = Path(value)
+    windows_path = PureWindowsPath(value)
+    if not value.strip() or path.is_absolute() or windows_path.is_absolute() or windows_path.drive or "\\" in value or ".." in path.parts or any(part in {"", "."} for part in path.parts):
+        raise ValueError(f"unsafe directory path: {value!r}")
+    if any(part.casefold() in PROTECTED_COMPONENTS for part in path.parts):
+        raise ValueError(f"path enters a protected metadata directory: {value!r}")
+    if any(part.endswith((".", " ")) or part.split(".")[0].casefold() in WINDOWS_RESERVED or any(char in part for char in '<>:"|?*') for part in path.parts):
+        raise ValueError(f"directory path is not portable across supported filesystems: {value!r}")
+    return path
+
+
 def load_directories(profile: str, custom_file: str | Path | None = None) -> list[str]:
     profile = profile.casefold()
     if profile == "custom":
@@ -42,14 +55,7 @@ def load_directories(profile: str, custom_file: str | Path | None = None) -> lis
     validated: list[str] = []
     seen: set[str] = set()
     for value in directories:
-        path = Path(value)
-        windows_path = PureWindowsPath(value)
-        if not value.strip() or path.is_absolute() or windows_path.is_absolute() or windows_path.drive or "\\" in value or ".." in path.parts or any(part in {"", "."} for part in path.parts):
-            raise ValueError(f"unsafe directory path in profile: {value!r}")
-        if any(part.casefold() in PROTECTED_COMPONENTS for part in path.parts):
-            raise ValueError(f"profile enters a protected metadata directory: {value!r}")
-        if any(part.endswith((".", " ")) or part.split(".")[0].casefold() in WINDOWS_RESERVED or any(char in part for char in '<>:"|?*') for part in path.parts):
-            raise ValueError(f"directory path is not portable across supported filesystems: {value!r}")
+        path = validate_directory(value)
         normalized = path.as_posix()
         key = normalized.casefold()
         if key not in seen:

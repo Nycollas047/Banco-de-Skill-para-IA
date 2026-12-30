@@ -55,6 +55,8 @@ The acquisition helper requires a `DownloadApproval` bound to resource ID, versi
 
 ## Known limitations
 
+- Candidates mix each provider's relevance order with the most used entries that mention every search word. Usage is not quality, and well-known packages that the provider does not return (for example `date-fns` for "date formatting" on npm) stay out; try other keywords or a higher `--limit`.
+- crates.io needs two searches plus one license lookup per result, at one request per second.
 - PyPI has exact-name lookup here because its supported JSON interface is not full-text search.
 - Openverse currently searches images only; each license remains provider-reported and should be checked at the creator's license page before distribution.
 - Search results do not prove official project ownership. Compatibility is not tested by building or running candidate code.

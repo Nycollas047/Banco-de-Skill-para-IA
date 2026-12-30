@@ -18,7 +18,7 @@ First identify the content the user wants analyzed and classify it as natural la
 - Use a single, non-redundant confirmation in the user's language, embedding the likely language when identified:
   - **English:** “I identified programming code (likely language: `<language>`) in your input. Would you like me to proceed with code decomposition?” with choices: “Yes, proceed with code decomposition.” and “No, cancel code decomposition.”
   - **Portuguese:** “Identifiquei código de programação (provável linguagem: `<linguagem>`) na sua entrada. Deseja continuar com a decomposição do código?” with choices: “Sim, continuar com a decomposição do código.” and “Não, cancelar a decomposição do código.”
-  - Omit the parenthetical language clause only when a confirmation is asked without repeating an already-stated language.
+  - If the user already stated the language, the parenthetical clause may be left out.
 - A yes or no counts whenever it clearly and unambiguously answers the consent question — including brief direct answers such as “yes”, “no”, “sim”, “não”, “pode continuar”, or “cancelar”. Do not treat the initial request, silence, or an ambiguous answer (e.g., “maybe”, “talvez”, “não sei”) as consent. If ambiguous, repeat the choice briefly and wait. If declined, stop code analysis and do not ask again about the same source.
 - If code and natural-language passages are mixed, say which portions and likely language you identified, then ask whether to analyze the code. Natural-language analysis may proceed independently when it is clearly part of the user's requested source analysis; do not include code tokens or structures in that analysis.
 - If code is apparent but its language cannot be identified confidently, ask the user to specify the language without decomposing the code. Once the language is clarified, still ask for explicit consent before decomposing the code.
@@ -35,8 +35,9 @@ Use this protocol only for natural-language passages, including prose in comment
 1. Reproduce the complete source passage exactly, including spelling, capitalization, punctuation, and paragraph breaks. Do not correct, translate, summarize, or silently trim it.
 2. List each lexical occurrence in original order; repeated words get separate rows. Keep punctuation outside lexical rows and count contiguous punctuation runs (e.g., `.`, `,`, `...`, `?!`) as punctuation groups.
 3. Keep contractions and hyphenated compounds intact as their original surface forms; explain internal parts in morphology when useful.
-4. For scripts without spaces between words, such as Japanese, use conventional language-specific word or morpheme segmentation. Preserve the exact source substring represented by each row. State the segmentation convention if it affects the count and flag genuinely ambiguous boundaries. Include particles and auxiliary elements separately when the chosen grammar treats them as separate units.
-5. For mixed-language prose (*code-switching*), identify each token's language when needed and use that language's grammatical categories rather than forcing English categories onto it.
+4. Count each number, percentage, date, time, e-mail address or URL as one row; `R$` is its own row. An abbreviation is one row and its dot counts as punctuation. List emoji and other symbols apart from punctuation.
+5. For scripts without spaces between words, such as Japanese, use conventional language-specific word or morpheme segmentation. Preserve the exact source substring represented by each row. State the segmentation convention if it affects the count and flag genuinely ambiguous boundaries. Include particles and auxiliary elements separately when the chosen grammar treats them as separate units.
+6. For mixed-language prose (*code-switching*), identify each token's language when needed and use that language's grammatical categories rather than forcing English categories onto it.
 
 ### Define and classify
 
@@ -50,7 +51,7 @@ Use this protocol only for natural-language passages, including prose in comment
 
 ### Natural-language output
 
-Use these sections, omitting morphology or contextual analysis only when there is nothing useful to add:
+Write headings, labels and explanations in the user's language. Use these sections, omitting morphology or contextual analysis only when there is nothing useful to add:
 
 1. **Original text** — reproduce the complete source passage unchanged.
 2. **Word-by-word decomposition** — one row per occurrence, with brief glosses:
@@ -79,7 +80,7 @@ Identify every non-whitespace lexical token in source order, including comments 
 
 Use these default tie-breaker conventions for borderline tokens so classification stays fast and consistent (state any language-specific override once if needed):
 - **Delimiters/separators:** grouping and punctuation separators such as `(`, `)`, `{`, `}`, `[`, `]`, `;`, `,`, `:`, and path separators such as `::`.
-- **Operators:** arithmetic, comparison, logical, bitwise, assignment/binding (`=`, `+=`), member-access (`.`, `->`, `?.`), and arrow (`=>`) tokens.
+- **Operators:** arithmetic, comparison, logical, bitwise, assignment/binding (`=`, `+=`), member-access (`.`, `->`, `?.`), and arrow (`=>`) tokens. The `->` of a Python return annotation is also an operator.
 - **Language-specific tokens:** syntax markers unique to a language construct that do not fit standard operator/delimiter roles (e.g., Rust macro `!` after a macro path, Python `@` decorator marker, CSS `.`/`#` selector prefixes, HTML text nodes).
 
 Classify each occurrence using programming-language terminology (`Keyword`, `Identifier`, `Operator`, `Literal (string)` / `Literal (numeric)`, `Delimiter/separator`, `Comment`, or `Language-specific token`). Use a 1-based position; add line numbers (`L#`) in multi-line code when helpful, and **do not compute character column numbers** unless the user explicitly asks for them. Do not merge repeated tokens. Keep technical meanings concise (one short phrase per row) and avoid inventing semantics for programmer-defined names.
@@ -102,7 +103,7 @@ Comments are code comment units and retain that role in the token inventory. Ana
 
 ### E. Code output and completeness
 
-After consent, use these sections:
+After consent, use these sections, with headings and explanations in the user's language:
 
 1. **Original code** — unchanged source.
 2. **Lexical inventory** — one row for every token occurrence.
@@ -121,6 +122,15 @@ After consent, use these sections:
 ## Long or mixed inputs
 
 For long passages or code, preserve source order and use continuous position numbering across consecutive sections. State the exact portion covered and do not claim complete analysis until all portions are processed. In mixed documents, keep separate natural-language and code outputs, and keep the code portion gated until consent. Never let a size limit turn a partial result into a completeness claim.
+
+## Counting helper
+
+When files can be run, check the counts with `scripts/inventory.py` (Python standard library; it reads the input and never runs it):
+
+- `python scripts/inventory.py text passage.txt` gives word occurrences, distinct forms, punctuation groups and symbols.
+- `python scripts/inventory.py python snippet.py --consent` gives the Python token inventory. Pass `--consent` only after the user's explicit yes.
+
+If your counts differ from the script's, find the cause before answering. It does not segment languages written without spaces, gives no meanings or grammar classes, and covers only Python code.
 
 ## Calibration examples
 

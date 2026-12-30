@@ -29,12 +29,14 @@ def to_text(report: DiscoveryReport) -> str:
     if not report.resources:
         lines.append("No candidates were returned by the available providers.")
     recommendations = {item.resource_id: item for item in report.recommendations}
-    for resource in report.resources:
+    order = [item.resource_id for item in report.recommendations]
+    for resource in sorted(report.resources, key=lambda r: order.index(r.id) if r.id in order else len(order)):
         recommendation = recommendations.get(resource.id)
         lines.extend([
             f"### {resource.name}", "",
             f"- Recommendation: **{recommendation.status if recommendation else 'unranked'}**"
             + (f" ({recommendation.score:.3f})" if recommendation else ""),
+            f"- Description: {resource.description or 'none'}",
             f"- Provider: {resource.provider}", f"- Project/source: {resource.url}",
             f"- Registry: {resource.registry_url}", f"- Version: {resource.version or 'unknown'}",
             f"- License: {resource.license_id or 'unknown'} ({resource.license_status})",
@@ -52,7 +54,7 @@ def to_text(report: DiscoveryReport) -> str:
         lines.append("")
     lines.extend(["## Provider coverage", ""])
     if report.provider_results:
-        lines.extend(f"- {item.provider}: {item.status} ({item.resource_count} results)"
+        lines.extend(f"- {item.provider}: {item.status} ({len(item.resources)} results)"
                      + (f" — {item.error}" if item.error else "") for item in report.provider_results)
     else:
         lines.append("- No configured provider was available for this requirement.")

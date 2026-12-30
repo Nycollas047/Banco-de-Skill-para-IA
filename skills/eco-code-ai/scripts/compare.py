@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 
-METRICS = ("duration_seconds", "sampled_cpu_seconds", "peak_rss_bytes", "energy_total_joules")
+METRICS = ("duration_seconds", "cpu_seconds", "sampled_cpu_seconds", "peak_rss_bytes", "energy_total_joules")
 
 
 def samples(report: dict[str, Any], metric: str) -> list[float]:
@@ -77,12 +77,18 @@ def compare_reports(
     candidate_runs_ok = bool(candidate.get("runs")) and all(
         run.get("exit_code") == 0 and not run.get("timed_out", False) for run in candidate["runs"]
     )
+    # Different measuring conditions make the numbers incomparable; a different command or folder may be intended.
+    mismatched = [key for key in ("schema_version", "sandbox", "limits") if baseline.get(key) != candidate.get(key)]
+    notes = [f"{key} differs; confirm both runs did the same work"
+             for key in ("command", "cwd") if baseline.get(key) != candidate.get(key)]
     if functional_status == "failed":
         decision = "reject_functional_regression"
     elif functional_status != "passed":
         decision = "inconclusive_functional_validation_not_passed"
     elif not baseline_runs_ok or not candidate_runs_ok:
         decision = "inconclusive_measurement_run_failed_or_missing"
+    elif mismatched:
+        decision = "inconclusive_incomparable_measurement_conditions"
     elif higher and lower:
         decision = "tradeoff_requires_review"
     elif higher:
@@ -101,7 +107,9 @@ def compare_reports(
         "decision": decision,
         "measurement_runs_valid": baseline_runs_ok and candidate_runs_ok,
         "metrics": metrics,
-        "interpretation_note": "Ranges describe observed samples; they are not confidence intervals or a statistical significance test. CPU seconds and RSS are sampled from the visible process tree.",
+        "mismatched_conditions": mismatched,
+        "comparability_notes": notes,
+        "interpretation_note": "Ranges describe observed samples; they are not confidence intervals or a statistical significance test. RSS is sampled from the visible process tree.",
         "fidelity_note": "This report trusts the supplied functional status; it does not run or prove functional or visual tests.",
     }
 

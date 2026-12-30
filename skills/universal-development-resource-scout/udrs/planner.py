@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from .context import TaskContext
 from .models import Requirement
+from .query import keywords
 
 
 class ResourceRequirementPlanner:
@@ -38,7 +39,7 @@ class ResourceRequirementPlanner:
             compatibility={"languages": context.languages, "platforms": context.platforms,
                            "architecture": context.architecture, "runtime": context.runtime,
                            "graphics_api": context.graphics_api},
-            search_terms=[request.strip()] if request.strip() else [], exclusions=[],
+            search_terms=[keywords(request)] if request.strip() else [], exclusions=[],
             verification=["source provenance", "license", "compatibility", "maintenance",
                           "security advisories", "dependency overhead"],
             providers=providers,

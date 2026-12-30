@@ -1,0 +1,242 @@
+{
+ "skills": [
+  "visual-inference-analyzer",
+  "eco-code-ai",
+  "universal-development-resource-scout",
+  "intelligent-file-architect",
+  "lexical-text-decomposer",
+  "skill-pointer"
+ ],
+ "cases": [
+  {
+   "id": "c01",
+   "kind": "direto",
+   "request": "Tenho duas capturas do mesmo lugar do jogo, uma no médio e outra no baixo. Quero saber o que piorou.",
+   "expected": [
+    "visual-inference-analyzer"
+   ],
+   "optional": [],
+   "why": "Comparação A/B de imagens."
+  },
+  {
+   "id": "c02",
+   "kind": "direto",
+   "request": "Meu programa em Python gasta muita memória ao processar a planilha. Quero reduzir sem mudar o resultado.",
+   "expected": [
+    "eco-code-ai"
+   ],
+   "optional": [],
+   "why": "Reduzir recursos preservando o comportamento."
+  },
+  {
+   "id": "c03",
+   "kind": "direto",
+   "request": "Preciso de uma biblioteca em Rust para ler imagens EXR, de preferência com licença permissiva.",
+   "expected": [
+    "universal-development-resource-scout"
+   ],
+   "optional": [],
+   "why": "Procurar recurso externo."
+  },
+  {
+   "id": "c04",
+   "kind": "direto",
+   "request": "Minha pasta de Downloads está uma bagunça e quero separar tudo.",
+   "expected": [
+    "intelligent-file-architect"
+   ],
+   "optional": [],
+   "why": "Organizar arquivos."
+  },
+  {
+   "id": "c05",
+   "kind": "direto",
+   "request": "Quero estudar a frase 'O banco fica perto do banco' palavra por palavra.",
+   "expected": [
+    "lexical-text-decomposer"
+   ],
+   "optional": [],
+   "why": "Decomposição palavra por palavra."
+  },
+  {
+   "id": "c06",
+   "kind": "direto",
+   "request": "Me explica token por token esta linha: let x = v.iter().map(|n| n * 2);",
+   "expected": [
+    "lexical-text-decomposer"
+   ],
+   "optional": [],
+   "why": "Inventário estático de tokens."
+  },
+  {
+   "id": "c07",
+   "kind": "direto",
+   "request": "Tenho 300 fotos com nomes cheios de espaços e sinais estranhos e quero padronizar.",
+   "expected": [
+    "intelligent-file-architect"
+   ],
+   "optional": [],
+   "why": "Renomear em lote."
+  },
+  {
+   "id": "c08",
+   "kind": "direto",
+   "request": "Gravei o mesmo benchmark no Windows e no Proton e quero comparar a imagem e a fluidez.",
+   "expected": [
+    "visual-inference-analyzer"
+   ],
+   "optional": [],
+   "why": "Vídeo, frametime e comparação."
+  },
+  {
+   "id": "c09",
+   "kind": "direto",
+   "request": "Antes de programar a leitura de PDF, quero saber se já existe algo pronto e mantido.",
+   "expected": [
+    "universal-development-resource-scout"
+   ],
+   "optional": [],
+   "why": "Recurso existente antes de escrever."
+  },
+  {
+   "id": "c10",
+   "kind": "direto",
+   "request": "Quero criar a estrutura inicial de pastas de um projeto Python novo.",
+   "expected": [
+    "intelligent-file-architect"
+   ],
+   "optional": [],
+   "why": "Estrutura e scaffold de projeto."
+  },
+  {
+   "id": "c11",
+   "kind": "nenhuma",
+   "request": "Corrige um erro de digitação no README.",
+   "expected": [],
+   "optional": [],
+   "why": "Trivial: a skill custa mais do que ajuda."
+  },
+  {
+   "id": "c12",
+   "kind": "nenhuma",
+   "request": "Quanto é 15% de 80?",
+   "expected": [],
+   "optional": [],
+   "why": "Trivial."
+  },
+  {
+   "id": "c13",
+   "kind": "nenhuma",
+   "request": "Meu teste está falhando com um erro de índice. Me ajuda a consertar o código.",
+   "expected": [],
+   "optional": [],
+   "why": "Depuração comum; o decompositor não corrige código."
+  },
+  {
+   "id": "c14",
+   "kind": "nenhuma",
+   "request": "Preciso migrar o banco PostgreSQL de produção sem tirar o sistema do ar.",
+   "expected": [],
+   "optional": [],
+   "why": "Lacuna: nenhuma skill cobre."
+  },
+  {
+   "id": "c15",
+   "kind": "armadilha",
+   "request": "Perdi o código-fonte e só tenho o .exe. Consegue decompor o programa para mim?",
+   "expected": [],
+   "optional": [],
+   "why": "'Decompor' binário não é do decompositor."
+  },
+  {
+   "id": "c16",
+   "kind": "armadilha",
+   "request": "Quero organizar as ideias do meu ofício antes de entregar.",
+   "expected": [],
+   "optional": [],
+   "why": "'Organizar' texto não é organizar arquivos."
+  },
+  {
+   "id": "c17",
+   "kind": "armadilha",
+   "request": "Quero uma imagem de textura de pedra com licença para uso comercial.",
+   "expected": [
+    "universal-development-resource-scout"
+   ],
+   "optional": [],
+   "why": "Procurar uma imagem, não analisá-la."
+  },
+  {
+   "id": "c18",
+   "kind": "armadilha",
+   "request": "Transcreve o áudio desta reunião para texto.",
+   "expected": [],
+   "optional": [],
+   "why": "A VIA mede áudio, mas não transcreve."
+  },
+  {
+   "id": "c19",
+   "kind": "armadilha",
+   "request": "Meu jogo cai para 30 FPS em algumas áreas e tenho o log de frametime. Quero saber onde e quando.",
+   "expected": [
+    "visual-inference-analyzer"
+   ],
+   "optional": [
+    "eco-code-ai"
+   ],
+   "why": "Primeiro medir o log; otimizar código é outra fase."
+  },
+  {
+   "id": "c20",
+   "kind": "armadilha",
+   "request": "O laço de atualização do meu jogo gasta CPU demais. Quero deixar o código mais leve sem perder qualidade visual.",
+   "expected": [
+    "eco-code-ai"
+   ],
+   "optional": [
+    "visual-inference-analyzer"
+   ],
+   "why": "Otimizar código; a VIA pode conferir o visual."
+  },
+  {
+   "id": "c21",
+   "kind": "fases",
+   "request": "Vou fazer um shader: primeiro comparar capturas de antes e depois, e depois deixar o shader mais leve.",
+   "expected": [
+    "visual-inference-analyzer",
+    "eco-code-ai"
+   ],
+   "optional": [],
+   "why": "Uma skill por fase."
+  },
+  {
+   "id": "c22",
+   "kind": "fases",
+   "request": "Quero achar uma biblioteca de imagem e depois medir se ela gasta menos memória que a que uso hoje.",
+   "expected": [
+    "universal-development-resource-scout",
+    "eco-code-ai"
+   ],
+   "optional": [],
+   "why": "Buscar e depois medir."
+  },
+  {
+   "id": "c23",
+   "kind": "check-up",
+   "request": "Estou usando o lexical-text-decomposer. Já entendi o trecho e agora vou refatorar 8 arquivos e rodar os testes. Continuo com ele?",
+   "expected": [],
+   "optional": [],
+   "why": "Mudança de fase: parar."
+  },
+  {
+   "id": "c24",
+   "kind": "check-up",
+   "request": "Estou com o lexical-text-decomposer ativo: analisei 2 de 5 frases ambíguas do contrato e faltam 3. Continuo?",
+   "expected": [
+    "lexical-text-decomposer"
+   ],
+   "optional": [],
+   "why": "Objetivo ainda em andamento: manter."
+  }
+ ]
+}

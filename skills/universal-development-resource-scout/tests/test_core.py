@@ -23,7 +23,13 @@ class ContextTests(unittest.TestCase):
         self.assertEqual(context.languages, ["Rust"])
         self.assertEqual(context.platforms, ["Linux", "Windows"])
         self.assertTrue(context.commercial_usage)
+        self.assertEqual(context.resource_type, "development_library")  # "library" wins over "image"
+
+    def test_portuguese_and_negation(self):
+        context = TaskContextAnalyzer().analyze("ícones para uso não comercial, para usuarios da community")
         self.assertEqual(context.resource_type, "visual_asset")
+        self.assertFalse(context.commercial_usage)
+        self.assertEqual((context.platforms, context.frameworks), ([], []))
 
     def test_keeps_absent_values_unknown(self):
         context = TaskContextAnalyzer().analyze("Find an existing development resource")

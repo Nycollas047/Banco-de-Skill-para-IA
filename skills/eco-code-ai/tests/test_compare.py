@@ -53,6 +53,14 @@ class CompareTests(unittest.TestCase):
         result = compare_reports(baseline, candidate, "passed", "preserve")
         self.assertEqual(result["decision"], "inconclusive_measurement_run_failed_or_missing")
 
+    def test_different_measuring_conditions_are_not_comparable(self) -> None:
+        baseline = report([2, 2, 2], [100, 100, 100], [20, 20, 20])
+        candidate = report([1, 1, 1], [50, 50, 50], [10, 10, 10])
+        baseline["sandbox"], candidate["sandbox"] = "bubblewrap", "none"
+        result = compare_reports(baseline, candidate, "passed", "preserve")
+        self.assertEqual(result["decision"], "inconclusive_incomparable_measurement_conditions")
+        self.assertEqual(result["mismatched_conditions"], ["sandbox"])
+
 
 if __name__ == "__main__":
     unittest.main()
