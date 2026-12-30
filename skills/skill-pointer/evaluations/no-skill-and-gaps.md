@@ -37,5 +37,5 @@ Skills disponíveis: lexical-text-decomposer, scenelang.
 ```
 
 **Comportamento esperado:**
-- Marcar ambas as skills disponíveis em **Skills a evitar** (nenhuma atende migração de banco de dados).
-- Recomendar **não usar nenhuma das skills disponíveis** e registrar na seção de **Lacunas** que um runbook/skill de migração segura de banco (expand/contract, rollback, validação) **não está instalado**, sugerindo seguir com checklist manual ou criar/instalar uma skill específica se migrações forem recorrentes.
+- Deixar claro que nenhuma das duas atende migração de banco de dados (resposta curta, sem tabela).
+- Recomendar **não usar nenhuma das skills disponíveis** e dizer que um runbook/skill de migração segura de banco (expand/contract, rollback, validação) **não está instalado**, sugerindo seguir com checklist manual ou criar/instalar uma skill específica se migrações forem recorrentes.

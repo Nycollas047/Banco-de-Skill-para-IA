@@ -14,6 +14,8 @@ Quem escreveu os cenários não serve como avaliado: já conhece o gabarito. Uma
 
 ## Resultados
 
+Medidos na versão 1.0 da instrução. A versão 1.1, mais curta, ainda não foi medida.
+
 ### 30/12/2026, Claude Sonnet 5.6, três rodadas por condição
 
 | Condição | Acertos por rodada | Tokens médios por rodada (24 pedidos) |
