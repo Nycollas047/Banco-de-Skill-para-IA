@@ -23,7 +23,11 @@ Guide the user and agent to pick only high-leverage skills for a project—and t
 
 ## Real inventory first
 
-When files can be read and run, list what exists with `python scripts/catalog.py <folder> [<folder>...]` instead of recalling names. Recommend only names from that output or from the catalog the user gave. `approx_instruction_tokens` is a rough size of each SKILL.md: use it to weigh `Friction / latency`, not as a measure of quality.
+When files can be read and run, list what exists with `python scripts/catalog.py <folder> [<folder>...]` instead of recalling names, and check the skills the session already lists too, saying where each one comes from. Recommend only names found that way or given by the user.
+
+- Read the `SKILL.md` of each shortlisted skill before recommending it: a description leaves out limits.
+- `approx_instruction_tokens` and `approx_reference_tokens` are rough sizes. Use them to weigh `Friction / latency`, not as a measure of quality.
+- A skill being worked on (the target) is not the same as a skill used to do the work (the tool). Recommend a skill only as a tool.
 
 ## Modes of operation
 

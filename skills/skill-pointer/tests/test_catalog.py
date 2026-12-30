@@ -20,6 +20,22 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(report["skills"][0]["description"], "Does a thing.")
         self.assertEqual(len(report["problems"]), 2)
 
+    def test_finds_nested_skills_and_keeps_quotes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for place in ("plugin/skills/deep", "other/deep"):
+                (root / place).mkdir(parents=True)
+                (root / place / "SKILL.md").write_text(
+                    '---\nname: deep\ndescription: Use when the user says "go" # note\n---', encoding="utf-8")
+            (root / "empty").mkdir()
+            report = catalog([root, root / "empty"])
+            twice = catalog([root, root / "other"])
+        self.assertEqual(report["count"], 2)
+        self.assertEqual(report["skills"][0]["description"], 'Use when the user says "go"')
+        self.assertTrue(any("more than one" in p for p in report["problems"]))
+        self.assertTrue(any(p.startswith("no SKILL.md") for p in report["problems"]))
+        self.assertEqual(twice["count"], 2)
+
 
 if __name__ == "__main__":
     unittest.main()
