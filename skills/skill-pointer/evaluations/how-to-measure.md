@@ -21,11 +21,18 @@ Quem escreveu os cenários não serve como avaliado: já conhece o gabarito. Uma
 | A: com o skill-pointer | 24, 24, 24 de 24 | cerca de 81 mil |
 | B: só a lista | 24, 24, 24 de 24 | cerca de 64 mil |
 
-O que isso mostra: neste catálogo, a skill não melhorou a escolha e custou cerca de um quarto a mais.
+### 30/12/2026, Claude Haiku (modelo menor), três rodadas por condição
+
+| Condição | Acertos por rodada | Tokens médios por rodada (24 pedidos) |
+|---|---|---|
+| A: com o skill-pointer | 24, 24, 24 de 24 | cerca de 84 mil |
+| B: só a lista | 24, 24, 24 de 24 | cerca de 67 mil |
+
+O que isso mostra: neste catálogo, a skill não melhorou a escolha de nenhum dos dois modelos e custou cerca de um quarto a mais.
 
 O que não mostra:
 - O teste atingiu o teto, então não distingue as condições. São seis skills com descrições bem diferentes.
-- O modelo avaliado é o mesmo que escreveu o gabarito, e pode repetir o mesmo julgamento.
+- Os dois modelos avaliados são da mesma família do que escreveu o gabarito, e podem repetir o mesmo julgamento.
 - Só a escolha foi medida. Regras de parada, ordem das fases e formato da resposta não foram.
-- Nada foi medido com modelos menores ou de outras empresas, nem com um catálogo grande ou com skills parecidas.
+- Nada foi medido com modelos de outras empresas, nem com um catálogo grande ou com skills parecidas.
 - Os avaliadores foram instruídos a ficar na própria pasta; o isolamento não foi imposto pelo sistema.
