@@ -1,0 +1,198 @@
+{
+ "problem": "Como saber se um shader inspirado em Dark Souls 3 ficou fiel, e não só mais escuro?",
+ "note": "Exemplo do fluxo, escrito por um único modelo que conhecia o objetivo. Não é prova de que idiomas ajudam.",
+ "criteria": [
+  {
+   "id": "fidelidade",
+   "name": "Ajuda a julgar fidelidade",
+   "weight": 3
+  },
+  {
+   "id": "custo",
+   "name": "Barato para uma pessoa (5 = muito barato)",
+   "weight": 1
+  },
+  {
+   "id": "medivel",
+   "name": "Dá para conferir com capturas",
+   "weight": 2
+  }
+ ],
+ "rounds": [
+  {
+   "id": "pt",
+   "language": "pt",
+   "role": "base"
+  },
+  {
+   "id": "pt-2",
+   "language": "pt",
+   "role": "control"
+  },
+  {
+   "id": "en",
+   "language": "en",
+   "role": "other",
+   "why": "muito material de gráficos"
+  },
+  {
+   "id": "ja",
+   "language": "ja",
+   "role": "other",
+   "why": "idioma do estúdio do jogo"
+  },
+  {
+   "id": "de",
+   "language": "de",
+   "role": "other",
+   "why": "outra lente, voltada a critérios de aceite"
+  }
+ ],
+ "ideas": [
+  {
+   "id": "a",
+   "round": "pt",
+   "text": "Comparar capturas nos mesmos pontos, lado a lado com a referência",
+   "scores": {
+    "fidelidade": 5,
+    "custo": 4,
+    "medivel": 5
+   }
+  },
+  {
+   "id": "b",
+   "round": "pt",
+   "text": "Travar hora, clima e câmera nas capturas",
+   "scores": {
+    "fidelidade": 3,
+    "custo": 4,
+    "medivel": 5
+   }
+  },
+  {
+   "id": "c",
+   "round": "pt",
+   "text": "Lista de elementos a conferir: névoa, fogo quente, sombra com detalhe, céu apagado",
+   "scores": {
+    "fidelidade": 4,
+    "custo": 5,
+    "medivel": 3
+   }
+  },
+  {
+   "id": "d",
+   "round": "pt",
+   "text": "Pedir a outra pessoa que aponte qual imagem é a referência, sem saber",
+   "scores": {
+    "fidelidade": 4,
+    "custo": 3,
+    "medivel": 2
+   }
+  },
+  {
+   "id": "e",
+   "round": "pt-2",
+   "text": "Tirar duas capturas iguais para medir o ruído do próprio jogo",
+   "scores": {
+    "fidelidade": 3,
+    "custo": 5,
+    "medivel": 5
+   }
+  },
+  {
+   "id": "f",
+   "round": "pt-2",
+   "text": "Mudar um efeito de cada vez e guardar a captura de cada passo",
+   "scores": {
+    "fidelidade": 3,
+    "custo": 3,
+    "medivel": 4
+   }
+  },
+  {
+   "id": "g",
+   "round": "pt-2",
+   "text": "Conferir de novo a lista de elementos",
+   "duplicate_of": "c"
+  },
+  {
+   "id": "h",
+   "round": "en",
+   "text": "Comparar a distribuição de brilho (preto, meios-tons, branco) antes de mexer em efeitos",
+   "original": "match black and white points",
+   "scores": {
+    "fidelidade": 5,
+    "custo": 4,
+    "medivel": 5
+   }
+  },
+  {
+   "id": "j",
+   "round": "en",
+   "text": "Alternar rapidamente entre referência e captura no mesmo enquadramento",
+   "original": "A/B flip",
+   "duplicate_of": "a"
+  },
+  {
+   "id": "k",
+   "round": "ja",
+   "text": "Medir quanto contraste e cor caem com a distância",
+   "original": "空気遠近法",
+   "scores": {
+    "fidelidade": 5,
+    "custo": 3,
+    "medivel": 5
+   }
+  },
+  {
+   "id": "l",
+   "round": "ja",
+   "text": "Ver as duas imagens em tons de cinza para julgar claro e escuro sem a cor",
+   "original": "明度設計",
+   "scores": {
+    "fidelidade": 4,
+    "custo": 5,
+    "medivel": 4
+   }
+  },
+  {
+   "id": "m",
+   "round": "ja",
+   "text": "Conferir se a luz principal leva o olho ao mesmo ponto da cena",
+   "original": "視線誘導",
+   "scores": {
+    "fidelidade": 4,
+    "custo": 4,
+    "medivel": 2
+   }
+  },
+  {
+   "id": "n",
+   "round": "de",
+   "text": "Definir critérios de aceite com faixas antes de programar",
+   "original": "Abnahmekriterien",
+   "scores": {
+    "fidelidade": 4,
+    "custo": 4,
+    "medivel": 5
+   }
+  },
+  {
+   "id": "o",
+   "round": "de",
+   "text": "Guardar capturas de referência e repetir após cada mudança",
+   "original": "Regressionstest",
+   "scores": {
+    "fidelidade": 3,
+    "custo": 4,
+    "medivel": 5
+   }
+  },
+  {
+   "id": "p",
+   "round": "de",
+   "text": "Fixar as condições de captura",
+   "duplicate_of": "b"
+  }
+ ]
+}
