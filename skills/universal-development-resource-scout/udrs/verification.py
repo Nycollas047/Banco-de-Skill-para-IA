@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 from typing import Any
 
@@ -9,7 +10,7 @@ from .models import Evidence, Resource
 
 
 KNOWN_LICENSES = {
-    "MIT", "ISC", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "MPL-2.0",
+    "MIT", "MIT-CMU", "ISC", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "MPL-2.0",
     "GPL-2.0", "GPL-3.0", "LGPL-2.1", "LGPL-3.0", "AGPL-3.0", "CC0-1.0",
     "CC-BY-4.0", "CC-BY-SA-4.0", "CC-BY-NC-4.0", "CC-BY-NC-SA-4.0",
 }
@@ -34,6 +35,10 @@ class VerificationEngine:
 
     def verify_license(self, resource: Resource, commercial_usage: bool | None = None) -> dict[str, Any]:
         identifier = _license_kind(resource.license_id)
+        parts = [p.strip("() ") for p in re.split(r"\s+OR\s+|/", identifier or "")]
+        if len(parts) > 1:
+            permissive = [p for p in parts if p in {"MIT", "MIT-CMU", "ISC", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0"}]
+            identifier = permissive[0] if permissive else identifier
         if not identifier:
             result = {"status": "unknown", "identifier": None, "commercial_use": "unknown",
                       "obligations": [], "source_url": resource.license_url}
@@ -46,7 +51,7 @@ class VerificationEngine:
             obligations: list[str] = []
             if is_nc:
                 obligations.append("Noncommercial restriction prohibits commercial use under this license")
-            if identifier in {"MIT", "ISC", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "CC-BY-4.0"}:
+            if identifier in {"MIT", "MIT-CMU", "ISC", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "CC-BY-4.0"}:
                 obligations.append("Attribution or license notice obligations may apply; review the license text")
             if "SA" in identifier.upper():
                 obligations.append("Share-alike terms may apply to adaptations or redistributed material")

@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from datetime import datetime, timezone
 
+from .query import plain
 from .models import Recommendation, Resource
 
 
@@ -20,7 +21,7 @@ STOP_WORDS = {"a", "an", "and", "for", "of", "the", "to", "with", "find", "use",
 
 
 def _tokens(value: str) -> set[str]:
-    return {word.lower() for word in re.findall(r"[a-zA-Z0-9+#.-]+", value)
+    return {word.lower() for word in re.findall(r"[a-zA-Z0-9+#.-]+", plain(value))
             if len(word) > 1 and word.lower() not in STOP_WORDS}
 
 

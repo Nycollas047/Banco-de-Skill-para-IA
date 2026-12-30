@@ -24,8 +24,24 @@ class CratesAdapter(SearchAdapter):
             crates = payload.get("crates")
             if not isinstance(crates, list):
                 raise ProviderError("crates.io", "invalid_response", "crates.io search omitted crates")
-            return [self._from_item(item) for item in crates if isinstance(item, dict)]
+            return [self._with_license(self._from_item(item)) for item in crates if isinstance(item, dict)]
         return self._cached("search", key, fetch)
+
+    def _with_license(self, resource: Resource) -> Resource:
+        """The search endpoint omits licenses; the version record has them."""
+        if resource.license_id or not resource.version:
+            return resource
+        url = f"{self.registry_url}/crates/{quote(resource.name, safe='')}/{quote(resource.version, safe='')}"
+        try:
+            payload = self._request_json("crates.io", url, headers={"User-Agent": self.http.user_agent})
+        except ProviderError:
+            return resource
+        record = payload.get("version") if isinstance(payload, dict) else None
+        license_id = safe_text(record.get("license")) if isinstance(record, dict) else None
+        if license_id:
+            resource.license_id, resource.license_status = license_id, "provider_reported"
+            resource.evidence.append(self._evidence("crate version record", url))
+        return resource
 
     def get_metadata(self, resource_id: str) -> Resource:
         name = resource_id.removeprefix("crates:").strip()
@@ -62,7 +78,7 @@ class CratesAdapter(SearchAdapter):
             id=f"crates:{name}", name=name, category="library",
             description=safe_text(item.get("description")), provider=self.provider,
             url=url, registry_url=f"https://crates.io/crates/{quote(name)}", registry_verified=True,
-            version=safe_text(item.get("max_version")) or safe_text(item.get("default_version")),
+            version=safe_text(item.get("max_stable_version")) or safe_text(item.get("max_version")) or safe_text(item.get("default_version")),
             license_id=license_id, license_status="provider_reported" if license_id else "unknown",
             license_url=None,
             last_activity=safe_text(item.get("updated_at")),

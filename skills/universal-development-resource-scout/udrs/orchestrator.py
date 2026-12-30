@@ -3,6 +3,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 
+from .query import keywords, provider_query
 from .adapters.base import SearchAdapter
 from .context import TaskContext
 from .http import ProviderError
@@ -28,7 +29,7 @@ class DiscoveryOrchestrator:
         results: list[ProviderResult] = []
         found: list[Resource] = []
         with ThreadPoolExecutor(max_workers=min(self.max_parallel, max(1, len(providers)))) as pool:
-            futures = {pool.submit(self.adapters[name].search, query, limit): name for name in providers}
+            futures = {pool.submit(self.adapters[name].search, provider_query(query, context.languages, name), limit): name for name in providers}
             for future in as_completed(futures):
                 name = futures[future]
                 try:
@@ -62,7 +63,7 @@ class DiscoveryOrchestrator:
                     "status": "not_assessed", "reason": "Security check skipped by request",
                     "sources_checked": [],
                 }
-        recommendations = self.ranking.rank(found, query, context_dict)
+        recommendations = self.ranking.rank(found, keywords(query), context_dict)
         if not providers:
             status = "failed"
         elif any(item.status != "completed" for item in results):
