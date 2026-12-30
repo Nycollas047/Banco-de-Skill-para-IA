@@ -472,6 +472,13 @@ def markdown(result: dict[str, Any], lang: str = "pt") -> str:
             lines.append("| " + " | ".join(cells) + " |")
         lines.append("")
         where = row.get("local_changes")
+        for patch in (where or {}).get("structure", []):
+            box = patch["box_pct"]
+            lines.append(
+                f"> Atenção: o detalhe {patch['what']} em {patch['screen_pct']:g}% da tela ({patch['where']}; caixa x {box[0]}-{box[0] + box[2]}%, y {box[1]}-{box[1] + box[3]}%). "
+                "Pode ser cenário que não carregou, névoa, luz que esmagou a área ou objeto que saiu: confira antes de culpar o shader." if pt
+                else f"> Warning: detail {'disappeared' if patch['what'] == 'sumiu' else 'appeared'} in {patch['screen_pct']:g}% of the screen (box x {box[0]}-{box[0] + box[2]}%, y {box[1]}-{box[1] + box[3]}%). "
+                "Scenery that did not load, fog, light that crushed the area or a removed object all do this: check before blaming the shader.")
         if where and where["measurable"]:
             from via.analyzers.local_change import sentence
 
