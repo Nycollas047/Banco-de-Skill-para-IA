@@ -23,7 +23,7 @@ Then follow [**Install and use**](docs/installation.en.md).
 | [`eco-code-ai`](skills/eco-code-ai/README.md) | Make software use fewer resources without losing quality | "Where does this code waste memory?" | 26 script tests, with a Python waste detector; command measurement needs Linux and bubblewrap |
 | [`intelligent-file-architect`](skills/intelligent-file-architect/README.md) | Organize and rename files, with a log and undo | "Show the plan to organize this folder" | 56 tests, on Linux. Protects code projects and accepts a content-based folder map. Touches only loose files (subfolders with `--recursive`); `undo` reverts the last run |
 | [`universal-development-resource-scout`](skills/universal-development-resource-scout/README.md) | Find and compare libraries and resources, downloading nothing | "Find a lightweight Rust image library" | 42 offline tests |
-| [`skill-pointer`](skills/skill-pointer/SKILL.md) | Know which skill to use in each phase and when to stop | "Which skills should I use for this project?" | Tested skill inventory; scenarios with no recorded results |
+| [`skill-pointer`](skills/skill-pointer/SKILL.md) | Know which skill to use in each phase and when to stop | "Which skills should I use for this project?" | Tested inventory and 24 scenarios with automatic scoring; not measured yet |
 
 ```
 skill-pointer (chooses)
