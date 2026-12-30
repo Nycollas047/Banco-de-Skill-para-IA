@@ -24,6 +24,7 @@ Then follow [**Install and use**](docs/installation.en.md).
 | [`intelligent-file-architect`](skills/intelligent-file-architect/README.md) | Organize and rename files, with a log and undo | "Show the plan to organize this folder" | 56 tests, on Linux. Protects code projects and accepts a content-based folder map. Touches only loose files (subfolders with `--recursive`); `undo` reverts the last run |
 | [`universal-development-resource-scout`](skills/universal-development-resource-scout/README.md) | Find and compare libraries and resources, downloading nothing | "Find a lightweight Rust image library" | 42 offline tests |
 | [`skill-pointer`](skills/skill-pointer/SKILL.md) | Know which skill to use in each phase and when to stop | "Which skills should I use for this project?" | Tested inventory. On 24 scenarios two models chose correctly with and without it ([results](skills/skill-pointer/evaluations/how-to-measure.md)) |
+| [`multi-screen-design`](skills/multi-screen-design/README.md) | Build for handhelds, TV, ultrawide, round screens and different panels | "Is my 1080p HUD readable on Steam Deck?" | 11 tests of the math and data. Not tested on real devices |
 
 ```
 skill-pointer (chooses)
@@ -31,7 +32,8 @@ skill-pointer (chooses)
  ├─▶ lexical-text-decomposer                text and code
  ├─▶ eco-code-ai                            performance and energy
  ├─▶ intelligent-file-architect             files and folders
- └─▶ universal-development-resource-scout   libraries and resources
+ ├─▶ universal-development-resource-scout   libraries and resources
+ └─▶ multi-screen-design                    screens, scaling and layout
 ```
 
 ## Folders
