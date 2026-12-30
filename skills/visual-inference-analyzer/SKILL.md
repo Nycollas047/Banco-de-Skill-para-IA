@@ -16,15 +16,15 @@ description: >-
 
 # Visual Inference Analyzer
 
-Version 5.13.0 · NumPy + Pillow, CPU only · measures pictures, video, audio and frame logs, and says what each figure cannot prove
+Version 5.14.0 · NumPy + Pillow, CPU only · measures pictures, video, audio and frame logs, and says what each figure cannot prove
 
-The tool measures; you look, think and explain. A wrong reading makes you change the wrong thing, so every step here exists because skipping it once cost somebody a correct result.
+The tool measures; you look, think and explain. A wrong reading makes you change the wrong thing.
 
 ## Start here
 
-**Quick question about one picture or pair?** Go to the table *Which tool*.
+**One picture or pair?** See *Which tool*.
 
-**More than one problem to fix, or several captures or changes** (a report, a game, a shader, a series)? Work inside an organised folder. It keeps the state in files, so a new chat or a smaller model can go on from the same point:
+**More than one problem to fix, or several captures or changes** (a report, a game, a shader, a series)? Work inside an organised folder. State lives in files, so a new chat or smaller model can resume:
 
 ```bash
 python3 scripts/workspace.py start analise-via --name "Meu jogo" --style low_poly --goal "o que a pessoa quer"
@@ -36,7 +36,7 @@ python3 scripts/workspace.py next analise-via      # prints ONE step, with the c
 3. Never invent the person's approval. Show them the plan, wait, and copy their words into the note.
 4. **Several problems?** Register every one before fixing any: `item analise-via add "P0: ..." "P1: ..."`. Fix, then `item ... fixed ID` and `item ... verify ID --proof FILE` (a file made after the fix). Optimizing? `protect` what must survive.
 5. **Before saying you finished**, run `finish analise-via` and paste its report. If it refuses, you have not finished. Code only, no pictures: `start ... --only-items`.
-6. Old captures scattered in many folders? `import analise-via antes=PASTA1 "nome da etapa"=PASTA2` copies them in; the originals stay.
+6. Captures scattered? `import analise-via antes=PASTA1 "nome da etapa"=PASTA2` copies them in; the originals stay.
 
 Details: [workspace.md](./references/workspace.md).
 
@@ -47,6 +47,7 @@ Details: [workspace.md](./references/workspace.md).
 | Look at one picture | `analyze_visual_inference.py IMG --style STYLE --answer` | [style profiles](./references/estudo/style_profiles.md) |
 | Compare before and after | `analyze_visual_inference.py --compare-dirs BEFORE AFTER --same-camera --out-dir DIR` | [comparing versions](./references/comparing_versions.md) |
 | Compare with rain, particles or a target look | add `--noise-dir BEFORE_AGAIN`, `--target-dir LOOK`, `--jobs 3` | same page |
+| New shader or setting: changes and cost | `--compare-dirs`, `--fps-compare OLD NEW`, `--noise-dir`, `--zoom-at x,y`, `--maps banding` | [home recipe](./references/comparing_versions.md) |
 | Change colors, light, fog | `analyze_visual_inference.py IMG [REFERENCE] --palette` (`--ignore-sky`) | [color guide](./references/color_guide.md) |
 | Art direction, ideas for a scene | `analyze_visual_inference.py IMG --suggest` | [art direction](./references/art_direction.md) |
 | "Something looks wrong and I can't say what" | order in [visual integration](./references/estudo/integracao_visual.md) | same page |
@@ -59,11 +60,11 @@ Details: [workspace.md](./references/workspace.md).
 | Audio | `analyze_visual_inference.py --audio FILE --answer` | [audio](./references/audio_analysis.md) |
 | Prompt, texture or check for an image generator; material maps (height and normal are estimates, roughness a guess) | `--scenelang`, `--texture`, `--texture-convert` | [scenes and textures](./references/scenes_and_textures.md) |
 | A video that shows the findings | `--replay-dir DIR` | [replay studio](./references/replay_studio.md) |
-| Know where to look in a long video | `--video CLIP --scan --out-dir DIR`: cuts, still-camera stretches (same framing marked), dark, frozen and pulsing parts, each stretch with its `--video-start`. Run it before `--panel` or `--regions`; check the `*_trechos.png` sheet | [video](./references/video_and_temporal.md) |
+| Know where to look in a long video | `--video CLIP --scan --out-dir DIR`: cuts, still-camera stretches, dark, frozen and pulsing parts, each stretch with its `--video-start`. Run it before `--panel` or `--regions`; check the `*_trechos.png` sheet. `--thumbnails`; scene medians: `--compare-segments` | [video](./references/video_and_temporal.md) |
 | See a map along a video, original on the left and map on the right | `--video CLIP --panel light_flow,binary_entropy --out-dir DIR` (or `all`). You cannot watch it: read the `*_quadros.png` sheet and the per-frame numbers in `*_painel.json`; add `--regions r.json` for a brightness graph of fixed regions; give the person the `.mp4`. A/B of two moments or two captures: add `--compare-start S` or `--compare-video FILE` | [video](./references/video_and_temporal.md) |
 | Any other option | `--help`, `--list-capabilities` | [full manual](./references/full_manual.md) |
 
-All scripts are in `scripts/`. Everything written about this skill is listed in [references/README.md](./references/README.md).
+Scripts: `scripts/`. Index: [references/README.md](./references/README.md).
 
 ## Rules that always hold
 

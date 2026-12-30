@@ -59,6 +59,12 @@ def test_one_color_capture_is_flagged_and_a_scene_is_not(tmp_path):
     assert "IMG-FLAT" not in alert_ids(save(tmp_path / "scene.png", landscape()))
 
 
+@pytest.mark.parametrize("level", [0.04, 0.08, 0.15, 0.3])
+def test_a_dark_scene_is_not_one_color(tmp_path, level):
+    """A night or a cave fits in a few levels of 255 and still holds a scene."""
+    assert "IMG-FLAT" not in alert_ids(save(tmp_path / "dark.png", dimmed(level)))
+
+
 def test_flat_art_declared_as_ui_is_not_flagged(tmp_path):
     flat = np.full((360, 640, 3), (240, 240, 240), dtype=np.uint8)
     flat[40:80, 40:300] = (20, 90, 200)

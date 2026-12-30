@@ -1,6 +1,6 @@
 **Português** · [English](via.en.md)
 
-# Guia da VIA (Visual Inference Analyzer) 5.13.0
+# Guia da VIA (Visual Inference Analyzer) 5.14.0
 
 [← Voltar ao catálogo](../README.md)
 
@@ -41,6 +41,11 @@ python scripts/analyze_visual_inference.py --list-capabilities
 | Uma imagem | `imagem.png --summary` | |
 | Antes e depois | `antes.png depois.png --same-camera` | mesma câmera |
 | Muitas cenas | `--compare-dirs antes/ depois/ --out-dir saida` | mesmos nomes de arquivo |
+| Frame time entre duas versões | `--fps-compare logs_antes/ logs_depois/` | 3 execuções de cada lado |
+| Ganho × mudança visual | `--compare-dirs ... --noise-dir antes2/ --fps-compare ...` | a versão antiga capturada duas vezes |
+| Cenas dentro de um vídeo | `--video antes.mp4 --compare-video depois.mp4 --compare-segments cenas.json --out-dir saida` | FFmpeg |
+| Miniaturas de um vídeo longo | `--video clipe.mp4 --scan --thumbnails --out-dir saida` | FFmpeg |
+| Ampliar um ponto ou ver as faixas de cor | `--zoom-at 40,60 --maps banding --out-dir saida` | |
 | Vídeo | `--video clipe.mp4` | FFmpeg |
 | HDR em vídeo | `--video clipe.mp4 --check-hdr` | FFmpeg; vídeo PQ ou HLG |
 | FPS e travadas | `--fps-csv log.csv` | log do PresentMon, CapFrameX ou MangoHud |

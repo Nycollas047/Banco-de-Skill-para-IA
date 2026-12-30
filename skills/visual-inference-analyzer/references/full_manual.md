@@ -258,6 +258,11 @@ Options the sections above do not mention, with the text of `--help`.
 | `--colormap` | Colormap for the luminance, edge_magnitude and edge_density maps (default: viridis). |
 | `--timestamps` | CSV with timestamp_ms, one row per frame in --frames. |
 | `--capture-meta` | Capture environment JSON, one per image, in order. |
+| `--answer-out` | Save the --answer view to this file (implies --answer; folders are created). |
+| `--compare-segments` | With --video (and --compare-video) and --out-dir: median, min and max per scene over the times in the file. |
+| `--fps-compare` | Compare frame times: each side is a log, or a folder of repeated runs. Alone, or with --compare-dirs. |
+| `--thumbnails` | With --scan and --out-dir: also a sheet of 24 frames spread over what was read, each with its time. |
+| `--zoom-at` | Point to magnify, in percent of the picture (repeatable, up to 6). Needs --out-dir. |
 | `--video-start` | Seconds to skip before the window. |
 | `--video-max-frames` | Frames in the window (3..3600, default 240). |
 | `--hdr-samples` | With --video and --check-hdr: frames read over the whole file (4..240). More frames find a shorter peak. |

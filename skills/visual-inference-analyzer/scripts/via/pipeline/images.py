@@ -124,6 +124,8 @@ def _prepare(
         "analysis_resolution": {"width": work_img.width, "height": work_img.height},
         "input_quality": input_quality,
     }
+    if input_quality.get("mostly_one_color"):
+        metrics["capture"] = {"one_color_pct": input_quality["dominant_color_pct"]}
     if rects:
         metrics["exclude_rects_pct"] = exclusion["exclude_rects_pct"]
         metrics["excluded_area_pct"] = exclusion["excluded_area_pct"]

@@ -136,7 +136,9 @@ def dominant_color_pct(rgb: np.ndarray) -> float:
     packed = (small[..., 0] >> 3) * 1024 + (small[..., 1] >> 3) * 32 + (small[..., 2] >> 3)
     mode = np.bincount(packed.ravel()).argmax()
     center = small[packed == mode].mean(axis=0)
-    return round(float((np.abs(small - center).max(axis=2) <= _SAME_COLOR).mean()) * 100.0, 1)
+    # In a dark picture a whole textured cave fits inside a few levels, so "the same color" shrinks with it.
+    tolerance = max(1.0, min(_SAME_COLOR, 0.08 * float(np.percentile(small.max(axis=2), 95.0))))
+    return round(float((np.abs(small - center).max(axis=2) <= tolerance).mean()) * 100.0, 1)
 
 
 def assess_input(

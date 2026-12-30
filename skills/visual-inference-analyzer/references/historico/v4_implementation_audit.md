@@ -691,3 +691,16 @@ jogo, nem com um modelo mais fraco usando a lista de itens.
 - Roteiro para testar jogo no Proton (`references/comparing_versions.md`).
 
 Não testado: a trava no Windows e em pasta de rede; o roteiro num computador com Proton.
+
+## Versão 5.14.0 — pendências das issues 1 a 3 (2026-12-30)
+
+- Avisos: captura de uma cor só (`IMG-FLAT`) e detalhe que sumiu ou apareceu entre duas capturas.
+- `--fps-compare` (execuções repetidas), bloco de orçamento com `--noise-dir`.
+- `--compare-segments`, `--scan --thumbnails`, `--zoom-at`, `--maps banding`, `--answer-out`.
+- `--capture-meta` no `--compare-dirs`, com `shader`, `shader_preset` e `world_seed`; resumo no topo do
+  `report.json`; entardecer comparado com a referência.
+- Antes de implementar, três itens listados como faltando já existiam (`COL-STRAY`, `--foliage`) e saíram da lista.
+- Testes dos cortes simulados: um filtro de mediana 5x5 não levanta alerta, só aparece nas figuras do par.
+
+Testado com material sintético; os dois avisos novos também em 240 quadros de quatro vídeos de jogo (dispararam
+só em menus, diálogos e caixas de texto). Limiares não validados com pessoas.

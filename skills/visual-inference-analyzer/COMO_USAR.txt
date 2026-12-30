@@ -1,5 +1,19 @@
 ================================================================================
-VISUAL INFERENCE ANALYZER v5.13.0 — GUIA PRATICO DE USO
+VISUAL INFERENCE ANALYZER v5.14.0 — GUIA PRATICO DE USO
+================================================================================
+NOVIDADES DA 5.14 - TESTE DE SHADER E DE VERSOES DE JOGO
+================================================================================
+a) Frame time entre duas versoes (cada lado: um log ou uma pasta de execucoes):
+    python3 scripts/analyze_visual_inference.py --fps-compare logs_antes logs_depois
+   Junto do --compare-dirs e do --noise-dir aparece o bloco "Orcamento".
+b) Aviso quando o detalhe some de uma area entre duas capturas, e quando a captura
+   e quase de uma cor so (tela de carregamento ou menu).
+c) --zoom-at x,y (ate 6 pontos) e --maps banding.
+d) --capture-meta antes.json --capture-meta depois.json tambem no --compare-dirs.
+e) Video: --compare-segments cenas.json e --scan --thumbnails.
+f) --answer-out arquivo.json; o report.json comeca com um resumo.
+Receita passo a passo: references/comparing_versions.md (Home recipe).
+
 ================================================================================
 NOVIDADES DA 5.13 - VARIOS AGENTES, COMPARACAO E PROTON
 ================================================================================
@@ -442,7 +456,7 @@ Para executar categorias especificas:
   pytest -v evaluations/stress/        # 4K, banners extremos, 8x8 e streaming
   pytest -v evaluations/calibration/   # Gabarito de regressao v2.1 (ondas 1 e 2)
 
-Resultado esperado na v5.13.0: nenhum teste falha. Sem FFmpeg, alguns testes de
+Resultado esperado na v5.14.0: nenhum teste falha. Sem FFmpeg, alguns testes de
 video e audio podem ser pulados.
 
 No GitHub (.github/workflows/via.yml) os testes rodam sozinhos a cada envio:

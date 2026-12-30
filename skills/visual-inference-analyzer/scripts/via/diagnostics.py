@@ -610,7 +610,7 @@ def build_diagnostics(
             category="input",
             hypothesis=(f"{quality['dominant_color_pct']:.0f}% of the picture is a single color: it may be a loading screen, "
                         "a menu, or a camera stuck inside an object. Check the capture before reading other figures."),
-            evidence_ids=[],
+            evidence_ids=["capture.one_color_pct"],
             alternatives=["A plain sky, fog, a wall seen up close or an intentional flat design."],
             base_conf=0.40,
             extra_caps=[],

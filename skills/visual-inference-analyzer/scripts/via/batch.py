@@ -445,10 +445,13 @@ def _frame_run(path: Path, source: str, process: str | None) -> dict[str, Any]:
         return {**run, "file": path.name, "declared": True}
     from via.analyzers.fps import analyze_fps_csv
 
-    found = analyze_fps_csv(path, source_hint=source, process=process)
+    samples: list[float] = []
+    found = analyze_fps_csv(path, source_hint=source, process=process, samples=samples)
     if found.get("status") != "ok":
         raise ValidationError("bad_frametime_log", f"{path.name}: {found.get('error')}")
     run = {k: found[k] for k in _FRAME_METRICS if found.get(k) is not None}
+    if samples:
+        run["frametime_p95_ms"] = round(float(np.percentile(samples, 95.0)), 3)
     if found.get("duration_s"):
         run["stutters_per_min"] = round(60.0 * found["stutter_count"] / found["duration_s"], 3)
     return {**run, "file": path.name, "declared": False, "duration_s": found.get("duration_s"),

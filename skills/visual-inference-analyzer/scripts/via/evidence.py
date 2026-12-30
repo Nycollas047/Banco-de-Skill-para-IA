@@ -31,6 +31,7 @@ _REGISTRY: dict[str, tuple[str, str, str | None, str]] = {
     "sharpness.blur_score": ("0-100", "edge transition width, local sharpness and HF ratio", "Heuristic softness; 15-22 is inconclusive.", "sharpness"),
     "sharpness.edge_transition_width_px": ("analysis px", "median width of strong-edge transitions", "Wider transitions mean softer edges.", "sharpness"),
     "sharpness.estimated_noise_sigma": ("0-1 luma", "Immerkaer 3x3 high-pass kernel, median absolute response, strong edges excluded", "Estimated grain standard deviation.", "noise"),
+    "capture.one_color_pct": ("%", "pixels within a few levels of the most frequent color", "A loading screen, menu or flat wall.", "preconditions"),
     "local_noise.noisy_tiles_pct": ("%", "32 px tiles whose variation sits almost only at pixel scale", "Grain in part of the frame, which the frame-wide median misses.", "noise"),
     "local_noise.lone_bright_px_per_mp": ("per megapixel", "pixels brighter than all 8 neighbours by over 0.20", "Candidate fireflies; stars, snow and glints count too.", "noise"),
     "color.unique_colors_count": ("count", "distinct RGB triples", "Depends on resolution and compression.", "color"),
@@ -135,13 +136,13 @@ _REGION_METRICS = {
 _CATEGORY_BY_SECTION = {
     "spatial": "detail", "photometric": "tone", "sharpness": "sharpness", "color": "color",
     "roi": "detail", "fidelity": "fidelity", "hdr": "hdr", "neutral_sample": "color",
-    "camera_exif": "metadata", "tone": "tone", "chroma": "color", "ssim": "fidelity", "vignette": "tone", "look": "tone", "look_change": "tone", "integrity": "preconditions", "structure": "detail", "local_noise": "noise", "edge": "detail", "frequency": "detail", "registration": "metadata", "preconditions": "metadata", "geometry": "metadata", "input": "metadata",
+    "camera_exif": "metadata", "tone": "tone", "chroma": "color", "ssim": "fidelity", "vignette": "tone", "look": "tone", "look_change": "tone", "integrity": "preconditions", "structure": "detail", "local_noise": "noise", "edge": "detail", "frequency": "detail", "registration": "metadata", "preconditions": "metadata", "geometry": "metadata", "input": "metadata", "capture": "preconditions",
 }
 
 _SECTION_SOURCE = {
     "sharpness": "oversharpening", "photometric": "tonal_and_light", "fidelity": "pixel_diff_vs_ref",
     "roi": "roi", "color": "color", "hdr": "hdr", "neutral_sample": "neutral_sample",
-    "camera_exif": "camera_exif", "edge": "edges", "integrity": "integrity", "structure": "structure", "local_noise": "local_noise",
+    "camera_exif": "camera_exif", "edge": "edges", "integrity": "integrity", "structure": "structure", "local_noise": "local_noise", "capture": "capture",
     "frequency": "frequency", "registration": "registration", "tone": "tone", "chroma": "chroma", "ssim": "ssim", "vignette": "vignette", "look": "look", "look_change": "look_change",
 }
 
