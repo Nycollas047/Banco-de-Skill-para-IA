@@ -602,6 +602,24 @@ def build_diagnostics(
             epistemic_status="measured",
         )
 
+    quality = metrics.get("input_quality") or {}
+    if quality.get("mostly_one_color") and style not in ("ui", "pixel_art"):
+        _add_diag(
+            diag_id="IMG-FLAT",
+            severity="P2",
+            category="input",
+            hypothesis=(f"{quality['dominant_color_pct']:.0f}% of the picture is a single color: it may be a loading screen, "
+                        "a menu, or a camera stuck inside an object. Check the capture before reading other figures."),
+            evidence_ids=["capture.one_color_pct"],
+            alternatives=["A plain sky, fog, a wall seen up close or an intentional flat design."],
+            base_conf=0.40,
+            extra_caps=[],
+            extra_limits=["The 80% line is uncalibrated."],
+            rec_domain="capture",
+            rec_action="Open the picture. If it is not the scene you meant, capture it again.",
+            rec_verify="The scene is visible and fills the frame.",
+        )
+
     # 0. Pair does not support per-pixel comparison (v3)
     pair = (diff or {}).get("comparability") or {}
     if pair and pair.get("verdict") != "comparable":
@@ -925,7 +943,8 @@ def build_diagnostics(
                     ],
                     rec_domain="visual_verification",
                     rec_action=(
-                        "Inspect the native 3x zoom_check crop BEFORE changing any sharpening setting; "
+                        "Inspect the native 3x zoom_check crop BEFORE changing any sharpening setting; if it is a game, "
+                        "capture the same shot with sharpening at 0 and compare. "
                         "only reduce sharpening/CAS if artificial double-edge bright/dark halos appear outside drawn or pixel-grid borders."
                     ),
                     rec_verify="Inspect native 3x zoom_check PNG at 100% scale to confirm or rule out sharpening halos.",

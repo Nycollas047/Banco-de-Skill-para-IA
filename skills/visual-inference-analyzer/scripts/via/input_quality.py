@@ -126,6 +126,21 @@ def _declared_color_space(path: Path) -> str:
     return "unknown"
 
 
+ONE_COLOR_PCT = 80.0  # uncalibrated: a loading screen holds more, an ordinary sky with ground holds less
+_SAME_COLOR = 6  # levels of 255 per channel
+
+
+def dominant_color_pct(rgb: np.ndarray) -> float:
+    """Share of the picture that is one and the same colour: loading screens, menus, a camera inside a block."""
+    small = rgb[::2, ::2].astype(np.int32)
+    packed = (small[..., 0] >> 3) * 1024 + (small[..., 1] >> 3) * 32 + (small[..., 2] >> 3)
+    mode = np.bincount(packed.ravel()).argmax()
+    center = small[packed == mode].mean(axis=0)
+    # In a dark picture a whole textured cave fits inside a few levels, so "the same color" shrinks with it.
+    tolerance = max(1.0, min(_SAME_COLOR, 0.08 * float(np.percentile(small.max(axis=2), 95.0))))
+    return round(float((np.abs(small - center).max(axis=2) <= tolerance).mean()) * 100.0, 1)
+
+
 def assess_input(
     path: Path,
     prep_meta: dict[str, Any],
@@ -144,6 +159,7 @@ def assess_input(
     hf = high_frequency_ratio(luma)
 
     empty = bool(np.percentile(luma, 99.9) < BLACK_PICTURE_LEVEL)
+    dominant = dominant_color_pct(np.asarray(region.convert("RGB"), dtype=np.uint8))
     lossy = bool(prep_meta.get("lossy_input", False))
     suspected_compression = bool(
         grid is not None and grid >= needed and support is not None and support >= BLOCK_GRID_SUPPORT
@@ -199,6 +215,8 @@ def assess_input(
         "two_px_pattern": pattern,
         "low_high_frequency_content": low_hf,
         "almost_black": empty,
+        "dominant_color_pct": dominant,
+        "mostly_one_color": bool(not empty and dominant >= ONE_COLOR_PCT),
         "declared_lossy_source": bool(prep_meta.get("declared_lossy_source")),
         "high_frequency_ratio": hf,
         "native_resolution": [native["width"], native["height"]],

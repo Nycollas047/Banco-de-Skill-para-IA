@@ -13,7 +13,7 @@ and, unless noted, run from the repository's top folder.
 
 ## 1. Download
 
-- **VIA 5.13.0:** download the [ready `.zip`](https://github.com/Nycollas047/Banco-de-Skill-para-IA/raw/main/downloads/visual-inference-analyzer-5.13.0.zip). No need to extract it before uploading to the Claude app.
+- **VIA 5.14.0:** download the [ready `.zip`](https://github.com/Nycollas047/Banco-de-Skill-para-IA/raw/main/downloads/visual-inference-analyzer-5.14.0.zip). No need to extract it before uploading to the Claude app.
 - **Another skill:** download the repository (`git clone` or **Code → Download ZIP**) and build the package:
 
 ```bash
@@ -40,7 +40,7 @@ Put the skill folder in `~/.claude/skills/` ([docs](https://code.claude.com/docs
 mkdir -p ~/.claude/skills
 cp -r skills/lexical-text-decomposer ~/.claude/skills/
 # or, with the downloaded .zip:
-unzip visual-inference-analyzer-5.13.0.zip -d ~/.claude/skills/
+unzip visual-inference-analyzer-5.14.0.zip -d ~/.claude/skills/
 ```
 
 On Windows the folder is `%USERPROFILE%\.claude\skills`; copy it with File Explorer.

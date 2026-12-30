@@ -15,7 +15,7 @@ from via.core import ValidationError
 FIELDS = (
     "game", "game_version", "build", "os", "kernel", "proton", "wine", "gpu", "cpu", "driver", "mesa",
     "time_of_day", "weather", "ground_wetness", "hud", "game_vignette", "exposure_settled", "camera_position",
-    "graphics_api", "resolution", "graphics_preset", "upscaler", "frame_generation", "captured_at", "capture_id",
+    "graphics_api", "resolution", "graphics_preset", "upscaler", "frame_generation", "shader", "shader_preset", "world_seed", "captured_at", "capture_id",
 )
 _IDENTITY = {"captured_at", "capture_id"}
 

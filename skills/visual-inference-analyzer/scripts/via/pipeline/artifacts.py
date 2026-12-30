@@ -29,7 +29,11 @@ def render_artifacts(ctx: ImageContext) -> None:
         render.render_heatmap(ctx.work_img, ctx.cells_matrix, metrics, path)
         artifacts["heatmap"] = str(path)
 
-    if "zoom_check" in maps:
+    if args.zoom_points:
+        path = target("zoom_check")
+        render.render_zoom_points(ctx.viewport_img, args.zoom_points, path)
+        artifacts["zoom_check"] = str(path)
+    elif "zoom_check" in maps:
         path = target("zoom_check")
         # Native cropped viewport (NOT downsampled work_img!)
         render.render_zoom_crop(ctx.viewport_img, metrics, path)
@@ -44,6 +48,11 @@ def render_artifacts(ctx: ImageContext) -> None:
         path = target("clipping")
         render.render_clipping(cache.luma_u8, metrics, path)
         artifacts["clipping"] = str(path)
+
+    if "banding" in maps and ctx.banding_mask is not None and "color" in metrics:
+        path = target("banding")
+        render.render_banding(ctx.work_img, ctx.banding_mask, metrics["color"], path)
+        artifacts["banding_map"] = str(path)
 
     if "sharpness" in maps:
         path = target("sharpness")

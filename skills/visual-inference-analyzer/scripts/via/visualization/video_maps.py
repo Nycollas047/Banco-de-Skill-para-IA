@@ -406,14 +406,14 @@ class CompareCanvas:
 _SHEET_LIMIT = 48
 
 
-def scan_sheet(thumbs: list[tuple[int, float, np.ndarray]], clock) -> Image.Image:
+def scan_sheet(thumbs: list[tuple[int, float, np.ndarray]], clock, title: str | None = None) -> Image.Image:
     """One small frame per still stretch, numbered as in the summary (the first 48)."""
     thumbs = thumbs[:_SHEET_LIMIT]
     height, width = thumbs[0][2].shape[:2]
     columns = min(4, len(thumbs))
     rows = (len(thumbs) + columns - 1) // columns
     # Without this line the sheet reads as a list of problems; a menu or a logo stands still and is in it.
-    title = "Trechos com a imagem parada: onde olhar, sem defeito apontado"
+    title = title or "Trechos com a imagem parada: onde olhar, sem defeito apontado"
     top = 22
     sheet = Image.new("RGB", (max(columns * (width + 8), int(ImageDraw.Draw(Image.new("RGB", (1, 1))).textlength(title)) + 8),
                               top + rows * (height + 22)), _PANEL_BG)

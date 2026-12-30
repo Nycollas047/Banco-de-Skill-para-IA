@@ -889,7 +889,13 @@ def run_scan(args: Any) -> dict[str, Any]:
     meter = FlashMeter()
     left_out: list[str] = []
     rects = exclusion_boxes(args, left_out)
+    wanted: set[int] = set()
+    if args.thumbnails and window:
+        wanted = {int(i) for i in np.linspace(0, min(len(window), SCAN_LIMIT) - 1, min(24, len(window)))}
+    spread: list[tuple[int, np.ndarray]] = []
     for index, rgb in enumerate(hold_areas(video_frames(args.video, info, size, args.video_start, SCAN_LIMIT), rects)):
+        if index in wanted:
+            spread.append((index, rgb.copy()))
         meter.add(rgb)
         luma = to_luma(rgb)
         is_cut = broke = False
@@ -1061,6 +1067,11 @@ def run_scan(args: Any) -> dict[str, Any]:
                 scan_sheet(thumbs, _clock), resolve_output_path(args.out_dir, f"{stem}_varredura_trechos.png", args.overwrite)
             )
             result["files"].append(str(sheet))
+        if spread:
+            every_frame = scan_sheet([(n + 1, seconds[i], f) for n, (i, f) in enumerate(spread)], _clock,
+                                     "Quadros ao longo do vídeo, com o tempo de cada um")
+            result["files"].append(str(atomic_save_png(
+                every_frame, resolve_output_path(args.out_dir, f"{stem}_varredura_miniaturas.png", args.overwrite))))
         record = resolve_output_path(args.out_dir, f"{stem}_varredura.json", args.overwrite)
         record.write_text(dumps_strict_json(result) + "\n", encoding="utf-8")
         result["files"].append(str(record))

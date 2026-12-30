@@ -71,7 +71,62 @@ def local_changes(before: np.ndarray, after: np.ndarray) -> dict[str, Any]:
             "_rank": float(np.abs(delta[rr, cc]).sum() + 0.3 * len(cells) * _COLOUR),
         })
     areas.sort(key=lambda v: -v.pop("_rank"))
-    return {"measurable": True, "changed_pct": round(100.0 * float((kind > 0).mean()), 1), "areas_found": len(areas), "areas": areas[:_LISTED]}
+    return {"measurable": True, "changed_pct": round(100.0 * float((kind > 0).mean()), 1), "areas_found": len(areas), "areas": areas[:_LISTED],
+            "structure": structure_changes(before, after)}
+
+
+_CELL = 8  # pixels of the reduced picture per cell side, to measure the detail inside a cell
+_DETAIL = 0.08  # contrast inside a cell relative to its brightness: below it the cell was already plain
+_GONE = 0.25  # share of that contrast left
+_AREA_PCT = 3.0  # smaller patches are particles, leaves, an item
+
+
+def _detail(rgb: np.ndarray) -> np.ndarray:
+    """Contrast inside each cell divided by its brightness, so that a darker picture keeps the same figure."""
+    rows = max(4, round(_COLS * rgb.shape[0] / rgb.shape[1]))
+    grey = Image.fromarray(rgb).convert("L").resize((_COLS * _CELL, rows * _CELL), Image.Resampling.BOX)
+    cells = (np.asarray(grey, dtype=np.float32) / 255.0).reshape(rows, _CELL, _COLS, _CELL)
+    return cells.std(axis=(1, 3)) / (cells.mean(axis=(1, 3)) + 0.05)
+
+
+def _patches(mask: np.ndarray) -> list[list[tuple[int, int]]]:
+    rows, cols = mask.shape
+    seen, found = np.zeros(mask.shape, bool), []
+    for r0, c0 in zip(*np.nonzero(mask)):
+        if seen[r0, c0]:
+            continue
+        stack, cells = [(r0, c0)], []
+        seen[r0, c0] = True
+        while stack:
+            r, c = stack.pop()
+            cells.append((r, c))
+            for r1, c1 in ((r - 1, c), (r + 1, c), (r, c - 1), (r, c + 1)):
+                if 0 <= r1 < rows and 0 <= c1 < cols and mask[r1, c1] and not seen[r1, c1]:
+                    seen[r1, c1] = True
+                    stack.append((r1, c1))
+        found.append(cells)
+    return found
+
+
+def structure_changes(before: np.ndarray, after: np.ndarray) -> list[dict[str, Any]]:
+    """Large patches whose detail disappeared or appeared: scenery not loaded, fog, crushed light, a removed object."""
+    if before.shape != after.shape:
+        return []
+    a, b = _detail(before), _detail(after)
+    out = []
+    for what, mask in (("sumiu", (a >= _DETAIL) & (b <= _GONE * a)), ("apareceu", (b >= _DETAIL) & (a <= _GONE * b))):
+        for cells in _patches(mask):
+            share = 100.0 * len(cells) / mask.size
+            if share < _AREA_PCT:
+                continue
+            rr, cc = np.array(cells).T
+            rows, cols = mask.shape
+            out.append({
+                "what": what, "screen_pct": round(share, 1), "where": _words((cc.mean() + 0.5) / cols, (rr.mean() + 0.5) / rows),
+                "box_pct": [round(100 * cc.min() / cols), round(100 * rr.min() / rows),
+                            round(100 * (cc.max() - cc.min() + 1) / cols), round(100 * (rr.max() - rr.min() + 1) / rows)],
+            })
+    return sorted(out, key=lambda v: -v["screen_pct"])[:_LISTED]
 
 
 def sentence(area: dict[str, Any]) -> str:

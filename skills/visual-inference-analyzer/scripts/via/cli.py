@@ -58,6 +58,7 @@ ALL_MAPS = (
     "roi",
     "before_after",
     "clipping",
+    "banding",
     "sharpness",
     "luminance",
     "edges",
@@ -411,6 +412,7 @@ def _build_parser() -> _StructuredArgumentParser:
         help="The images come from a lossy source (video frame, re-saved JPEG), whatever their file format.",
     )
     v3.add_argument("--capture-meta", type=Path, action="append", default=None, help="Capture environment JSON, one per image, in order.")
+    v3.add_argument("--answer-out", action=_Once, type=Path, default=None, help="Save the --answer view to this file (implies --answer; folders are created).")
     v4 = parser.add_argument_group("capabilities")
     v4.add_argument("--list-capabilities", action="store_true", help="Print every capability and its contract as JSON.")
     v4.add_argument("--plan", action="store_true", help="Print what would run and why, without opening any file.")
@@ -424,10 +426,26 @@ def _build_parser() -> _StructuredArgumentParser:
         "--foliage", action="store_true",
         help="You say the frame has leaf cutouts or pixel textures: a halo alert concentrated there becomes a check (P2).",
     )
+    shots.add_argument(
+        "--zoom-at", action="append", default=None, metavar="X,Y",
+        help="Point to magnify, in percent of the picture (repeatable, up to 6). Replaces the automatic zoom_check crop; needs --out-dir.",
+    )
     shots.add_argument("--scene", default=None, help="day|sunset|night|cave|underwater|rain: how to read alerts (with --compare-dirs, also a JSON file of name to scene).")
     shots.add_argument("--compare-dirs", action=_Once, nargs=2, type=Path, default=None, metavar=("BEFORE", "AFTER"), help="Compare two folders, files matched by name.")
     shots.add_argument("--auto-regions", action="store_true", help="With --compare-dirs: also report brightness and saturation per color area of the reference.")
     shots.add_argument("--diff-reports", action=_Once, nargs=2, type=Path, default=None, metavar=("OLD", "NEW"), help="Table of changes between two --report files.")
+    shots.add_argument(
+        "--thumbnails", action="store_true",
+        help="With --scan and --out-dir: also a sheet of 24 frames spread over what was read, each with its time.",
+    )
+    shots.add_argument(
+        "--compare-segments", action=_Once, type=Path, default=None, metavar="SCENES.json",
+        help="With --video (and --compare-video for the second one) and --out-dir: median, min and max per scene over the times in the file.",
+    )
+    shots.add_argument(
+        "--fps-compare", action=_Once, nargs=2, type=Path, default=None, metavar=("BEFORE", "AFTER"),
+        help="Compare frame times: each side is a log, or a folder of repeated runs. Alone, or with --compare-dirs.",
+    )
     shots.add_argument("--gpu-passes", action=_Once, type=Path, default=None, help="JSON with GPU time per pass, shown next to the comparison as declared telemetry.")
     shots.add_argument("--same-camera-only", action=_Once, default=None, metavar="NAMES", help="With --compare-dirs: comma-separated scenes whose camera you vouch for, instead of all of them.")
     shots.add_argument("--noise-dir", action=_Once, type=Path, default=None, metavar="DIR", help="With --compare-dirs: a second capture of the BEFORE version, same file names. Changes it also shows are marked as noise.")
@@ -656,7 +674,7 @@ def _run_panel(args: argparse.Namespace) -> int:
     return 0
 
 
-_SCAN_OPTIONS = {"scan", "video", "video_start", "exclude_rect", "out_dir", "overwrite", "json", "summary", "json_out"}
+_SCAN_OPTIONS = {"thumbnails", "scan", "video", "video_start", "exclude_rect", "out_dir", "overwrite", "json", "summary", "json_out"}
 
 
 def _run_scan(args: argparse.Namespace) -> int:
@@ -775,6 +793,7 @@ def _check_media_options(args: argparse.Namespace) -> None:
             ("--capture-meta", args.capture_meta is not None), ("--register", args.register is not None),
             ("--regions", args.regions is not None), ("--goals", args.goals is not None), ("--auto-align", args.auto_align),
             ("--crop", args.crop is not None), ("--exclude-rect", args.exclude_rect is not None and not takes_exclusion),
+            ("--zoom-at", args.zoom_at is not None),
             ("--roi", args.roi != "auto"), ("--neutral-sample", args.neutral_sample is not None),
             ("--check-hdr", args.check_hdr and args.video is None), ("--source-lossy", args.source_lossy), ("--same-camera", args.same_camera),
             ("--scene", args.scene is not None), ("--foliage", args.foliage), ("--suggest", args.suggest),
@@ -851,6 +870,8 @@ def _run_from_report(args: argparse.Namespace) -> int:
         result = answer(report, args.claims) if args.answer else verify(report, args.claims)
     except (AttributeError, KeyError, TypeError) as exc:  # right shape, wrong value types
         raise ValidationError("bad_report", f"{args.from_report.name} holds unexpected values: {exc!r}") from exc
+    if args.answer_out is not None:
+        atomic_write_json({"analysis_id": report.get("analysis_id"), **result}, args.answer_out)
     print(dumps_strict_json({"analysis_id": report.get("analysis_id"), **result}))
     return 0
 
@@ -1165,6 +1186,25 @@ _BATCH_ART = ("suggest", "mood", "subject", "export_lut")
 _BATCH_VALUES = ("crop", "style", "analysis_width", "grid", "align_mode", "max_megapixels", "lang")
 
 
+def _zoom_points(args: argparse.Namespace) -> list[tuple[float, float]]:
+    if args.zoom_at is None:
+        return []
+    if not args.images or args.out_dir is None or args.no_overlay:
+        raise ValidationError("unsupported_option", "--zoom-at needs an image and --out-dir, without --no-overlay.")
+    points = []
+    for text in args.zoom_at:
+        try:
+            x, y = (float(v) for v in text.split(","))
+        except ValueError:
+            raise ValidationError("bad_zoom_point", f"--zoom-at takes x,y in percent, not '{text}'.") from None
+        if not (0 <= x <= 100 and 0 <= y <= 100):
+            raise ValidationError("bad_zoom_point", f"--zoom-at is in percent, 0 to 100: '{text}'.")
+        points.append((x, y))
+    if len(points) > 6:
+        raise ValidationError("bad_zoom_point", "--zoom-at takes at most 6 points.")
+    return points
+
+
 def _folder_only(args: argparse.Namespace) -> list[str]:
     return [flag for flag, used in (("--noise-dir", args.noise_dir is not None), ("--target-dir", args.target_dir is not None),
                                     ("--jobs", args.jobs != 1)) if used]
@@ -1183,8 +1223,8 @@ def _run_batch(args: argparse.Namespace) -> int:
             ("--frames", args.frames is not None), ("--fps-csv", args.fps_csv is not None),
             ("--radiograph", args.radiograph is not None), ("--report", args.report is not None),
             ("--verify", args.verify is not None), ("--answer", args.answer), ("--json-out", args.json_out is not None),
-            ("--capture-meta", args.capture_meta is not None), ("--regions", args.regions is not None),
-            ("--maps", args.maps is not None),
+            ("--capture-meta", args.capture_meta is not None and bool(args.diff_reports)), ("--regions", args.regions is not None),
+            ("--maps", args.maps is not None), ("--zoom-at", args.zoom_at is not None),
         ) if used
     ]
     if args.diff_reports and args.analyzers not in (None, "all"):
@@ -1205,6 +1245,14 @@ def _run_batch(args: argparse.Namespace) -> int:
     if args.diff_reports and (used := _folder_only(args)):
         raise ValidationError("unsupported_option", f"{', '.join(used)} need --compare-dirs.")
     passes = load_passes(args.gpu_passes) if args.gpu_passes is not None else None
+    frametime = _frametimes(args)
+    environment = None
+    if args.compare_dirs and args.capture_meta is not None:
+        from via.environment import load_environment
+
+        if len(args.capture_meta) != 2:
+            raise ValidationError("capture_meta_count", "With --compare-dirs give two --capture-meta files: before, then after.")
+        environment = load_environment(args.capture_meta, 2)
     if args.diff_reports:
         result = batch.diff_reports(*args.diff_reports, same_camera=args.same_camera)
     else:
@@ -1222,8 +1270,67 @@ def _run_batch(args: argparse.Namespace) -> int:
         )
     if passes:
         result["gpu_passes"] = passes
+    if frametime:
+        result["frametime"] = frametime
+    if environment:
+        result["environment"] = environment
     batch.write_outputs(result, args.out_dir, args.json, args.lang)
     return 1 if result["errors"] and not result["scenes"] else 0
+
+
+def _frametimes(args: argparse.Namespace) -> dict[str, Any] | None:
+    if args.fps_compare is None:
+        return None
+    from via import batch
+
+    return batch.compare_frametimes(*args.fps_compare, source=args.fps_source, process=args.fps_process)
+
+
+def _run_segments(args: argparse.Namespace) -> int:
+    defaults = vars(_build_parser().parse_args([]))
+    allowed = {"compare_segments", "video", "compare_video", "out_dir", "overwrite", "lang", "json",
+               "exclude_rect", *_BATCH_VALUES, "auto_trim_bars", "foliage"}
+    extra = sorted(k for k, v in vars(args).items() if k not in allowed and v != defaults.get(k))
+    if extra:
+        flags = ", ".join("image inputs" if k == "images" else "--" + k.replace("_", "-") for k in extra)
+        raise ValidationError("unsupported_option", f"Not used with --compare-segments: {flags}.")
+    if args.video is None or args.out_dir is None:
+        raise ValidationError("missing_input", "--compare-segments needs --video and --out-dir.")
+    from via import batch
+    from via.core import resolve_output_path
+
+    passthrough = ["--" + n.replace("_", "-") for n in ("auto_trim_bars", "foliage") if getattr(args, n)]
+    for name in _BATCH_VALUES:
+        if getattr(args, name) != defaults[name]:
+            passthrough += ["--" + name.replace("_", "-"), str(getattr(args, name))]
+    for rect in args.exclude_rect or []:
+        passthrough += ["--exclude-rect", rect]
+    result = batch.compare_segments(
+        args.compare_segments, args.video, args.compare_video or args.video, out_dir=args.out_dir,
+        passthrough=passthrough, overwrite=args.overwrite,
+    )
+    text = batch.segments_markdown(result, args.lang)
+    table = resolve_output_path(args.out_dir, "segments.md", args.overwrite)
+    table.write_text(text, encoding="utf-8")
+    atomic_write_json(result, table.with_suffix(".json"))
+    print(dumps_strict_json(result) if args.json else text)
+    return 0
+
+
+def _run_fps_compare(args: argparse.Namespace) -> int:
+    defaults = vars(_build_parser().parse_args([]))
+    allowed = {"fps_compare", "fps_source", "fps_process", "lang", "json", "json_out", "overwrite"}
+    extra = sorted(k for k, v in vars(args).items() if k not in allowed and v != defaults.get(k))
+    if extra:
+        flags = ", ".join("image inputs" if k == "images" else "--" + k.replace("_", "-") for k in extra)
+        raise ValidationError("unsupported_option", f"--fps-compare runs alone or with --compare-dirs. Not used with it: {flags}.")
+    from via import batch
+
+    data = _frametimes(args)
+    if args.json_out is not None:
+        atomic_write_json(data, args.json_out)
+    print(dumps_strict_json(data) if args.json else "\n".join(batch.frametime_markdown(data, args.lang != "en")))
+    return 0
 
 
 def _run(args: argparse.Namespace) -> int:
@@ -1239,9 +1346,14 @@ def _run(args: argparse.Namespace) -> int:
             ("--compare-dirs", args.compare_dirs), ("--diff-reports", args.diff_reports), ("--replay-render", args.replay_render is not None),
             ("--palette", args.palette), ("--panel", args.panel is not None), ("--scan", args.scan),
             ("--from-report", args.from_report is not None), ("that scene or texture tool", _scene_tool(args) is not None),
+            ("--fps-compare", args.fps_compare is not None), ("--compare-segments", args.compare_segments is not None),
         ) if used]
         if runs:
             raise ValidationError("unsupported_option", f"--plan does not cover {', '.join(runs)}: run it without --plan.")
+    if args.compare_segments is not None:
+        return _run_segments(args)
+    if args.fps_compare is not None and not (args.compare_dirs or args.diff_reports):
+        return _run_fps_compare(args)
     if args.palette:
         from via.pipeline.palette import run_palette
 
@@ -1254,6 +1366,8 @@ def _run(args: argparse.Namespace) -> int:
         return _run_panel(args)
     if args.compare_start is not None or args.compare_video is not None:
         raise ValidationError("unsupported_option", "--compare-start and --compare-video need --panel.")
+    if args.thumbnails and not (args.scan and args.out_dir is not None):
+        raise ValidationError("unsupported_option", "--thumbnails needs --scan and --out-dir.")
     if args.scan:
         return _run_scan(args)
     bridge = _scene_tool(args)
@@ -1273,7 +1387,7 @@ def _run(args: argparse.Namespace) -> int:
                 if key in result and args.out_dir is None:
                     print(f"\n--- {key} ---\n{result[key]}")
         return 0
-    if args.fps_process is not None and args.fps_csv is None:
+    if args.fps_process is not None and args.fps_csv is None and args.fps_compare is None:
         raise ValidationError("unsupported_option", "--fps-process needs --fps-csv.")
     _check_replay(args)
     if args.replay_render is not None:
@@ -1314,6 +1428,8 @@ def _run(args: argparse.Namespace) -> int:
         args.mood_name = parse_mood(args.mood)
     if args.gpu_passes is not None and len(args.images) < 2:
         raise ValidationError("unsupported_option", "--gpu-passes needs two images or --compare-dirs.")
+    args.answer = args.answer or args.answer_out is not None
+    args.zoom_points = _zoom_points(args)
     args.claims = parse_claims(args.verify) if args.verify is not None else None
     if args.from_report is not None:
         return _run_from_report(args)
@@ -1451,6 +1567,7 @@ def _run(args: argparse.Namespace) -> int:
 
     if args.maps and "all" not in args.maps.lower():
         for present, maps_needed, wanted_option in (
+            ("color" in analyzers, {"banding"}, "the color analyzer (--analyzers all)"),
             ("edge" in analyzers, EDGE_MAPS, "the edge analyzer (--analyzers all,edge)"),
             ("frequency" in analyzers, FREQUENCY_MAPS, "the frequency analyzer (--analyzers all,frequency)"),
             ("tone" in analyzers, TONE_MAPS, "the tone analyzer (--analyzers all,tone)"),

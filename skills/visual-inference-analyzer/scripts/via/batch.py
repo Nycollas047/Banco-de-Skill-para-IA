@@ -15,6 +15,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
 from via.core import ValidationError, atomic_write_json, dumps_strict_json, ensure_not_input
 from via.evidence_verifier import load_report
 
@@ -416,6 +418,254 @@ def _number(value: float | None, signed: bool = False) -> str:
     return f"{value:+.3f}" if signed else f"{value:.3f}"
 
 
+# key -> (Portuguese, English). Which way is better is said in the label, never judged in the table.
+_FRAME_METRICS = {
+    "median_frametime_ms": ("Frame time mediano (ms)", "Median frame time (ms)"),
+    "frametime_p95_ms": ("Frame time P95 (ms)", "P95 frame time (ms)"),
+    "frametime_p99_ms": ("Frame time P99 (ms)", "P99 frame time (ms)"),
+    "avg_fps": ("FPS médio", "Average FPS"),
+    "fps_1_pct_low": ("FPS 1% low (percentil)", "1% low FPS (percentile)"),
+    "stutters_per_min": ("Engasgos por minuto", "Stutters per minute"),
+    "uneven_pacing_pct": ("Quadros com ritmo irregular (%)", "Unevenly paced frames (%)"),
+    "gpu_p50_ms": ("GPU mediana (ms, declarado)", "Median GPU (ms, declared)"),
+    "cpu_p50_ms": ("CPU mediana (ms, declarado)", "Median CPU (ms, declared)"),
+}
+
+
+def _frame_run(path: Path, source: str, process: str | None) -> dict[str, Any]:
+    """One run: a frametime log, or a small JSON summary that another tool measured (kept as declared)."""
+    if path.suffix.lower() == ".json":
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            run = {k: float(data[k]) for k in _FRAME_METRICS if k in data}
+        except (OSError, ValueError, TypeError) as exc:
+            raise ValidationError("bad_frametime_log", f"{path.name}: {exc}") from exc
+        if not run:
+            raise ValidationError("bad_frametime_log", f"{path.name} has none of: {', '.join(_FRAME_METRICS)}.")
+        return {**run, "file": path.name, "declared": True}
+    from via.analyzers.fps import analyze_fps_csv
+
+    samples: list[float] = []
+    found = analyze_fps_csv(path, source_hint=source, process=process, samples=samples)
+    if found.get("status") != "ok":
+        raise ValidationError("bad_frametime_log", f"{path.name}: {found.get('error')}")
+    run = {k: found[k] for k in _FRAME_METRICS if found.get(k) is not None}
+    if samples:
+        run["frametime_p95_ms"] = round(float(np.percentile(samples, 95.0)), 3)
+    if found.get("duration_s"):
+        run["stutters_per_min"] = round(60.0 * found["stutter_count"] / found["duration_s"], 3)
+    return {**run, "file": path.name, "declared": False, "duration_s": found.get("duration_s"),
+            "format": found.get("detected_format"), "locked_hz": found.get("locked_to_refresh_hz"),
+            "warnings": found.get("warnings", [])}
+
+
+def _frame_side(path: Path, source: str, process: str | None) -> list[dict[str, Any]]:
+    if path.is_dir():
+        files = sorted(f for f in path.iterdir() if f.suffix.lower() in (".csv", ".json") and not f.stem.lower().endswith("_summary"))
+        if not files:
+            raise ValidationError("no_matching_files", f"No .csv or .json run in {path}.")
+    elif path.is_file():
+        files = [path]
+    else:
+        raise ValidationError("missing_input", f"No such file or folder: {path}")
+    return [_frame_run(f, source, process) for f in files]
+
+
+def compare_frametimes(before: Path, after: Path, *, source: str = "auto", process: str | None = None) -> dict[str, Any]:
+    """Runs of one side against runs of the other. Each side is a file, or a folder of repeated runs."""
+    a, b = _frame_side(before, source, process), _frame_side(after, source, process)
+    rows = {}
+    for key in _FRAME_METRICS:
+        x, y = [r[key] for r in a if key in r], [r[key] for r in b if key in r]
+        if not x or not y:
+            continue
+        first, second = float(np.median(x)), float(np.median(y))
+        if min(len(x), len(y)) < 2:
+            state = "no_repeat"
+        else:
+            state = "outside_runs" if min(y) > max(x) or max(y) < min(x) else "inside_runs"
+        rows[key] = {"before": round(first, 3), "after": round(second, 3), "delta": round(second - first, 3),
+                     "delta_pct": round(100.0 * (second - first) / first, 1) if first else None,
+                     "before_range": [min(x), max(x)], "after_range": [min(y), max(y)], "state": state}
+    warnings = []
+    durations = [r["duration_s"] for r in a + b if r.get("duration_s")]
+    if durations and max(durations) > 1.25 * min(durations):
+        warnings.append("durations_differ")
+    if any(r.get("locked_hz") for r in a + b):
+        warnings.append("capped")
+    if any(r["declared"] for r in a + b):
+        warnings.append("declared")
+    return {"runs_before": len(a), "runs_after": len(b), "metrics": rows, "warnings": warnings, "runs": {"before": a, "after": b}}
+
+
+_FRAME_WARNINGS = {
+    "durations_differ": ("As execuções têm durações bem diferentes: confira se é o mesmo trecho.",
+                         "Run lengths differ a lot: check that they cover the same stretch."),
+    "capped": ("Há execução presa ao limite da tela: o ganho real pode estar escondido.",
+               "A run is locked to the refresh rate: a real gain may be hidden."),
+    "declared": ("Há valores declarados em JSON, não medidos pela VIA.", "Some figures were declared in JSON, not measured by VIA."),
+}
+
+
+def frametime_markdown(data: dict[str, Any], pt: bool) -> list[str]:
+    col = 0 if pt else 1
+    states = {
+        "no_repeat": ("uma execução só: não dá para saber a variação", "single run: variation unknown"),
+        "outside_runs": ("fora da faixa das execuções", "outside the range of the runs"),
+        "inside_runs": ("dentro da variação entre execuções", "inside run-to-run variation"),
+    }
+    lines = ["## Desempenho (frame time)" if pt else "## Performance (frame time)", "",
+             (f"Execuções: {data['runs_before']} antes, {data['runs_after']} depois. Valor = mediana das execuções." if pt
+              else f"Runs: {data['runs_before']} before, {data['runs_after']} after. Value = median of the runs."), "",
+             "| Medida | Antes | Depois | Diferença | Leitura |" if pt else "| Measure | Before | After | Change | Reading |",
+             "|---|---|---|---|---|"]
+    for key, row in data["metrics"].items():
+        pct = "" if row["delta_pct"] is None else f" ({row['delta_pct']:+g}%)"
+        lines.append(f"| {_FRAME_METRICS[key][col]} | {row['before']:g} | {row['after']:g} | {row['delta']:+g}{pct} | {states[row['state']][col]} |")
+    lines.append("")
+    lines += [f"> {_FRAME_WARNINGS[w][col]}" for w in data["warnings"]]
+    lines.append("> Frame time menor é melhor; FPS maior é melhor. Faça 3 execuções de cada lado, com o mesmo percurso." if pt
+                 else "> Lower frame time is better; higher FPS is better. Record 3 runs per side over the same route.")
+    return lines + [""]
+
+
+def _segment_times(path: Path) -> dict[str, dict[str, list[float]]]:
+    """``{"cave": {"before": [12.5, 14], "after": [40, 41.5]}}``: seconds in each video."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        assert isinstance(data, dict) and data
+        out = {}
+        for name, sides in data.items():
+            out[str(name)] = {side: [float(t) for t in sides[side]] for side in ("before", "after")}
+            assert all(1 <= len(v) <= 12 and all(0 <= t < 1e7 for t in v) for v in out[str(name)].values())
+    except (OSError, ValueError, TypeError, KeyError, AssertionError) as exc:
+        raise ValidationError(
+            "bad_segments", f'{path.name}: expected {{"scene": {{"before": [seconds], "after": [seconds]}}}}, 1 to 12 times a side. {exc}'
+        ) from exc
+    return out
+
+
+def compare_segments(
+    spec: Path, video_a: Path, video_b: Path, *, out_dir: Path, passthrough: list[str], overwrite: bool = False,
+) -> dict[str, Any]:
+    """Median, lowest and highest figure over the chosen frames of each scene, plus a sheet to check them."""
+    from PIL import Image, ImageDraw
+
+    from via.analyzers.media_probe import probe_video
+    from via.cli import main
+    from via.core import atomic_save_png, resolve_output_path
+    from via.pipeline.video import video_frames
+
+    scenes = _segment_times(spec)
+    videos = {"before": video_a, "after": video_b}
+    info = {side: probe_video(path) for side, path in videos.items()}
+    out_dir.mkdir(parents=True, exist_ok=True)
+    result: dict[str, Any] = {"mode": "video_segments", "before": video_a.name, "after": video_b.name, "scenes": {}}
+    thumbs: list[tuple[str, list[tuple[float, Image.Image]]]] = []
+    with tempfile.TemporaryDirectory() as temp:
+        for number, (name, sides) in enumerate(scenes.items()):
+            scene: dict[str, Any] = {}
+            for side, times in sides.items():
+                width = min(1280, info[side]["width"])
+                size = (width, max(1, round(info[side]["height"] * width / info[side]["width"])))
+                values: dict[str, list[float]] = {}
+                alerts: dict[str, int] = {}
+                row: list[tuple[float, Image.Image]] = []
+                for index, second in enumerate(times):
+                    frame = next(iter(video_frames(videos[side], info[side], size, second, 1)), None)
+                    if frame is None:
+                        raise ValidationError("bad_segments", f"{videos[side].name} has no frame at {second:g} s.")
+                    picture = Image.fromarray(frame)
+                    image_path = Path(temp) / f"{number}_{side}_{index}.png"
+                    picture.save(image_path)
+                    report_path = image_path.with_suffix(".json")
+                    printed = io.StringIO()
+                    with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(printed):
+                        code = main([str(image_path), "--source-lossy", "--analyzers", "all,tone,chroma,vignette",
+                                     "--report", str(report_path), "--summary", "--no-overlay", *passthrough])
+                    if code != 0:
+                        raise ValidationError("bad_segments", printed.getvalue().strip()[-400:])
+                    report = load_report(report_path)
+                    for key, value in _values(report, "img1").items():
+                        values.setdefault(key, []).append(value)
+                    for alert in _alerts(report, "img1"):
+                        alerts[alert] = alerts.get(alert, 0) + 1
+                    picture.thumbnail((240, 240))
+                    row.append((second, picture))
+                thumbs.append((f"{name} / {side}", row))
+                scene[side] = {
+                    "frames": len(times), "alerts": alerts,
+                    "metrics": {k: {"median": round(float(np.median(v)), 4), "min": min(v), "max": max(v), "frames": len(v)}
+                                for k, v in values.items()},
+                }
+            result["scenes"][name] = scene
+    cell_w, cell_h = 248, max(t.height for _, row in thumbs for _, t in row) + 34
+    sheet = Image.new("RGB", (cell_w * max(len(row) for _, row in thumbs) + 8, cell_h * len(thumbs) + 4), (15, 23, 42))
+    draw = ImageDraw.Draw(sheet)
+    for y, (label, row) in enumerate(thumbs):
+        draw.text((8, y * cell_h + 4), label, fill=(226, 232, 240))
+        for x, (second, thumb) in enumerate(row):
+            sheet.paste(thumb, (x * cell_w + 8, y * cell_h + 18))
+            draw.text((x * cell_w + 8, y * cell_h + 20 + thumb.height), f"{second:g} s", fill=(148, 163, 184))
+    result["sheet"] = str(atomic_save_png(sheet, resolve_output_path(out_dir, "segments_frames.png", overwrite)))
+    return result
+
+
+def segments_markdown(result: dict[str, Any], lang: str = "pt") -> str:
+    pt = lang != "en"
+    col = 0 if pt else 1
+    lines = ["# Trechos de vídeo" if pt else "# Video segments", "",
+             ("> Confira primeiro a folha de quadros: se um quadro não for da cena, os números dela não valem." if pt
+              else "> Check the frame sheet first: a frame from another place spoils the figures of that scene."), ""]
+    for name, scene in result["scenes"].items():
+        a, b = scene["before"], scene["after"]
+        lines += [f"## {name}", "",
+                  f"| {'Medida' if pt else 'Measure'} | {'Antes' if pt else 'Before'}: mediana (mín–máx) | {'Depois' if pt else 'After'}: mediana (mín–máx) | {'Leitura' if pt else 'Reading'} |",
+                  "|---|---|---|---|"]
+        for key, labels in METRICS.items():
+            x, y = a["metrics"].get(key), b["metrics"].get(key)
+            if not x or not y:
+                continue
+            if min(x["frames"], y["frames"]) < 3:
+                reading = "poucos quadros (use 3 ou mais)" if pt else "too few frames (use 3 or more)"
+            elif y["min"] > x["max"] or y["max"] < x["min"]:
+                reading = "faixas separadas" if pt else "ranges apart"
+            else:
+                reading = "faixas se sobrepõem: não concluir" if pt else "ranges overlap: do not conclude"
+            cells = " | ".join(f"{v['median']:g} ({v['min']:g}–{v['max']:g})" for v in (x, y))
+            lines.append(f"| {labels[col]} | {cells} | {reading} |")
+        for label, side in (("Alertas antes" if pt else "Alerts before", a), ("Alertas depois" if pt else "Alerts after", b)):
+            if side["alerts"]:
+                lines.append(f"- {label}: " + ", ".join(f"{k} ({n}/{side['frames']})" for k, n in sorted(side["alerts"].items())))
+        lines.append("")
+    lines.append("Quadros de vídeo trazem compressão; os números são medições da imagem, não nota de qualidade." if pt
+                 else "Video frames carry compression; the figures measure the picture, they do not grade it.")
+    return "\n".join(lines) + "\n"
+
+
+def budget_markdown(result: dict[str, Any], pt: bool) -> list[str]:
+    """What was gained against what changed. Only with frame times and a repeat of the reference (--noise-dir)."""
+    cost = (result.get("frametime") or {}).get("metrics", {}).get("median_frametime_ms")
+    if not cost or not result.get("noise_dir"):
+        return []
+    col = 0 if pt else 1
+    state = {"no_repeat": ("uma execução só", "single run"), "outside_runs": ("fora da variação", "outside the runs"),
+             "inside_runs": ("dentro da variação", "inside the runs")}[cost["state"]][col]
+    lines = ["## Orçamento: ganho e mudança visual" if pt else "## Budget: gain and visual change", "",
+             (f"- Frame time mediano: {cost['delta']:+g} ms ({state}); negativo = mais rápido." if pt
+              else f"- Median frame time: {cost['delta']:+g} ms ({state}); negative = faster.")]
+    for row in result["scenes"]:
+        above = [METRICS[k][col] for k, m in row["metrics"].items() if m.get("delta") and m.get("within_noise") is False]
+        checked = any("within_noise" in m for m in row["metrics"].values())
+        found = ", ".join(above) if above else ("nada acima do ruído" if pt else "nothing above noise")
+        if not checked:
+            found = "sem repetição válida desta cena" if pt else "no valid repeat of this scene"
+        lines.append(f"- {row['scene']}: {found}")
+    lines.append("> Medidas iguais não provam que o olho não vê diferença: confira as imagens lado a lado." if pt
+                 else "> Equal figures do not prove the eye sees no difference: check the pictures side by side.")
+    return lines + [""]
+
+
 def markdown(result: dict[str, Any], lang: str = "pt") -> str:
     """A table a person can read, one block per scene."""
     pt = lang != "en"
@@ -429,6 +679,7 @@ def markdown(result: dict[str, Any], lang: str = "pt") -> str:
             said = ("> Você declarou que a câmera é a mesma. A ferramenta não conferiu isso." if pt
                     else "> Same camera was declared by you; the tool did not check it.")
         lines += [said, ""]
+    lines += budget_markdown(result, pt)
     for row in result["scenes"]:
         lines.append(f"## {row['scene']}")
         if row["comparability"]:
@@ -472,6 +723,13 @@ def markdown(result: dict[str, Any], lang: str = "pt") -> str:
             lines.append("| " + " | ".join(cells) + " |")
         lines.append("")
         where = row.get("local_changes")
+        for patch in (where or {}).get("structure", []):
+            box = patch["box_pct"]
+            lines.append(
+                f"> Atenção: o detalhe {patch['what']} em {patch['screen_pct']:g}% da tela ({patch['where']}; caixa x {box[0]}-{box[0] + box[2]}%, y {box[1]}-{box[1] + box[3]}%). "
+                "Pode ser cenário que não carregou, névoa, luz que esmagou a área ou objeto que saiu: confira antes de culpar o shader." if pt
+                else f"> Warning: detail {'disappeared' if patch['what'] == 'sumiu' else 'appeared'} in {patch['screen_pct']:g}% of the screen (box x {box[0]}-{box[0] + box[2]}%, y {box[1]}-{box[1] + box[3]}%). "
+                "Scenery that did not load, fog, light that crushed the area or a removed object all do this: check before blaming the shader.")
         if where and where["measurable"]:
             from via.analyzers.local_change import sentence
 
@@ -527,6 +785,22 @@ def markdown(result: dict[str, Any], lang: str = "pt") -> str:
                 what = ("brilho" if region["metric"] == "luma_mean" else "saturação") if pt else region["metric"]
                 lines.append(f"- {region['region']}: {what} {region['delta']:+.3f}")
         lines.append("")
+    for found in (result.get("environment") or {}).get("comparisons", []):
+        lines += ["## Condições de captura (declaradas)" if pt else "## Capture conditions (declared)", ""]
+        lines += [f"- {key}: {was} → {now}" for key, (was, now) in found["changed"].items()]
+        if found["recorded_on_one_side_only"]:
+            lines.append(("- Anotado só de um lado: " if pt else "- Recorded on one side only: ") + ", ".join(found["recorded_on_one_side_only"]))
+        if found["verdict"] == "several_variables_changed":
+            lines.append("> Mais de uma coisa mudou: não dá para atribuir a diferença a uma só." if pt
+                         else "> More than one thing changed: the difference cannot be put down to one of them.")
+        elif found["verdict"] == "no_recorded_change":
+            lines.append("- Nenhuma diferença anotada." if pt else "- No recorded difference.")
+        if result["environment"]["ignored_fields"]:
+            lines.append(("- Campos ignorados (nome desconhecido): " if pt else "- Ignored fields (unknown name): ")
+                         + ", ".join(result["environment"]["ignored_fields"]))
+        lines.append("")
+    if result.get("frametime"):
+        lines += frametime_markdown(result["frametime"], pt)
     passes = result.get("gpu_passes")
     if passes:
         tables = ([("Geral" if pt else "Overall", passes["overall"])] if "overall" in passes else []) + list(passes.get("scenes", {}).items())

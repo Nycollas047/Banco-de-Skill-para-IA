@@ -34,7 +34,11 @@ own memory (see performance.md); 3 processes took 52 s against 95 s for 21 pairs
   It cannot tell the game's vignette from one edited in the shader.
 - **Small spots of a foreign color.** Raw blue rain splashes, 0.5% of an olive scene, moved no average. `COL-STRAY`
   lists where to look. Stained glass and glowing blocks raise it as well.
-- **Scenery that did not load** is still not detected. Compare the pictures by eye.
+- **Scenery that did not load.** A patch of 3% of the screen or more that lost (or gained) its detail is now named
+  with its box. Fog, light that crushed the area and a removed object look the same, so it asks you to check. A chunk
+  replaced by other detailed scenery is not noticed.
+- **Loading screen or menu captured by mistake.** `IMG-FLAT` flags a picture that is 80% one color. A night sky or a
+  wall seen up close can raise it too.
 
 A difference is left blank when the pair is `not_matched` or `insufficient_data`.
 
@@ -55,12 +59,49 @@ Per version to compare (for example two Proton versions), same scene, same setti
 VIA cannot say which layer (Proton, DXVK, VKD3D-Proton, driver or game) caused a difference. Not tried on a
 machine running Proton; the log parser is tested with files in the MangoHud format.
 
+## Home recipe: a new shader or graphics setting
+
+1. Pick 4 to 6 places (day, dusk, night, cave, rain, water). Fix world seed, position, camera, time and weather.
+2. Capture PNG with the old version **twice** (folders `old/` and `old2/`), then once with the new one (`new/`), with
+   the same file names. Hide the HUD or use `--exclude-rect`.
+3. Record 3 frametime logs per version over the same route (`logs_old/`, `logs_new/`). With Minecraft Java, F3 numbers
+   are not a log: use MangoHud, PresentMon or CapFrameX.
+4. Run:
+   `--compare-dirs old/ new/ --noise-dir old2/ --same-camera --fps-compare logs_old/ logs_new/ --out-dir out/`
+5. Read the budget block first, then *Onde mudou* and the `before_after` pictures. **Open the pictures.**
+6. Look closer with `--zoom-at x,y` (up to 6 points) and `--maps banding` on a single picture.
+7. Change one thing at a time. Keep the old version.
+
+## Frame times between versions
+
+`--fps-compare OLD NEW`: each side is one log or a folder of runs (`*_summary.csv` is skipped). It reports median,
+P95, P99, average FPS, 1% low, stutters per minute and uneven pacing, as the median of the runs. "Outside the range of
+the runs" means no run of one side reaches the other; with two or three runs that is a hint, not statistics. With one
+run a side the variation is unknown and the table says so. A `.json` with the same keys (also `gpu_p50_ms`,
+`cpu_p50_ms`) is accepted as a run and marked as declared. It runs alone or with `--compare-dirs`; the budget block
+needs `--noise-dir` too.
+
+## Video scenes
+
+`--compare-segments scenes.json --video old.mp4 --compare-video new.mp4 --out-dir out/`, with
+`{"cave": {"before": [12, 14, 16], "after": [40, 42, 44]}}` (seconds). Gives median, lowest and highest per scene and
+`segments_frames.png`: **check that every frame belongs to its scene** before quoting a figure. Ranges that overlap
+support no conclusion. Video frames carry compression. `--scan --thumbnails` gives 24 frames across a video, with
+times, to choose them (it reads at most the scan limit; a longer file needs `--video-start`).
+
+## What the simulated cuts showed
+
+Automated tests apply, to one synthetic scene: render scale 77% and 50%, 50% plus sharpening, grain, median 5x5,
+brightness +10%, 5 bits per channel, blur of half the frame, lifted shadows and an identical control. Each moves at
+least one figure. **A median 5x5 (strong denoise) raised no alert**: only the pair figures show it. So no new alert
+does not mean no loss. Thresholds were not checked with people.
+
 ## What the caller declares
 
 | Option | Declares | Effect | Never does |
 |---|---|---|---|
 | `--same-camera` | the camera did not move | whole-frame color, tone and vignette changes are computed for a `not_matched` pair | release SSIM, per-pixel color or detail-loss conclusions; VIA does not check the camera |
-| `--scene day\|sunset\|night\|cave\|underwater\|rain` | what the scene should be | `PHO-FLAT` drops to P2 at night, in caves, under water and in rain; a sunset that is cool on average, or muted with under 15% of its color between red and yellow, raises `SCN-SUNSET-COOL` | remove an alert; `PHO-CRUSH` keeps its severity |
+| `--scene day\|sunset\|night\|cave\|underwater\|rain` | what the scene should be | `PHO-FLAT` drops to P2 at night, in caves, under water and in rain; a sunset that is cool on average, or muted with under 15% of its color between red and yellow, raises `SCN-SUNSET-COOL` (in a pair, not for a second image as warm and saturated as the first) | remove an alert; `PHO-CRUSH` keeps its severity |
 | `--foliage` | leaf cutouts or pixel textures are in frame | a halo alert that sits mostly in dense texture becomes a P2 check | tell real sharpening apart from cutouts |
 | `--gpu-passes file.json` | GPU time per pass | a table of milliseconds next to the comparison | measure cost, or assign a visual change to a pass |
 
@@ -94,5 +135,6 @@ same pixels to both. They are not sky, water or vegetation recognition. To name 
 ## Capture checklist
 
 Same for both sides: `time_of_day`, `weather`, `ground_wetness`, `camera_position`, `hud`, `game_vignette`,
-`exposure_settled` (wait for auto exposure), `resolution`, `graphics_preset`. Put them in a JSON file per image
-and pass `--capture-meta a.json --capture-meta b.json`: changed variables are listed.
+`exposure_settled` (wait for auto exposure), `resolution`, `graphics_preset`, `shader`, `shader_preset`,
+`world_seed`. Put them in a JSON file per image and pass `--capture-meta a.json --capture-meta b.json`: changed
+variables are listed. With `--compare-dirs` the two files describe the BEFORE and AFTER folders.

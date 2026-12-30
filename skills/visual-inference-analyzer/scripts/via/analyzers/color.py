@@ -669,6 +669,7 @@ def analyze_color(
     is_lossy_source: bool = False,
     exclude_mask: np.ndarray | None = None,
     top_k: int = 6,
+    mask_out: list | None = None,
 ) -> dict[str, Any]:
     """Analyze exact unique colors, perceptual dominant palette, and gradient banding.
 
@@ -797,6 +798,8 @@ def analyze_color(
     staircase_pct, staircase_step, staircase_level = staircase(rgb, valid_mask)
     enough = bool(banding_region_pct >= 5.0 and step_edge_px >= min_steps_required)
     banding_detected = enough and staircase_pct >= STAIRCASE_MIN_PCT
+    if mask_out is not None:
+        mask_out.append(combined_region)
 
     return {
         "unique_colors_count": int(unique_count),

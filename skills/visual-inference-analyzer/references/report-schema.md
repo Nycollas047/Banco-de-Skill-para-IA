@@ -18,6 +18,7 @@ Agents should read `--summary` first and `--query` what they need.
 | `diagnostics[]` (L4) | hypothesis, severity, `evidence`, alternatives, `applied_limits`, `heuristic_score` |
 | `recommendations[]` (L5) | action and verification, tied to a diagnosis and its evidence |
 | `comparisons[]` | `comparability` verdict and the 3 most different regions |
+| `summary` | first block: data status, input flags, comparability, diagnoses with severity, key measurements and how many are reliable |
 | `environment` | capture sidecars and what changed between them (`--capture-meta`) |
 | `limitations[]`, `artifacts[]` | everything that limits or illustrates the above |
 | `unresolved_evidence[]` | evidence ids that could not be matched; expected to be empty |
@@ -76,7 +77,8 @@ and the output starts with `answer_contract`. `--answer` returns, in this order:
 ```json
 {"game": "", "game_version": "", "build": "", "os": "", "kernel": "", "proton": "", "wine": "",
  "gpu": "", "cpu": "", "driver": "", "mesa": "", "graphics_api": "", "resolution": "",
- "graphics_preset": "", "upscaler": "", "frame_generation": "", "captured_at": "", "capture_id": ""}
+ "graphics_preset": "", "upscaler": "", "frame_generation": "", "shader": "", "shader_preset": "", "world_seed": "",
+ "captured_at": "", "capture_id": ""}
 ```
 
 Omit what you do not know. A visual match says nothing about audio, input, stability or compatibility.

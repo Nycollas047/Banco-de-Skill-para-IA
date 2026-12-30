@@ -35,10 +35,24 @@ def warm_share(rgb: Any, exclude_mask: Any = None) -> float | None:
     return round(float(hist[(hue >= 345.0) | (hue <= 100.0)].sum()), 1)
 
 
-def apply_scene(metrics: dict[str, Any], scene: str, warm: float | None = None) -> None:
+_NEAR_REFERENCE = 0.03  # warmth and saturation this close to the reference count as matching it
+_NEAR_REFERENCE_SHARE = 5.0
+
+
+def sunset_look(metrics: dict[str, Any], warm: float | None) -> tuple[float, float, float | None] | None:
+    light = metrics.get("tonal_and_light") or {}
+    warmth, saturation = light.get("normalized_warmth_index"), light.get("mean_saturation")
+    return None if warmth is None or saturation is None else (warmth, saturation, warm)
+
+
+def apply_scene(
+    metrics: dict[str, Any], scene: str, warm: float | None = None,
+    reference: tuple[float, float, float | None] | None = None,
+) -> None:
     """Adjust ``metrics['diagnostics']`` in place for the declared scene.
 
     ``warm`` is ``warm_share`` of the frame: a muted dusk that still holds warm light is not washed out.
+    ``reference`` is ``sunset_look`` of the first image: a frame as warm and as saturated as it is not flagged.
     """
     metrics["scene"] = scene
     diagnostics = metrics.get("diagnostics") or {}
@@ -59,7 +73,13 @@ def apply_scene(metrics: dict[str, Any], scene: str, warm: float | None = None) 
     warmth, saturation = light.get("normalized_warmth_index"), light.get("mean_saturation")
     if scene == "sunset" and warmth is not None and saturation is not None:
         muted = saturation < _SUNSET_MIN_SATURATION and (warm is None or warm < _SUNSET_WARM_SHARE)
-        if warmth < _SUNSET_MIN_WARMTH or muted:
+        matches = reference is not None and (
+            warmth >= reference[0] - _NEAR_REFERENCE and saturation >= reference[1] - _NEAR_REFERENCE
+            and (warm is None or reference[2] is None or warm >= reference[2] - _NEAR_REFERENCE_SHARE))
+        if (warmth < _SUNSET_MIN_WARMTH or muted) and matches:
+            metrics["scene_note"] = ("Reads cool or washed out for a sunset, but no more than the reference image: "
+                                     "not flagged for this one.")
+        elif warmth < _SUNSET_MIN_WARMTH or muted:
             text = (f"Declared as a sunset, but the frame reads cool or washed out (warmth {warmth:+.3f}, "
                     f"saturation {saturation:.3f}).")
             found.append({
