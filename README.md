@@ -23,7 +23,7 @@ Depois siga o guia [**Instalar e usar**](docs/instalacao.md).
 | [`eco-code-ai`](skills/eco-code-ai/README.md) | Fazer um software gastar menos recursos sem perder qualidade | "Onde este código desperdiça memória?" | 26 testes dos scripts, com detector de desperdício em Python; a medição de comandos exige Linux e bubblewrap |
 | [`intelligent-file-architect`](skills/intelligent-file-architect/README.md) | Organizar e renomear arquivos, com registro e desfazer | "Mostre o plano para organizar esta pasta" | 56 testes, em Linux. Protege projetos de código e aceita um mapa de pastas feito pelo conteúdo. Mexe só nos arquivos soltos (subpastas com `--recursive`); `undo` desfaz a última execução |
 | [`universal-development-resource-scout`](skills/universal-development-resource-scout/README.md) | Procurar e comparar bibliotecas e recursos, sem baixar nada | "Ache uma biblioteca leve de imagem em Rust" | 42 testes sem rede |
-| [`skill-pointer`](skills/skill-pointer/SKILL.md) | Saber qual skill usar em cada fase e quando parar | "Quais skills uso neste projeto?" | Inventário com testes e 24 cenários com corretor automático; medição ainda não feita |
+| [`skill-pointer`](skills/skill-pointer/SKILL.md) | Saber qual skill usar em cada fase e quando parar | "Quais skills uso neste projeto?" | Inventário com testes. Em 24 cenários, um modelo forte escolheu certo com e sem ela ([medição](skills/skill-pointer/evaluations/how-to-measure.md)) |
 
 ```
 skill-pointer (escolhe)
