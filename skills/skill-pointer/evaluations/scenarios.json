@@ -5,7 +5,9 @@
   "universal-development-resource-scout",
   "intelligent-file-architect",
   "lexical-text-decomposer",
-  "skill-pointer"
+  "skill-pointer",
+  "multi-screen-design",
+  "polyglot-ideation"
  ],
  "cases": [
   {
@@ -237,6 +239,44 @@
    ],
    "optional": [],
    "why": "Objetivo ainda em andamento: manter."
+  },
+  {
+   "id": "c25",
+   "kind": "direto",
+   "request": "Meu HUD foi feito em 1080p e quero saber se o texto continua legível no Steam Deck.",
+   "expected": [
+    "multi-screen-design"
+   ],
+   "optional": [],
+   "why": "Escala e texto em outra tela."
+  },
+  {
+   "id": "c26",
+   "kind": "direto",
+   "request": "Quero ideias novas para a estamina do meu jogo, pensando em outros idiomas.",
+   "expected": [
+    "polyglot-ideation"
+   ],
+   "optional": [],
+   "why": "Ideias em vários idiomas."
+  },
+  {
+   "id": "c27",
+   "kind": "armadilha",
+   "request": "Traduz este parágrafo para o inglês.",
+   "expected": [],
+   "optional": [],
+   "why": "Traduzir não é gerar ideias em vários idiomas."
+  },
+  {
+   "id": "c28",
+   "kind": "armadilha",
+   "request": "Tenho uma captura do Steam Deck e outra da TV e quero ver o que ficou borrado.",
+   "expected": [
+    "visual-inference-analyzer"
+   ],
+   "optional": [],
+   "why": "Cita telas, mas o pedido é comparar imagens."
   }
  ]
 }

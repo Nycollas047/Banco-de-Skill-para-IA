@@ -1,6 +1,6 @@
 # Medição: a skill indica a skill certa?
 
-`scenarios.json` tem pedidos reais com a resposta esperada, usando as seis skills deste repositório. As respostas esperadas são um julgamento humano e podem ser discutidas.
+`scenarios.json` tem pedidos reais com a resposta esperada, usando as oito skills deste repositório. As respostas esperadas são um julgamento humano e podem ser discutidas.
 
 ## Procedimento cego
 
@@ -14,7 +14,7 @@ Quem escreveu os cenários não serve como avaliado: já conhece o gabarito. Uma
 
 ## Resultados
 
-Medidos na versão 1.0 da instrução. A versão 1.1, mais curta, ainda não foi medida.
+Medidos na versão 1.0 da instrução, com os 24 pedidos e as seis skills de então. A versão 1.1, mais curta, e os pedidos c25 a c28 ainda não foram medidos.
 
 ### 30/12/2026, Claude Sonnet 5.6, três rodadas por condição
 
@@ -33,7 +33,7 @@ Medidos na versão 1.0 da instrução. A versão 1.1, mais curta, ainda não foi
 O que isso mostra: neste catálogo, a skill não melhorou a escolha de nenhum dos dois modelos e custou cerca de um quarto a mais.
 
 O que não mostra:
-- O teste atingiu o teto, então não distingue as condições. São seis skills com descrições bem diferentes.
+- O teste atingiu o teto, então não distingue as condições. Eram seis skills com descrições bem diferentes.
 - Os dois modelos avaliados são da mesma família do que escreveu o gabarito, e podem repetir o mesmo julgamento.
 - Só a escolha foi medida. Regras de parada, ordem das fases e formato da resposta não foram.
 - Nada foi medido com modelos de outras empresas, nem com um catálogo grande ou com skills parecidas.
