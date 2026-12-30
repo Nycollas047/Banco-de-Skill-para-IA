@@ -14,11 +14,15 @@ import signal
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
 
 from host_probe import discover_energy_domains, energy_deltas, package_energy_joules, read_energy_snapshot
+
+
+MINIMUM_RSS_SAMPLES = 10
 
 
 def process_tree_usage(root_pid: int, proc_root: Path = Path("/proc")) -> tuple[int, float] | None:
@@ -82,6 +86,8 @@ def build_command(
         bwrap_path,
         "--die-with-parent",
         "--unshare-all",
+        # The command is the sandbox init, so its CPU time reaches wait4 instead of being lost in a helper.
+        "--as-pid-1",
         "--unshare-user",
         "--disable-userns",
         "--ro-bind", "/", "/",
@@ -129,6 +135,20 @@ def _set_limit(resource_id: int, soft_limit: int) -> None:
     resource.setrlimit(resource_id, (effective_limit, effective_limit))
 
 
+def _user_thread_count(proc_root: Path = Path("/proc")) -> int:
+    """Threads already owned by this user. RLIMIT_NPROC counts all of them, not only the workload's."""
+    uid, total = os.getuid(), 0
+    for entry in proc_root.glob("[0-9]*"):
+        try:
+            status = (entry / "status").read_text(encoding="ascii", errors="replace")
+            fields = dict(line.split(":", 1) for line in status.splitlines() if ":" in line)
+            if int(fields["Uid"].split()[0]) == uid:
+                total += int(fields["Threads"])
+        except (OSError, KeyError, ValueError, IndexError):
+            continue
+    return total
+
+
 def _limit_process(cpu_seconds: int, memory_mib: int, process_limit: int) -> None:
     _set_limit(resource.RLIMIT_CPU, cpu_seconds)
     memory_bytes = memory_mib * 1024 * 1024
@@ -151,40 +171,51 @@ def run_once(
     units_per_run: int | None = None,
     unit_name: str | None = None,
 ) -> dict[str, Any]:
+    user_process_limit = _user_thread_count() + process_limit
     start_energy = read_energy_snapshot(energy_domains)
-    started = time.monotonic()
-    stdout = None if show_output else subprocess.DEVNULL
-    stderr = None if show_output else subprocess.DEVNULL
-    process = subprocess.Popen(
-        sandbox_command,
-        cwd=cwd,
-        stdin=subprocess.DEVNULL,
-        stdout=stdout,
-        stderr=stderr,
-        start_new_session=True,
-        preexec_fn=lambda: _limit_process(cpu_limit_seconds, memory_limit_mib, process_limit),
-    )
-    peak_rss = None
-    sampled_cpu_seconds = None
-    timed_out = False
-    while True:
-        usage = process_tree_usage(process.pid)
-        if usage is not None:
-            peak_rss = usage[0] if peak_rss is None else max(peak_rss, usage[0])
-            sampled_cpu_seconds = usage[1] if sampled_cpu_seconds is None else max(sampled_cpu_seconds, usage[1])
-        if process.poll() is not None:
-            break
-        elapsed = time.monotonic() - started
-        if elapsed >= timeout_seconds:
-            timed_out = True
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            break
-        time.sleep(min(sample_interval_seconds, max(0.001, timeout_seconds - elapsed)))
-    return_code = process.wait()
-    duration = time.monotonic() - started
+    with tempfile.TemporaryFile() as error_log:
+        started = time.monotonic()
+        process = subprocess.Popen(
+            sandbox_command,
+            cwd=cwd,
+            stdin=subprocess.DEVNULL,
+            # Workload output goes to stderr so that stdout stays valid JSON.
+            stdout=2 if show_output else subprocess.DEVNULL,
+            stderr=None if show_output else error_log,
+            start_new_session=True,
+            preexec_fn=lambda: _limit_process(cpu_limit_seconds, memory_limit_mib, user_process_limit),
+        )
+        peak_rss = None
+        timed_out = False
+        while True:
+            # wait4 returns the CPU time of the process and every descendant it waited for.
+            pid, status, usage = os.wait4(process.pid, os.WNOHANG)
+            if pid:
+                break
+            tree = process_tree_usage(process.pid)
+            if tree is not None:
+                peak_rss = tree[0] if peak_rss is None else max(peak_rss, tree[0])
+            elapsed = time.monotonic() - started
+            if elapsed >= timeout_seconds:
+                timed_out = True
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                _, status, usage = os.wait4(process.pid, 0)
+                break
+            time.sleep(min(sample_interval_seconds, max(0.001, timeout_seconds - elapsed)))
+        duration = time.monotonic() - started
+        return_code = os.waitstatus_to_exitcode(status)
+        process.returncode = return_code
+        error_tail = None
+        if (return_code != 0 or timed_out) and not show_output:
+            size = error_log.seek(0, os.SEEK_END)
+            error_log.seek(max(0, size - 2000))
+            error_tail = error_log.read().decode("utf-8", errors="replace").strip() or None
+    # A few samples cannot find a peak: report unavailable instead of a misleading number.
+    if duration < MINIMUM_RSS_SAMPLES * sample_interval_seconds:
+        peak_rss = None
     end_energy = read_energy_snapshot(energy_domains)
     deltas = energy_deltas(energy_domains, start_energy, end_energy)
     package_joules = package_energy_joules(deltas)
@@ -192,7 +223,8 @@ def run_once(
         "duration_seconds": duration,
         "exit_code": return_code,
         "timed_out": timed_out,
-        "sampled_cpu_seconds": sampled_cpu_seconds,
+        "cpu_seconds": usage.ru_utime + usage.ru_stime,
+        "stderr_tail": error_tail,
         "peak_rss_bytes": peak_rss,
         "peak_rss_measurement": "sampled_visible_process_tree",
         "energy_domains": deltas,
@@ -222,7 +254,7 @@ def make_parser() -> argparse.ArgumentParser:
     parser.add_argument("--timeout", type=float, default=90, help="wall-clock limit per run in seconds")
     parser.add_argument("--cpu-limit", type=int, default=60, help="CPU-seconds limit per run")
     parser.add_argument("--memory-limit-mib", type=int, default=4096, help="address-space limit per run")
-    parser.add_argument("--process-limit", type=int, default=256, help="maximum processes for the command's real user ID")
+    parser.add_argument("--process-limit", type=int, default=256, help="processes and threads the command may add to those your user already has")
     parser.add_argument("--sample-interval-ms", type=int, default=20, help="RSS sampling interval")
     units = parser.add_mutually_exclusive_group()
     units.add_argument("--operations-per-run", type=int, help="known operation count in each run, for energy normalization")
@@ -230,7 +262,7 @@ def make_parser() -> argparse.ArgumentParser:
     parser.add_argument("--inherit-env", action="append", default=[], metavar="NAME", help="pass one named environment variable into bubblewrap")
     parser.add_argument("--no-sandbox", action="store_true", help="run directly on the host; requires --allow-host-execution")
     parser.add_argument("--allow-host-execution", action="store_true", help="explicit acknowledgement for --no-sandbox")
-    parser.add_argument("--show-output", action="store_true", help="let the command write to this terminal")
+    parser.add_argument("--show-output", action="store_true", help="show the command output (sent to stderr, the report stays on stdout)")
     parser.add_argument("command", nargs=argparse.REMAINDER, help="command after --")
     return parser
 
@@ -278,6 +310,7 @@ def main(argv: list[str] | None = None) -> int:
         sandbox_command = build_command(command, cwd, sandbox, bwrap_path, inherited_env)
     except RuntimeError as exc:
         print(f"error: {exc}", file=sys.stderr)
+        print("hint: only for code you trust, --no-sandbox --allow-host-execution measures without isolation", file=sys.stderr)
         return 2
     if sandbox == "bubblewrap":
         available, detail = preflight_sandbox(sandbox_command)
@@ -313,7 +346,7 @@ def main(argv: list[str] | None = None) -> int:
     all_energy = bool(results) and all(run["energy_total_joules"] is not None for run in results)
     energy_status = "available" if all_energy else ("partial" if any(run["energy_domains"] for run in results) else "unavailable")
     report = {
-        "schema_version": 1,
+        "schema_version": 2,
         "command": command,
         "cwd": str(cwd),
         "sandbox": sandbox,
@@ -326,8 +359,8 @@ def main(argv: list[str] | None = None) -> int:
         },
         "measurement_notes": [
             "duration is wall-clock time around the command and sandbox wrapper",
-            "CPU seconds use sampled /proc process ticks and may be zero for workloads shorter than the kernel tick resolution",
-            "RSS is sampled from descendants visible in the host /proc; short peaks or isolated descendants may be missed",
+            "CPU seconds come from wait4: the command and the descendants it waited for; detached processes are not counted",
+            "RSS is sampled from descendants visible in the host /proc; short peaks may be missed, and runs shorter than 10 sampling intervals report it as unavailable",
             "energy is a direct powercap counter delta for a hardware domain, not per-process attribution",
             "VRAM and functional or visual equivalence are not measured by this helper",
         ],
@@ -335,7 +368,7 @@ def main(argv: list[str] | None = None) -> int:
         "runs": results,
         "summary": {
             "duration_seconds": _stats([run["duration_seconds"] for run in results]),
-            "sampled_cpu_seconds": _stats([run["sampled_cpu_seconds"] for run in results]),
+            "cpu_seconds": _stats([run["cpu_seconds"] for run in results]),
             "peak_rss_bytes": _stats([run["peak_rss_bytes"] for run in results]),
             "energy_total_joules": _stats([run["energy_total_joules"] for run in results]) if all_energy else _stats([]),
             "average_package_power_watts": _stats([run["average_package_power_watts"] for run in results]) if all_energy else _stats([]),
@@ -346,6 +379,15 @@ def main(argv: list[str] | None = None) -> int:
         },
     }
     print(json.dumps(report, indent=2, sort_keys=True))
+    failed = [run for run in results if run["exit_code"] != 0 or run["timed_out"]]
+    if failed:
+        print(f"error: {len(failed)} of {len(results)} runs failed or timed out; these numbers do not describe the workload", file=sys.stderr)
+        if failed[0]["stderr_tail"]:
+            print(failed[0]["stderr_tail"], file=sys.stderr)
+        if sandbox == "bubblewrap":
+            print("hint: the sandbox is read-only and hides /home, /root and /run (use paths relative to --cwd); "
+                  "Node and WebAssembly may need --memory-limit-mib 65536", file=sys.stderr)
+        return 1
     return 0
 
 

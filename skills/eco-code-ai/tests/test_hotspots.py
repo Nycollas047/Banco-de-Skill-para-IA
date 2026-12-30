@@ -19,6 +19,18 @@ class HotspotTests(unittest.TestCase):
         source = "seen = set()\nfor x in sorted(items):\n    if x in seen:\n        pass\n"
         self.assertEqual(analyze(source), [])
 
+    def test_skips_work_whose_input_changes_and_error_messages(self):
+        source = ("for f in files:\n    path = root / f\n    data = json.loads(path.read_text())\n"
+                  "    for row in sorted(data):\n        pass\n    if f:\n        raise ValueError(sorted(allowed))\n"
+                  "    label = ''\n    label += f\n")
+        self.assertEqual(analyze(source), [])
+
+    def test_sees_comprehensions_aliases_annotations_and_plain_concatenation(self):
+        source = ("import numpy as np\nfrom copy import deepcopy\nkeep: list = load()\nout = ''\n"
+                  "a = [x for x in items if x in keep]\nfor x in items:\n    np.append(arr, x)\n"
+                  "    deepcopy(template)\n    out = out + x\n")
+        self.assertEqual([f["line"] for f in analyze(source)], [5, 7, 8, 9])
+
 
 if __name__ == "__main__":
     unittest.main()
