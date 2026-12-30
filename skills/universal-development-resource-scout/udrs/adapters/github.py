@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from urllib.parse import quote
 
-from .base import SearchAdapter, license_fields, safe_text
+from .base import CANDIDATES, SearchAdapter, blend_popular, license_fields, most_used, safe_text
 from ..http import ProviderError
 from ..models import Resource
 
@@ -15,13 +15,16 @@ class GitHubAdapter(SearchAdapter):
         key = f"{query}|{limit}"
         def fetch():
             payload = self._request_json("github", f"{self.registry_url}/search/repositories",
-                                             params={"q": query, "per_page": min(max(limit, 1), 30),
-                                                     "sort": "stars", "order": "desc"},
+                                             params={"q": query, "per_page": CANDIDATES},
                                              headers={"Accept": "application/vnd.github+json"})
             items = payload.get("items")
             if not isinstance(items, list):
                 raise ProviderError("github", "invalid_response", "GitHub search omitted items")
-            return [self._from_item(item) for item in items if isinstance(item, dict)]
+            relevant = [item for item in items if isinstance(item, dict)]
+            popular = most_used(relevant, query, lambda item: item.get("stargazers_count"),
+                                lambda item: (item.get("full_name"), item.get("description"), *(item.get("topics") or [])))
+            found = blend_popular(relevant, popular, min(max(limit, 1), CANDIDATES), lambda item: item.get("full_name"))
+            return [self._from_item(item) for item in found]
         return self._cached("search", key, fetch)
 
     def get_metadata(self, resource_id: str) -> Resource:

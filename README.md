@@ -22,7 +22,7 @@ Depois siga o guia [**Instalar e usar**](docs/instalacao.md).
 | [`lexical-text-decomposer`](skills/lexical-text-decomposer/SKILL.md) | Estudar um texto palavra por palavra, ou um código token por token | "Decomponha: O banco fica perto do banco." | Execuções manuais registradas; contador de palavras e tokens com testes |
 | [`eco-code-ai`](skills/eco-code-ai/README.md) | Fazer um software gastar menos recursos sem perder qualidade | "Onde este código desperdiça memória?" | 26 testes dos scripts, com detector de desperdício em Python; a medição de comandos exige Linux e bubblewrap |
 | [`intelligent-file-architect`](skills/intelligent-file-architect/README.md) | Organizar e renomear arquivos, com registro e desfazer | "Mostre o plano para organizar esta pasta" | 45 testes, em Linux. Mexe só nos arquivos soltos (subpastas com `--recursive`); `undo` desfaz a última execução |
-| [`universal-development-resource-scout`](skills/universal-development-resource-scout/README.md) | Procurar e comparar bibliotecas e recursos, sem baixar nada | "Ache uma biblioteca leve de imagem em Rust" | 39 testes sem rede |
+| [`universal-development-resource-scout`](skills/universal-development-resource-scout/README.md) | Procurar e comparar bibliotecas e recursos, sem baixar nada | "Ache uma biblioteca leve de imagem em Rust" | 42 testes sem rede |
 | [`skill-pointer`](skills/skill-pointer/SKILL.md) | Saber qual skill usar em cada fase e quando parar | "Quais skills uso neste projeto?" | Inventário de skills com teste; cenários sem resultado registrado |
 
 ```

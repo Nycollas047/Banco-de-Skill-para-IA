@@ -4,11 +4,13 @@ from abc import ABC, abstractmethod
 from datetime import datetime, timezone
 import threading
 import time
+from itertools import zip_longest
 from typing import Any
 
 from ..cache import BoundedTTLCache
 from ..http import JsonHttpClient, ProviderError
 from ..models import Evidence, Resource
+from ..query import plain
 
 
 def utc_now() -> str:
@@ -25,6 +27,36 @@ def license_fields(identifier: str | None, url: str | None = None) -> dict:
         "license_status": "provider_reported" if identifier else "unknown",
         "license_url": url,
     }
+
+
+# Providers are asked for more than the caller wants, so a well-known match ranked a little lower is not lost.
+CANDIDATES = 30
+
+
+def most_used(items: list, query: str, count, text) -> list:
+    """Items that mention every query word, most used first. Usage alone never makes a match."""
+    terms = [word for word in plain(query).split() if ":" not in word]  # drop qualifiers such as language:rust
+
+    def about_it(item) -> bool:
+        haystack = plain(" ".join(str(part) for part in text(item) if part))
+        return bool(terms) and all(word in haystack for word in terms)
+
+    def usage(item) -> float:
+        value = count(item)
+        return value if isinstance(value, (int, float)) else -1
+
+    return sorted(filter(about_it, items), key=usage, reverse=True)
+
+
+def blend_popular(relevant: list, popular: list, limit: int, key) -> list:
+    """Pick `limit` items, alternating the provider's relevance order with the most used matches."""
+    chosen, seen = [], set()
+    for pair in zip_longest(relevant, popular):
+        for item in pair:
+            if item is not None and key(item) not in seen and len(chosen) < limit:
+                seen.add(key(item))
+                chosen.append(item)
+    return chosen
 
 
 class SearchAdapter(ABC):

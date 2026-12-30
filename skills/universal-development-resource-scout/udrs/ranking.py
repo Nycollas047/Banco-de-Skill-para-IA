@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import re
 from datetime import datetime, timezone
 
@@ -15,6 +16,7 @@ DEFAULT_WEIGHTS = {
     "security_evidence": 0.10,
     "license_suitability": 0.10,
     "resource_efficiency": 0.10,
+    "popularity": 0.15,
 }
 
 STOP_WORDS = {"a", "an", "and", "for", "of", "the", "to", "with", "find", "use", "library", "resource", "package"}
@@ -23,6 +25,20 @@ STOP_WORDS = {"a", "an", "and", "for", "of", "the", "to", "with", "find", "use",
 def _tokens(value: str) -> set[str]:
     return {word.lower() for word in re.findall(r"[a-zA-Z0-9+#.-]+", plain(value))
             if len(word) > 1 and word.lower() not in STOP_WORDS}
+
+
+# Field, unit shown to the user, and the order of magnitude that counts as "as popular as it gets".
+POPULARITY_FIELDS = (("downloads", "downloads", 8.0), ("monthly_downloads", "monthly downloads", 7.5),
+                     ("stars", "stars", 4.7))
+
+
+def popularity_of(resource: Resource) -> tuple[float, str | None]:
+    """Log scale from 0 to 1; a neutral 0.5 when the provider reports no usage figure."""
+    for field, unit, scale in POPULARITY_FIELDS:
+        count = resource.provider_reported.get(field)
+        if isinstance(count, (int, float)) and count >= 0:
+            return min(1.0, math.log10(count + 1) / scale), f"{int(count):,} {unit}"
+    return 0.5, None
 
 
 class RankingEngine:
@@ -98,6 +114,7 @@ class RankingEngine:
             "security_evidence": security, "license_suitability": license_score,
             "resource_efficiency": efficiency,
         }
+        dimensions["popularity"], usage = popularity_of(resource)
         score = sum(self.weights[key] * dimensions[key] for key in self.weights)
         reasons = []
         if suitability >= 0.5:
@@ -108,6 +125,8 @@ class RankingEngine:
             reasons.append(f"Metadata came from the {resource.provider} registry/API")
         if resource.security_status == "no_known_vulnerability_found_in_osv":
             reasons.append("OSV returned no known vulnerability for this exact package version")
+        if usage:
+            reasons.append(f"Reported usage: {usage} (popularity is not proof of quality)")
         limitations = []
         if compatibility_status in {"unknown", "incompatible"}:
             limitations.append(f"Compatibility status: {compatibility_status}")

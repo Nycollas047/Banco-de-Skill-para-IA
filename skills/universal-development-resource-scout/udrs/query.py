@@ -13,7 +13,7 @@ NOISE = {
     "um", "uma", "uns", "o", "os", "as", "de", "da", "do", "das", "dos", "para", "pra", "com", "em", "no",
     "na", "que", "por", "eu", "preciso", "quero", "ache", "procure", "biblioteca", "bibliotecas",
     "pacote", "ferramenta", "leve", "rapida", "rapido", "boa", "bom", "gratis", "comercial", "uso", "ler",
-    "python", "rust", "javascript", "typescript", "java", "linux", "windows", "macos", "android", "ios",
+    "python", "rust", "node", "nodejs", "node.js", "golang", "javascript", "typescript", "java", "linux", "windows", "macos", "android", "ios",
 }
 TRANSLATE = {
     "imagem": "image", "imagens": "image", "icone": "icon", "icones": "icon", "textura": "texture",

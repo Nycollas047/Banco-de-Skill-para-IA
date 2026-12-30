@@ -5,5 +5,6 @@
   "maintenance": 0.1,
   "security_evidence": 0.1,
   "license_suitability": 0.1,
-  "resource_efficiency": 0.1
+  "resource_efficiency": 0.1,
+  "popularity": 0.15
 }

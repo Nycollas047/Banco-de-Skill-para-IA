@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from urllib.parse import quote
 
-from .base import SearchAdapter, safe_text
+from .base import CANDIDATES, SearchAdapter, blend_popular, most_used, safe_text
 from ..http import ProviderError
 from ..models import Resource
 
@@ -18,14 +18,27 @@ class CratesAdapter(SearchAdapter):
     def search(self, query: str, limit: int = 10) -> list[Resource]:
         key = f"{query}|{limit}"
         def fetch():
-            payload = self._request_json("crates.io", f"{self.registry_url}/crates",
-                                             params={"q": query, "per_page": min(max(limit, 1), 30)},
-                                             headers={"User-Agent": self.http.user_agent})
-            crates = payload.get("crates")
-            if not isinstance(crates, list):
-                raise ProviderError("crates.io", "invalid_response", "crates.io search omitted crates")
-            return [self._with_license(self._from_item(item)) for item in crates if isinstance(item, dict)]
+            relevant = self._search_page(query)
+            try:
+                # Relevance alone can leave out the libraries everyone uses (reqwest for "http").
+                widely_used = self._search_page(query, sort="recent-downloads")
+            except ProviderError:
+                widely_used = []
+            popular = most_used(relevant + widely_used, query, lambda item: item.get("recent_downloads") or item.get("downloads"),
+                                lambda item: (item.get("id"), item.get("description"), *(item.get("keywords") or [])))
+            found = blend_popular(relevant, popular, min(max(limit, 1), CANDIDATES),
+                                  lambda item: item.get("id") or item.get("name"))
+            return [self._with_license(self._from_item(item)) for item in found]
         return self._cached("search", key, fetch)
+
+    def _search_page(self, query: str, **extra) -> list[dict]:
+        payload = self._request_json("crates.io", f"{self.registry_url}/crates",
+                                     params={"q": query, "per_page": CANDIDATES, **extra},
+                                     headers={"User-Agent": self.http.user_agent})
+        crates = payload.get("crates")
+        if not isinstance(crates, list):
+            raise ProviderError("crates.io", "invalid_response", "crates.io search omitted crates")
+        return [item for item in crates if isinstance(item, dict)]
 
     def _with_license(self, resource: Resource) -> Resource:
         """The search endpoint omits licenses; the version record has them."""

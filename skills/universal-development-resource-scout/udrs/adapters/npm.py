@@ -2,9 +2,14 @@ from __future__ import annotations
 
 from urllib.parse import quote
 
-from .base import SearchAdapter, safe_text
+from .base import CANDIDATES, SearchAdapter, blend_popular, most_used, safe_text
 from ..http import ProviderError
 from ..models import Resource
+
+
+def _monthly_downloads(item: dict):
+    downloads = item.get("downloads")
+    return downloads.get("monthly") if isinstance(downloads, dict) else None
 
 
 class NpmAdapter(SearchAdapter):
@@ -16,11 +21,17 @@ class NpmAdapter(SearchAdapter):
         key = f"{query}|{limit}"
         def fetch():
             payload = self._request_json("npm", self.search_url,
-                                             params={"text": query, "size": min(max(limit, 1), 30)})
+                                             params={"text": query, "size": CANDIDATES})
             objects = payload.get("objects")
             if not isinstance(objects, list):
                 raise ProviderError("npm", "invalid_response", "npm search omitted objects")
-            return [self._from_search(item) for item in objects if isinstance(item, dict)]
+            relevant = [item for item in objects if isinstance(item, dict) and isinstance(item.get("package"), dict)]
+            popular = most_used(relevant, query, _monthly_downloads,
+                                lambda item: (item["package"].get("name"), item["package"].get("description"),
+                                              *(item["package"].get("keywords") or [])))
+            found = blend_popular(relevant, popular, min(max(limit, 1), CANDIDATES),
+                                  lambda item: item["package"].get("name"))
+            return [self._from_search(item) for item in found]
         return self._cached("search", key, fetch)
 
     def get_metadata(self, resource_id: str) -> Resource:
@@ -62,6 +73,7 @@ class NpmAdapter(SearchAdapter):
             maintenance_status="publish_date_reported" if package.get("date") else "unknown",
             evidence=[self._evidence("npm registry search metadata", self.search_url)],
             provider_reported={"publisher": package.get("publisher"), "repository": repository,
+                               "monthly_downloads": _monthly_downloads(item),
                                "homepage": safe_text(links.get("homepage")),
                                "documentation_url": None,
                                "keywords": package.get("keywords") if isinstance(package.get("keywords"), list) else None},
