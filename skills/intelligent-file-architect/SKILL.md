@@ -18,6 +18,10 @@ Use this skill when the user asks to inspect, organize, rename, archive, or scaf
 - Before rollback, verify the current content hash against the manifest. Do not undo a file that changed after the operation.
 - Do not install project dependencies or execute scaffolded code.
 
+## Scope of a run
+
+`plan`, `organize` and `rename` touch only the files directly inside the chosen folder. Use `--recursive` only when the user asks for it: it moves files out of their subfolders. `ifa undo PATH` rolls back every move of the latest run.
+
 ## Package workflow
 
 From the package root, install locally with `python -m pip install -e .` when the user asks to use the CLI. Use `ifa scan PATH` to inspect, `ifa plan PATH` for a dry run, and `ifa organize PATH --apply` only after the requested action is clear. `ifa rename PATH --apply` applies conservative filename cleanup without inventing descriptions or dates. `ifa structure PATH --profile PROFILE --apply` creates an idempotent directory profile; custom profiles are JSON files passed with `--from-json`. `ifa rollback PATH OPERATION_ID` reverses one eligible move or scaffold file creation. `ifa recover PATH` reconciles interrupted operations only when file identity is provable. `ifa scaffold TEMPLATE DESTINATION --name NAME` creates a bundled template without running it.

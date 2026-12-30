@@ -35,6 +35,8 @@ class OperationManager:
             raise OperationError("selected root is a protected operating-system location")
         self.state_dir = self.root / ".ifa"
         self.manifest = self.state_dir / "operations.jsonl"
+        # Groups every operation of one run so it can be undone together.
+        self.batch_id: str | None = None
 
     def _path(self, relative: str | Path, *, must_exist: bool = False) -> Path:
         candidate = Path(relative)
@@ -75,6 +77,7 @@ class OperationManager:
             "status": status,
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "reversible": operation in {"move", "create_file"} and status == "completed",
+            **({"batch_id": self.batch_id} if self.batch_id else {}),
             **fields,
         }
         data = (json.dumps(event, ensure_ascii=False, sort_keys=True) + "\n").encode("utf-8")
@@ -264,6 +267,33 @@ class OperationManager:
 
         self._record(rollback_id, "rollback", "completed", reverses=operation_id)
         return rollback_id
+
+    def undo_last_batch(self) -> dict[str, Any]:
+        """Roll back, newest first, the moves of the latest run that still has any."""
+        reversed_ids: set[str] = set()
+        moves: list[tuple[str, str]] = []
+        for event in self.iter_manifest():
+            if event.get("status") != "completed":
+                continue
+            if event.get("operation") == "rollback":
+                reversed_ids.add(event.get("reverses"))
+            elif event.get("operation") == "move" and event.get("batch_id"):
+                moves.append((event["batch_id"], event["operation_id"]))
+        pending = [(batch, op) for batch, op in moves if op not in reversed_ids]
+        if not pending:
+            raise OperationError("there is no run left to undo")
+        last = pending[-1][0]
+        restored = 0
+        failed: list[dict[str, str]] = []
+        for batch, operation_id in reversed(pending):
+            if batch != last:
+                continue
+            try:
+                self.rollback(operation_id)
+                restored += 1
+            except OperationError as exc:
+                failed.append({"operation_id": operation_id, "error": str(exc)})
+        return {"batch_id": last, "restored": restored, "failed": failed}
 
     def recover_pending(self) -> list[dict[str, str]]:
         """Resolve interrupted journal entries only when file identity is provable."""

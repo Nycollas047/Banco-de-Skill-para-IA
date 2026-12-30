@@ -21,7 +21,7 @@ class PlannedMove:
         return asdict(self)
 
 
-def plan_organization(root: str | Path, *, include_hidden: bool = False) -> list[PlannedMove]:
+def plan_organization(root: str | Path, *, include_hidden: bool = False, recursive: bool = False) -> list[PlannedMove]:
     base = Path(root).expanduser().resolve(strict=True)
     existing_paths: set[str] = set()
     destination_counts: Counter[str] = Counter()
@@ -33,6 +33,8 @@ def plan_organization(root: str | Path, *, include_hidden: bool = False) -> list
 
     result: list[PlannedMove] = []
     for item in scan_files(base, include_hidden=include_hidden):
+        if not recursive and Path(item.path).parent != Path("."):
+            continue
         if item.category == "Unclassified":
             result.append(PlannedMove(item.path, item.path, item.category, "unclassified"))
             continue
@@ -47,7 +49,7 @@ def plan_organization(root: str | Path, *, include_hidden: bool = False) -> list
     return result
 
 
-def plan_renames(root: str | Path, *, include_hidden: bool = False) -> list[PlannedMove]:
+def plan_renames(root: str | Path, *, include_hidden: bool = False, recursive: bool = False) -> list[PlannedMove]:
     base = Path(root).expanduser().resolve(strict=True)
     sibling_names: dict[str, set[str]] = {}
     normalized_counts: Counter[tuple[str, str]] = Counter()
@@ -60,6 +62,8 @@ def plan_renames(root: str | Path, *, include_hidden: bool = False) -> list[Plan
 
     result: list[PlannedMove] = []
     for item in scan_files(base, include_hidden=include_hidden):
+        if not recursive and Path(item.path).parent != Path("."):
+            continue
         normalized = normalize_filename(item.name)
         if normalized == item.name:
             continue

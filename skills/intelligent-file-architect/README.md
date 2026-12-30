@@ -28,6 +28,8 @@ ifa structure ./MinhaPasta --profile personal
 ifa structure ./MinhaPasta --profile personal --apply
 ifa structure ./MinhaPasta --profile custom --from-json ./pastas.json --apply
 ifa rollback ./MinhaPasta op-<id>
+ifa undo ./MinhaPasta                     # desfaz a última execução inteira
+ifa organize ./MinhaPasta --recursive     # também tira arquivos das subpastas (cuidado)
 ifa recover ./MinhaPasta                  # reconcilia operações interrompidas
 ifa scaffold python ./NovoProjeto --name "Novo Projeto"
 ifa scaffold rust ./outro-projeto --name "outro-projeto"

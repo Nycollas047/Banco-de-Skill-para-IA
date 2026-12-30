@@ -52,7 +52,7 @@ def to_text(report: DiscoveryReport) -> str:
         lines.append("")
     lines.extend(["## Provider coverage", ""])
     if report.provider_results:
-        lines.extend(f"- {item.provider}: {item.status} ({item.resource_count} results)"
+        lines.extend(f"- {item.provider}: {item.status} ({len(item.resources)} results)"
                      + (f" — {item.error}" if item.error else "") for item in report.provider_results)
     else:
         lines.append("- No configured provider was available for this requirement.")

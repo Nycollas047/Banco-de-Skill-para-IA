@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import uuid
 from pathlib import Path
 
 from .architecture import BUILTIN_PROFILES, apply_architecture, plan_architecture
@@ -29,11 +30,13 @@ def _parser() -> argparse.ArgumentParser:
     plan = sub.add_parser("plan", help="show a dry-run category organization plan")
     plan.add_argument("root", type=Path)
     plan.add_argument("--include-hidden", action="store_true")
+    plan.add_argument("--recursive", action="store_true", help="also plan files inside subfolders")
 
     rename = sub.add_parser("rename", help="normalize filenames without inventing descriptions")
     rename.add_argument("root", type=Path)
     rename.add_argument("--apply", action="store_true", help="required to perform renames")
     rename.add_argument("--include-hidden", action="store_true")
+    rename.add_argument("--recursive", action="store_true", help="also rename files inside subfolders")
 
     structure = sub.add_parser("structure", help="plan or create a directory profile")
     structure.add_argument("root", type=Path)
@@ -45,6 +48,10 @@ def _parser() -> argparse.ArgumentParser:
     organize.add_argument("root", type=Path)
     organize.add_argument("--apply", action="store_true", help="required to perform moves")
     organize.add_argument("--include-hidden", action="store_true")
+    organize.add_argument("--recursive", action="store_true", help="also move files out of subfolders (flattens the tree)")
+
+    undo = sub.add_parser("undo", help="roll back every move of the latest run")
+    undo.add_argument("root", type=Path)
 
     rollback = sub.add_parser("rollback", help="reverse one unchanged operation")
     rollback.add_argument("root", type=Path)
@@ -68,13 +75,14 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "scan":
             print(json.dumps([item.to_dict() for item in scan_files(args.root, include_hidden=args.include_hidden)], ensure_ascii=False, indent=2))
         elif args.command == "plan":
-            print(json.dumps([item.to_dict() for item in plan_organization(args.root, include_hidden=args.include_hidden)], ensure_ascii=False, indent=2))
+            print(json.dumps([item.to_dict() for item in plan_organization(args.root, include_hidden=args.include_hidden, recursive=args.recursive)], ensure_ascii=False, indent=2))
         elif args.command == "rename":
-            plan = plan_renames(args.root, include_hidden=args.include_hidden)
+            plan = plan_renames(args.root, include_hidden=args.include_hidden, recursive=args.recursive)
             if not args.apply:
                 print(json.dumps([item.to_dict() for item in plan], ensure_ascii=False, indent=2))
                 return 0
             manager = OperationManager(args.root)
+            manager.batch_id = f"run-{uuid.uuid4().hex}"
             renamed = 0
             failed: list[dict[str, str]] = []
             skipped: list[dict[str, str]] = []
@@ -100,11 +108,12 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "organize":
             if not args.apply:
                 print("Dry run: add --apply to perform the listed moves.")
-                plan = plan_organization(args.root, include_hidden=args.include_hidden)
+                plan = plan_organization(args.root, include_hidden=args.include_hidden, recursive=args.recursive)
                 print(json.dumps([item.to_dict() for item in plan], ensure_ascii=False, indent=2))
                 return 0
             manager = OperationManager(args.root)
-            plan = plan_organization(args.root, include_hidden=args.include_hidden)
+            manager.batch_id = f"run-{uuid.uuid4().hex}"
+            plan = plan_organization(args.root, include_hidden=args.include_hidden, recursive=args.recursive)
             moved = 0
             failed: list[dict[str, str]] = []
             skipped: list[dict[str, str]] = []
@@ -142,6 +151,10 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "rollback":
             operation_id = OperationManager(args.root).rollback(args.operation_id)
             print(operation_id)
+        elif args.command == "undo":
+            result = OperationManager(args.root).undo_last_batch()
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return 1 if result["failed"] else 0
         elif args.command == "recover":
             print(json.dumps(OperationManager(args.root).recover_pending(), ensure_ascii=False, indent=2))
         elif args.command == "scaffold":

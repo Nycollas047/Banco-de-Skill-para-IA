@@ -17,6 +17,8 @@ Apply **maximum functional fidelity, minimum resource consumption**. Improve how
 6. **Validate the same workload.** Run relevant functional tests first, then compare repeated baseline and candidate measurements under comparable conditions. For visual workloads, use representative scenes and temporal/perceptual checks when available. Reject a candidate that fails fidelity requirements or exceeds user-defined limits. If a metric cannot be measured, say so.
 7. **Report evidence.** Use the report fields in [docs/validation.md](docs/validation.md). Mark every value as measured, estimated, or unavailable; never present an estimate as telemetry or a hypothesis as a result.
 
+For Python code, `python scripts/hotspots.py <file or folder>` lists loop patterns that often waste work. It only reads the source. Treat each line as a static hypothesis for step 3: confirm it in context and measure before claiming a saving. An empty list does not show the code is efficient.
+
 ## Non-negotiable decisions
 
 - Preserve features, output quality, visual density, sound, and observable behavior unless the user explicitly sets an acceptable tradeoff.

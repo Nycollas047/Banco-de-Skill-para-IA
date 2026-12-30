@@ -122,6 +122,15 @@ After consent, use these sections:
 
 For long passages or code, preserve source order and use continuous position numbering across consecutive sections. State the exact portion covered and do not claim complete analysis until all portions are processed. In mixed documents, keep separate natural-language and code outputs, and keep the code portion gated until consent. Never let a size limit turn a partial result into a completeness claim.
 
+## Counting helper
+
+When files can be run, check the counts with `scripts/inventory.py` (Python standard library; it reads the input and never runs it):
+
+- `python scripts/inventory.py text passage.txt` gives word occurrences, distinct forms and punctuation groups.
+- `python scripts/inventory.py python snippet.py --consent` gives the Python token inventory. Pass `--consent` only after the user's explicit yes.
+
+If your counts differ from the script's, find the cause before answering. It does not segment languages written without spaces, gives no meanings or grammar classes, and covers only Python code.
+
 ## Calibration examples
 
 - In `A inteligência artificial transforma a maneira como aprendemos.`, count both articles as occurrences (8 total) but once among distinct written forms (7 distinct). “Como” relates the clause to “maneira”; its grammatical label varies by framework. “Aprendemos” can be first-person plural present or preterite perfect, which this sentence alone may not resolve.

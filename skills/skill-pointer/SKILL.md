@@ -21,6 +21,10 @@ Guide the user and agent to pick only high-leverage skills for a project—and t
 3. **Every activation needs an exit rule:** Never recommend turning on a skill without stating the concrete condition that ends its use.
 4. **Match the phase, not just the topic:** A skill that excels in one phase (e.g., study, planning, static inspection) often becomes friction in the next phase (e.g., implementation, refactoring, summarizing).
 
+## Real inventory first
+
+When files can be read and run, list what exists with `python scripts/catalog.py <folder> [<folder>...]` instead of recalling names. Recommend only names from that output or from the catalog the user gave. `approx_instruction_tokens` is a rough size of each SKILL.md: use it to weigh `Friction / latency`, not as a measure of quality.
+
 ## Modes of operation
 
 Identify which mode matches the user's request:
