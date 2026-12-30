@@ -20,9 +20,9 @@ Then follow [**Install and use**](docs/installation.en.md).
 | --- | --- | --- | --- |
 | [`visual-inference-analyzer`](docs/via.en.md) (VIA 5.13.0) | Analyze or compare images, video, audio, FPS and HDR | "Compare these two screenshots and tell me what changed" | Automated tests. Some features are experimental ([limits](docs/via.en.md#limits)) |
 | [`lexical-text-decomposer`](skills/lexical-text-decomposer/SKILL.md) | Study a text word by word, or code token by token | "Decompose: The bank is by the bank." | Recorded manual runs; tested word and token counter |
-| [`eco-code-ai`](skills/eco-code-ai/README.md) | Make software use fewer resources without losing quality | "Where does this code waste memory?" | 20 script tests, with a Python waste detector; command measurement needs Linux and bubblewrap |
-| [`intelligent-file-architect`](skills/intelligent-file-architect/README.md) | Organize and rename files, with a log and undo | "Show the plan to organize this folder" | 31 tests, on Linux. Touches only loose files (subfolders with `--recursive`); `undo` reverts the last run |
-| [`universal-development-resource-scout`](skills/universal-development-resource-scout/README.md) | Find and compare libraries and resources, downloading nothing | "Find a lightweight Rust image library" | 35 offline tests |
+| [`eco-code-ai`](skills/eco-code-ai/README.md) | Make software use fewer resources without losing quality | "Where does this code waste memory?" | 26 script tests, with a Python waste detector; command measurement needs Linux and bubblewrap |
+| [`intelligent-file-architect`](skills/intelligent-file-architect/README.md) | Organize and rename files, with a log and undo | "Show the plan to organize this folder" | 45 tests, on Linux. Touches only loose files (subfolders with `--recursive`); `undo` reverts the last run |
+| [`universal-development-resource-scout`](skills/universal-development-resource-scout/README.md) | Find and compare libraries and resources, downloading nothing | "Find a lightweight Rust image library" | 39 offline tests |
 | [`skill-pointer`](skills/skill-pointer/SKILL.md) | Know which skill to use in each phase and when to stop | "Which skills should I use for this project?" | Tested skill inventory; scenarios with no recorded results |
 
 ```
