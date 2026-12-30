@@ -5,8 +5,12 @@ from __future__ import annotations
 import numpy as np
 
 
+# Rows handled at a time: a band and its scratch buffer stay in the CPU cache, unlike a whole frame.
+BLUR_BAND_ROWS = 32
+
+
 def gaussian_blur_1d(arr: np.ndarray, sigma: float, axis: int) -> np.ndarray:
-    """Separable 1D Gaussian blur using symmetric tap folding and a single scratch buffer.
+    """Separable 1D Gaussian blur using symmetric tap folding, one band of rows at a time.
 
     Cuts multiplications in half and avoids per-tap full-frame temporary allocations.
     """
@@ -23,32 +27,27 @@ def gaussian_blur_1d(arr: np.ndarray, sigma: float, axis: int) -> np.ndarray:
     padded = np.pad(arr, pad_width, mode="edge")
 
     out = np.empty((h, w), dtype=np.float32)
-    tmp = np.empty((h, w), dtype=np.float32)
+    scratch = np.empty((min(BLUR_BAND_ROWS, h), w), dtype=np.float32)
 
-    # Center tap directly from input
-    np.multiply(arr, kernel[radius], out=out)
+    for top in range(0, h, BLUR_BAND_ROWS):
+        band = out[top : top + BLUR_BAND_ROWS]
+        rows = band.shape[0]
+        tmp = scratch[:rows]
 
-    # Fold symmetric tap pairs (r - k, r + k)
-    if axis == 0:
+        # Center tap directly from input
+        np.multiply(arr[top : top + rows], kernel[radius], out=band)
+
+        # Fold symmetric tap pairs (r - k, r + k)
         for k in range(1, radius + 1):
-            weight = kernel[radius + k]
-            np.add(
-                padded[radius - k : radius - k + h, :],
-                padded[radius + k : radius + k + h, :],
-                out=tmp,
-            )
-            tmp *= weight
-            out += tmp
-    else:
-        for k in range(1, radius + 1):
-            weight = kernel[radius + k]
-            np.add(
-                padded[:, radius - k : radius - k + w],
-                padded[:, radius + k : radius + k + w],
-                out=tmp,
-            )
-            tmp *= weight
-            out += tmp
+            if axis == 0:
+                before = padded[top + radius - k : top + radius - k + rows, :]
+                after = padded[top + radius + k : top + radius + k + rows, :]
+            else:
+                before = padded[top : top + rows, radius - k : radius - k + w]
+                after = padded[top : top + rows, radius + k : radius + k + w]
+            np.add(before, after, out=tmp)
+            tmp *= kernel[radius + k]
+            band += tmp
 
     return out
 

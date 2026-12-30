@@ -401,3 +401,31 @@ def test_noise_vs_detail_separation(tmp_path: Path) -> None:
     assert os_s["edge_coherence"] > 0.70, f"Expected high coherence on coherent stripes: {os_s}"
     assert os_n["noise_dominated"] is True
     assert os_s["noise_dominated"] is False
+
+
+def test_banded_gaussian_blur_matches_the_full_frame_formula_bit_for_bit() -> None:
+    """The blur works one band of rows at a time; band edges must not change a single bit."""
+    from via.analyzers import BLUR_BAND_ROWS, gaussian_blur_1d
+
+    def full_frame(arr: np.ndarray, sigma: float, axis: int) -> np.ndarray:
+        radius = max(1, int(round(3.0 * sigma)))
+        x = np.arange(-radius, radius + 1, dtype=np.float32)
+        kernel = np.exp(-(x * x) / np.float32(2.0 * sigma * sigma))
+        kernel /= kernel.sum()
+        padded = np.pad(arr, [(radius, radius) if a == axis else (0, 0) for a in (0, 1)], mode="edge")
+        length = arr.shape[axis]
+        out = arr * kernel[radius]
+        for k in range(1, radius + 1):
+            before = padded.take(range(radius - k, radius - k + length), axis=axis)
+            after = padded.take(range(radius + k, radius + k + length), axis=axis)
+            out += (before + after) * kernel[radius + k]
+        return out
+
+    rng = np.random.default_rng(3)
+    for height in (1, BLUR_BAND_ROWS - 1, BLUR_BAND_ROWS, BLUR_BAND_ROWS + 1, 3 * BLUR_BAND_ROWS + 5):
+        arr = (rng.random((height, 23)) * 255).astype(np.float32)
+        for sigma in (1.0, 6.0):
+            for axis in (0, 1):
+                got = gaussian_blur_1d(arr, sigma, axis)
+                assert got.dtype == np.float32
+                assert np.array_equal(got, full_frame(arr, sigma, axis)), (height, sigma, axis)
