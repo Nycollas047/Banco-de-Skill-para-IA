@@ -20,7 +20,7 @@ Use this skill when the user asks to inspect, organize, rename, archive, or scaf
 
 ## Scope of a run
 
-`plan`, `organize` and `rename` touch only the files directly inside the chosen folder. Use `--recursive` only when the user asks for it: it moves files out of their subfolders. `ifa undo PATH` rolls back every move of the latest run.
+`plan`, `organize` and `rename` touch only the files directly inside the chosen folder. Use `--recursive` only when the user asks for it: it moves files out of their subfolders. `ifa undo PATH` rolls back every move of the latest run; if some files cannot be restored, report them and use `--skip-failed` only when the user accepts leaving them where they are. Show the plan's `from` and `to` pairs before applying, and tell the user how to undo.
 
 ## Package workflow
 

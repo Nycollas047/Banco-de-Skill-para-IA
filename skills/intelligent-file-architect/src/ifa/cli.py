@@ -52,6 +52,7 @@ def _parser() -> argparse.ArgumentParser:
 
     undo = sub.add_parser("undo", help="roll back every move of the latest run")
     undo.add_argument("root", type=Path)
+    undo.add_argument("--skip-failed", action="store_true", help="give up on files that cannot be restored in this run")
 
     rollback = sub.add_parser("rollback", help="reverse one unchanged operation")
     rollback.add_argument("root", type=Path)
@@ -83,7 +84,9 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             manager = OperationManager(args.root)
             manager.batch_id = f"run-{uuid.uuid4().hex}"
+            manager.record_run()
             renamed = 0
+            done: list[dict[str, str]] = []
             failed: list[dict[str, str]] = []
             skipped: list[dict[str, str]] = []
             for item in plan:
@@ -95,9 +98,10 @@ def main(argv: list[str] | None = None) -> int:
                 try:
                     manager.move_file(item.source, item.destination)
                     renamed += 1
+                    done.append({"from": item.source, "to": item.destination})
                 except OperationError as exc:
                     failed.append({"source": item.source, "error": str(exc)})
-            print(json.dumps({"renamed": renamed, "failed": failed, "skipped": skipped, "manifest": str(manager.manifest)}, ensure_ascii=False, indent=2))
+            print(json.dumps({"renamed": renamed, "files": done, "undo": f'ifa undo "{args.root}"', "failed": failed, "skipped": skipped, "manifest": str(manager.manifest)}, ensure_ascii=False, indent=2))
             return 1 if failed else 0
         elif args.command == "structure":
             if args.apply:
@@ -114,7 +118,9 @@ def main(argv: list[str] | None = None) -> int:
             manager = OperationManager(args.root)
             manager.batch_id = f"run-{uuid.uuid4().hex}"
             plan = plan_organization(args.root, include_hidden=args.include_hidden, recursive=args.recursive)
+            manager.record_run()
             moved = 0
+            done: list[dict[str, str]] = []
             failed: list[dict[str, str]] = []
             skipped: list[dict[str, str]] = []
             for item in plan:
@@ -138,21 +144,23 @@ def main(argv: list[str] | None = None) -> int:
                         try:
                             manager.move_file(item.source, item.destination)
                             moved += 1
+                            done.append({"from": item.source, "to": item.destination})
                         except OperationError as exc:
                             failed.append({"source": item.source, "error": str(exc)})
                 else:
                     try:
                         manager.move_file(item.source, item.destination)
                         moved += 1
+                        done.append({"from": item.source, "to": item.destination})
                     except OperationError as exc:
                         failed.append({"source": item.source, "error": str(exc)})
-            print(json.dumps({"moved": moved, "failed": failed, "skipped": skipped, "manifest": str(manager.manifest)}, ensure_ascii=False, indent=2))
+            print(json.dumps({"moved": moved, "files": done, "undo": f'ifa undo "{args.root}"', "failed": failed, "skipped": skipped, "manifest": str(manager.manifest)}, ensure_ascii=False, indent=2))
             return 1 if failed else 0
         elif args.command == "rollback":
             operation_id = OperationManager(args.root).rollback(args.operation_id)
             print(operation_id)
         elif args.command == "undo":
-            result = OperationManager(args.root).undo_last_batch()
+            result = OperationManager(args.root).undo_last_batch(skip_failed=args.skip_failed)
             print(json.dumps(result, ensure_ascii=False, indent=2))
             return 1 if result["failed"] else 0
         elif args.command == "recover":

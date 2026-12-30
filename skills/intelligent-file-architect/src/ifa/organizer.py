@@ -10,6 +10,11 @@ from .naming import normalize_filename
 from .scanner import FileRecord, scan_files
 
 
+def _in_use(name: str) -> bool:
+    """Office lock files and unfinished downloads must stay where their program expects them."""
+    return name.startswith("~$") or name.casefold().endswith((".part", ".crdownload"))
+
+
 @dataclass(frozen=True)
 class PlannedMove:
     source: str
@@ -33,7 +38,7 @@ def plan_organization(root: str | Path, *, include_hidden: bool = False, recursi
 
     result: list[PlannedMove] = []
     for item in scan_files(base, include_hidden=include_hidden):
-        if not recursive and Path(item.path).parent != Path("."):
+        if _in_use(item.name) or (not recursive and Path(item.path).parent != Path(".")):
             continue
         if item.category == "Unclassified":
             result.append(PlannedMove(item.path, item.path, item.category, "unclassified"))
@@ -62,7 +67,7 @@ def plan_renames(root: str | Path, *, include_hidden: bool = False, recursive: b
 
     result: list[PlannedMove] = []
     for item in scan_files(base, include_hidden=include_hidden):
-        if not recursive and Path(item.path).parent != Path("."):
+        if _in_use(item.name) or (not recursive and Path(item.path).parent != Path(".")):
             continue
         normalized = normalize_filename(item.name)
         if normalized == item.name:

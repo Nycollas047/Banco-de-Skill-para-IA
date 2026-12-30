@@ -10,6 +10,8 @@
 - O destino nunca é substituído. Colisões ficam no plano como `collision`.
 - O manifesto `.ifa/operations.jsonl` registra estados `started`, `completed` e `failed`. Os registros são anexados e sincronizados em disco.
 - Movimentos e criações registram SHA-256 em fluxo e identidade do arquivo (device/inode quando exposta pelo sistema). Rollback recusa conteúdo alterado ou um arquivo diferente substituído no mesmo caminho.
+- No desfazer, uma pasta de origem que foi apagada é criada de novo. Uma última linha incompleta do manifesto é removida antes da próxima gravação.
+- Discos removíveis em `/run/media/` são tratados como pastas do usuário.
 - Não há operação de exclusão geral nem alteração de permissões. Rollback de criação remove somente o arquivo criado por aquela operação, após validar seu hash.
 
 ## Movimento seguro

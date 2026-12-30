@@ -13,12 +13,19 @@ def normalize_filename(filename: str, *, max_stem_length: int = 120) -> str:
     suffix = path.suffix
     stem = path.name[: -len(suffix)] if suffix else path.name
     stem = unicodedata.normalize("NFC", stem).strip()
-    stem = re.sub(r"[<>:\"/\\|?*\x00-\x1f]", "_", stem)
-    stem = re.sub(r"\s+", "_", stem)
-    stem = re.sub(r"_+", "_", stem).strip(" ._")
+    keep_start, keep_end = stem.startswith("_"), stem.endswith("_")
+    # Only underscores that touch a replaced character are merged, so __init__ stays as it is.
+    bad = r"[<>:\"/\\|?*\x00-\x1f\s]"
+    stem = re.sub(rf"_*{bad}(?:{bad}|_)*", "_", stem).rstrip(" .")
+    # A leading dot or underscore carries meaning (.env, _config); keep it.
+    if not keep_start:
+        stem = stem.lstrip("_")
+    if not keep_end:
+        stem = stem.rstrip(" ._")
     if not stem:
         stem = "Arquivo"
-    stem = stem[:max_stem_length].rstrip(" ._") or "Arquivo"
+    if len(stem) > max_stem_length:
+        stem = stem[:max_stem_length].rstrip(" ._") or "Arquivo"
     # Windows reserves these names even when the caller runs on another OS.
     if stem.casefold() in {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}:
         stem = f"_{stem}"
