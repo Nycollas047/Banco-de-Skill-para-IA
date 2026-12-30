@@ -15,6 +15,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
 from via.core import ValidationError, atomic_write_json, dumps_strict_json, ensure_not_input
 from via.evidence_verifier import load_report
 
@@ -416,6 +418,114 @@ def _number(value: float | None, signed: bool = False) -> str:
     return f"{value:+.3f}" if signed else f"{value:.3f}"
 
 
+# key -> (Portuguese, English). Which way is better is said in the label, never judged in the table.
+_FRAME_METRICS = {
+    "median_frametime_ms": ("Frame time mediano (ms)", "Median frame time (ms)"),
+    "frametime_p95_ms": ("Frame time P95 (ms)", "P95 frame time (ms)"),
+    "frametime_p99_ms": ("Frame time P99 (ms)", "P99 frame time (ms)"),
+    "avg_fps": ("FPS médio", "Average FPS"),
+    "fps_1_pct_low": ("FPS 1% low (percentil)", "1% low FPS (percentile)"),
+    "stutters_per_min": ("Engasgos por minuto", "Stutters per minute"),
+    "uneven_pacing_pct": ("Quadros com ritmo irregular (%)", "Unevenly paced frames (%)"),
+    "gpu_p50_ms": ("GPU mediana (ms, declarado)", "Median GPU (ms, declared)"),
+    "cpu_p50_ms": ("CPU mediana (ms, declarado)", "Median CPU (ms, declared)"),
+}
+
+
+def _frame_run(path: Path, source: str, process: str | None) -> dict[str, Any]:
+    """One run: a frametime log, or a small JSON summary that another tool measured (kept as declared)."""
+    if path.suffix.lower() == ".json":
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            run = {k: float(data[k]) for k in _FRAME_METRICS if k in data}
+        except (OSError, ValueError, TypeError) as exc:
+            raise ValidationError("bad_frametime_log", f"{path.name}: {exc}") from exc
+        if not run:
+            raise ValidationError("bad_frametime_log", f"{path.name} has none of: {', '.join(_FRAME_METRICS)}.")
+        return {**run, "file": path.name, "declared": True}
+    from via.analyzers.fps import analyze_fps_csv
+
+    found = analyze_fps_csv(path, source_hint=source, process=process)
+    if found.get("status") != "ok":
+        raise ValidationError("bad_frametime_log", f"{path.name}: {found.get('error')}")
+    run = {k: found[k] for k in _FRAME_METRICS if found.get(k) is not None}
+    if found.get("duration_s"):
+        run["stutters_per_min"] = round(60.0 * found["stutter_count"] / found["duration_s"], 3)
+    return {**run, "file": path.name, "declared": False, "duration_s": found.get("duration_s"),
+            "format": found.get("detected_format"), "locked_hz": found.get("locked_to_refresh_hz"),
+            "warnings": found.get("warnings", [])}
+
+
+def _frame_side(path: Path, source: str, process: str | None) -> list[dict[str, Any]]:
+    if path.is_dir():
+        files = sorted(f for f in path.iterdir() if f.suffix.lower() in (".csv", ".json") and not f.stem.lower().endswith("_summary"))
+        if not files:
+            raise ValidationError("no_matching_files", f"No .csv or .json run in {path}.")
+    elif path.is_file():
+        files = [path]
+    else:
+        raise ValidationError("missing_input", f"No such file or folder: {path}")
+    return [_frame_run(f, source, process) for f in files]
+
+
+def compare_frametimes(before: Path, after: Path, *, source: str = "auto", process: str | None = None) -> dict[str, Any]:
+    """Runs of one side against runs of the other. Each side is a file, or a folder of repeated runs."""
+    a, b = _frame_side(before, source, process), _frame_side(after, source, process)
+    rows = {}
+    for key in _FRAME_METRICS:
+        x, y = [r[key] for r in a if key in r], [r[key] for r in b if key in r]
+        if not x or not y:
+            continue
+        first, second = float(np.median(x)), float(np.median(y))
+        if min(len(x), len(y)) < 2:
+            state = "no_repeat"
+        else:
+            state = "outside_runs" if min(y) > max(x) or max(y) < min(x) else "inside_runs"
+        rows[key] = {"before": round(first, 3), "after": round(second, 3), "delta": round(second - first, 3),
+                     "delta_pct": round(100.0 * (second - first) / first, 1) if first else None,
+                     "before_range": [min(x), max(x)], "after_range": [min(y), max(y)], "state": state}
+    warnings = []
+    durations = [r["duration_s"] for r in a + b if r.get("duration_s")]
+    if durations and max(durations) > 1.25 * min(durations):
+        warnings.append("durations_differ")
+    if any(r.get("locked_hz") for r in a + b):
+        warnings.append("capped")
+    if any(r["declared"] for r in a + b):
+        warnings.append("declared")
+    return {"runs_before": len(a), "runs_after": len(b), "metrics": rows, "warnings": warnings, "runs": {"before": a, "after": b}}
+
+
+_FRAME_WARNINGS = {
+    "durations_differ": ("As execuções têm durações bem diferentes: confira se é o mesmo trecho.",
+                         "Run lengths differ a lot: check that they cover the same stretch."),
+    "capped": ("Há execução presa ao limite da tela: o ganho real pode estar escondido.",
+               "A run is locked to the refresh rate: a real gain may be hidden."),
+    "declared": ("Há valores declarados em JSON, não medidos pela VIA.", "Some figures were declared in JSON, not measured by VIA."),
+}
+
+
+def frametime_markdown(data: dict[str, Any], pt: bool) -> list[str]:
+    col = 0 if pt else 1
+    states = {
+        "no_repeat": ("uma execução só: não dá para saber a variação", "single run: variation unknown"),
+        "outside_runs": ("fora da faixa das execuções", "outside the range of the runs"),
+        "inside_runs": ("dentro da variação entre execuções", "inside run-to-run variation"),
+    }
+    lines = ["## Desempenho (frame time)" if pt else "## Performance (frame time)", "",
+             (f"Execuções: {data['runs_before']} antes, {data['runs_after']} depois. Valor = mediana das execuções." if pt
+              else f"Runs: {data['runs_before']} before, {data['runs_after']} after. Value = median of the runs."), "",
+             "| Medida | Antes | Depois | Diferença | Leitura |" if pt else "| Measure | Before | After | Change | Reading |",
+             "|---|---|---|---|---|"]
+    for key, row in data["metrics"].items():
+        pct = "" if row["delta_pct"] is None else f" ({row['delta_pct']:+g}%)"
+        lines.append(f"| {_FRAME_METRICS[key][col]} | {row['before']:g} | {row['after']:g} | {row['delta']:+g}{pct} | {states[row['state']][col]} |")
+    lines.append("")
+    lines += [f"> {_FRAME_WARNINGS[w][col]}" for w in data["warnings"]]
+    lines.append("> Frame time menor é melhor; FPS maior é melhor. Faça 3 execuções de cada lado, com o mesmo percurso." if pt
+                 else "> Lower frame time is better; higher FPS is better. Record 3 runs per side over the same route.")
+    return lines + [""]
+
+
 def markdown(result: dict[str, Any], lang: str = "pt") -> str:
     """A table a person can read, one block per scene."""
     pt = lang != "en"
@@ -534,6 +644,8 @@ def markdown(result: dict[str, Any], lang: str = "pt") -> str:
                 what = ("brilho" if region["metric"] == "luma_mean" else "saturação") if pt else region["metric"]
                 lines.append(f"- {region['region']}: {what} {region['delta']:+.3f}")
         lines.append("")
+    if result.get("frametime"):
+        lines += frametime_markdown(result["frametime"], pt)
     passes = result.get("gpu_passes")
     if passes:
         tables = ([("Geral" if pt else "Overall", passes["overall"])] if "overall" in passes else []) + list(passes.get("scenes", {}).items())

@@ -206,6 +206,7 @@ def _unmeasurable_result(
         "fps_0_1_pct_low": None,
         "fps_1_pct_low_mean_worst": None,
         "fps_0_1_pct_low_mean_worst": None,
+        "frametime_p95_ms": None,
         "frametime_p99_ms": None,
         "frametime_p999_ms": None,
         "stutter_count": None,
@@ -745,6 +746,7 @@ def analyze_fps_csv(
     std_ft = float(ft.std(ddof=0))
     cv = (std_ft / mean_ft) if mean_ft > 0.0 else 0.0
 
+    p95_ft = float(np.percentile(ft, 95.0))
     p99_ft = float(np.percentile(ft, 99.0))
     p999_ft = float(np.percentile(ft, 99.9))
 
@@ -852,6 +854,7 @@ def analyze_fps_csv(
         "fps_0_1_pct_low": _safe_float(fps_0_1_pct_low, ndigits=2),
         "fps_1_pct_low_mean_worst": _safe_float(low_mean_1, ndigits=2),
         "fps_0_1_pct_low_mean_worst": _safe_float(low_mean_01, ndigits=2),
+        "frametime_p95_ms": _safe_float(p95_ft, ndigits=3),
         "frametime_p99_ms": _safe_float(p99_ft, ndigits=3),
         "frametime_p999_ms": _safe_float(p999_ft, ndigits=3),
         "stutter_count": stutter_count,

@@ -433,6 +433,10 @@ def _build_parser() -> _StructuredArgumentParser:
     shots.add_argument("--compare-dirs", action=_Once, nargs=2, type=Path, default=None, metavar=("BEFORE", "AFTER"), help="Compare two folders, files matched by name.")
     shots.add_argument("--auto-regions", action="store_true", help="With --compare-dirs: also report brightness and saturation per color area of the reference.")
     shots.add_argument("--diff-reports", action=_Once, nargs=2, type=Path, default=None, metavar=("OLD", "NEW"), help="Table of changes between two --report files.")
+    shots.add_argument(
+        "--fps-compare", action=_Once, nargs=2, type=Path, default=None, metavar=("BEFORE", "AFTER"),
+        help="Compare frame times: each side is a log, or a folder of repeated runs. Alone, or with --compare-dirs.",
+    )
     shots.add_argument("--gpu-passes", action=_Once, type=Path, default=None, help="JSON with GPU time per pass, shown next to the comparison as declared telemetry.")
     shots.add_argument("--same-camera-only", action=_Once, default=None, metavar="NAMES", help="With --compare-dirs: comma-separated scenes whose camera you vouch for, instead of all of them.")
     shots.add_argument("--noise-dir", action=_Once, type=Path, default=None, metavar="DIR", help="With --compare-dirs: a second capture of the BEFORE version, same file names. Changes it also shows are marked as noise.")
@@ -1230,6 +1234,7 @@ def _run_batch(args: argparse.Namespace) -> int:
     if args.diff_reports and (used := _folder_only(args)):
         raise ValidationError("unsupported_option", f"{', '.join(used)} need --compare-dirs.")
     passes = load_passes(args.gpu_passes) if args.gpu_passes is not None else None
+    frametime = _frametimes(args)
     if args.diff_reports:
         result = batch.diff_reports(*args.diff_reports, same_camera=args.same_camera)
     else:
@@ -1247,8 +1252,34 @@ def _run_batch(args: argparse.Namespace) -> int:
         )
     if passes:
         result["gpu_passes"] = passes
+    if frametime:
+        result["frametime"] = frametime
     batch.write_outputs(result, args.out_dir, args.json, args.lang)
     return 1 if result["errors"] and not result["scenes"] else 0
+
+
+def _frametimes(args: argparse.Namespace) -> dict[str, Any] | None:
+    if args.fps_compare is None:
+        return None
+    from via import batch
+
+    return batch.compare_frametimes(*args.fps_compare, source=args.fps_source, process=args.fps_process)
+
+
+def _run_fps_compare(args: argparse.Namespace) -> int:
+    defaults = vars(_build_parser().parse_args([]))
+    allowed = {"fps_compare", "fps_source", "fps_process", "lang", "json", "json_out", "overwrite"}
+    extra = sorted(k for k, v in vars(args).items() if k not in allowed and v != defaults.get(k))
+    if extra:
+        flags = ", ".join("image inputs" if k == "images" else "--" + k.replace("_", "-") for k in extra)
+        raise ValidationError("unsupported_option", f"--fps-compare runs alone or with --compare-dirs. Not used with it: {flags}.")
+    from via import batch
+
+    data = _frametimes(args)
+    if args.json_out is not None:
+        atomic_write_json(data, args.json_out)
+    print(dumps_strict_json(data) if args.json else "\n".join(batch.frametime_markdown(data, args.lang != "en")))
+    return 0
 
 
 def _run(args: argparse.Namespace) -> int:
@@ -1264,9 +1295,12 @@ def _run(args: argparse.Namespace) -> int:
             ("--compare-dirs", args.compare_dirs), ("--diff-reports", args.diff_reports), ("--replay-render", args.replay_render is not None),
             ("--palette", args.palette), ("--panel", args.panel is not None), ("--scan", args.scan),
             ("--from-report", args.from_report is not None), ("that scene or texture tool", _scene_tool(args) is not None),
+            ("--fps-compare", args.fps_compare is not None),
         ) if used]
         if runs:
             raise ValidationError("unsupported_option", f"--plan does not cover {', '.join(runs)}: run it without --plan.")
+    if args.fps_compare is not None and not (args.compare_dirs or args.diff_reports):
+        return _run_fps_compare(args)
     if args.palette:
         from via.pipeline.palette import run_palette
 
@@ -1298,7 +1332,7 @@ def _run(args: argparse.Namespace) -> int:
                 if key in result and args.out_dir is None:
                     print(f"\n--- {key} ---\n{result[key]}")
         return 0
-    if args.fps_process is not None and args.fps_csv is None:
+    if args.fps_process is not None and args.fps_csv is None and args.fps_compare is None:
         raise ValidationError("unsupported_option", "--fps-process needs --fps-csv.")
     _check_replay(args)
     if args.replay_render is not None:

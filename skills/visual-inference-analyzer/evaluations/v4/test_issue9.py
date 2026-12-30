@@ -143,3 +143,63 @@ def test_zoom_at_magnifies_the_chosen_places(tmp_path):
 @pytest.mark.parametrize("argv", [["--zoom-at", "50,50"], ["--zoom-at", "150,5", "--out-dir", "o"], ["--zoom-at", "abc", "--out-dir", "o"]])
 def test_bad_zoom_requests_are_errors(tmp_path, argv):
     run(save(tmp_path / "s.png", landscape()), *argv, ok=False)
+
+
+# -- frame time between runs -------------------------------------------------------------------------
+
+
+def log(path: Path, base_ms: float, spike_every: int = 0, seed: int = 0, frames: int = 1200) -> Path:
+    r = np.random.default_rng(seed)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rows, t = ["fps,frametime,elapsed"], 0.0
+    for i in range(frames):
+        ms = base_ms + r.uniform(-0.4, 0.4) + (45.0 if spike_every and i % spike_every == spike_every - 1 else 0.0)
+        t += ms
+        rows.append(f"{1000 / ms:.2f},{ms:.3f},{int(t * 1e6)}")
+    path.write_text("\n".join(rows) + "\n")
+    return path
+
+
+def test_frametimes_of_repeated_runs(tmp_path):
+    for i in range(3):
+        log(tmp_path / "a" / f"run{i}.csv", 20.0 + i * 0.1, seed=i)
+        log(tmp_path / "b" / f"run{i}.csv", 16.0 + i * 0.1, spike_every=300, seed=10 + i)
+    (tmp_path / "a" / "run0_summary.csv").write_text("average,1%\n50,45\n")
+    data = json.loads(run("--fps-compare", tmp_path / "a", tmp_path / "b", "--json"))
+    assert data["runs_before"] == 3 and data["runs_after"] == 3
+    median = data["metrics"]["median_frametime_ms"]
+    assert -4.2 < median["delta"] < -3.8 and median["state"] == "outside_runs"
+    assert data["metrics"]["frametime_p95_ms"]["after"] < data["metrics"]["frametime_p95_ms"]["before"]
+    assert data["metrics"]["stutters_per_min"]["before"] == 0 < data["metrics"]["stutters_per_min"]["after"]
+
+
+def test_frametimes_inside_the_variation_and_single_runs_are_said(tmp_path):
+    for i, ms in enumerate((16.0, 16.5, 17.0)):
+        log(tmp_path / "a" / f"run{i}.csv", ms, seed=i)
+        log(tmp_path / "b" / f"run{i}.csv", ms + 0.2, seed=20 + i)
+    text = run("--fps-compare", tmp_path / "a", tmp_path / "b")
+    assert "dentro da variação entre execuções" in text
+    single = run("--fps-compare", tmp_path / "a" / "run0.csv", tmp_path / "b" / "run0.csv")
+    assert "uma execução só" in single
+
+
+def test_frametimes_join_the_image_comparison(tmp_path):
+    save(tmp_path / "v1" / "cave.png", landscape())
+    save(tmp_path / "v2" / "cave.png", landscape())
+    one = log(tmp_path / "one.csv", 20.0)
+    declared = tmp_path / "two.json"
+    declared.write_text(json.dumps({"median_frametime_ms": 14.0, "gpu_p50_ms": 9.5}))
+    text = run("--compare-dirs", tmp_path / "v1", tmp_path / "v2", "--fps-compare", one, declared, "--out-dir", tmp_path / "out")
+    assert "## cave.png" in text or "## cave" in text
+    assert "## Desempenho (frame time)" in text and "declarados em JSON" in text
+
+
+@pytest.mark.parametrize("extra", [["--maps", "heatmap"], ["--video", "x.mp4"], ["--plan"]])
+def test_fps_compare_refuses_what_it_would_ignore(tmp_path, extra):
+    one = log(tmp_path / "one.csv", 20.0)
+    run("--fps-compare", one, one, *extra, ok=False)
+
+
+def test_fps_compare_refuses_a_bad_log(tmp_path):
+    (tmp_path / "bad.csv").write_text("a,b\n1,2\n")
+    run("--fps-compare", tmp_path / "bad.csv", tmp_path / "bad.csv", ok=False)
