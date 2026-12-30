@@ -16,14 +16,35 @@ from collections import Counter
 LEXICAL = re.compile(
     r"https?://\S*[\w/=]|www\.\S*[\w/=]|[\w.+-]+@[\w-]+(?:\.[\w-]+)+"  # addresses
     r"|\d{1,2}/\d{1,2}(?:/\d{2,4})?|\d{1,2}:\d{2}(?::\d{2})?"  # dates and times
+    r"|\d{1,2}h(?:\d{2}(?:min)?)?(?!\w)"  # Portuguese times: 12h, 12h30
+    r"|(?:[^\W\d_]\.){1,}[^\W\d_](?=\.)"  # acronyms such as E.U.A. (the last dot stays punctuation)
+    r"|\d+(?:\.?[\u00ba\u00aa])"  # ordinals: 1\u00ba, 2\u00aa, 3.\u00ba
     r"|R\$|\d+(?:[.,]\d+)*%?"
     r"|\w+(?:[-'\u2019]\w+)*|[^\w\s]+"
 )
 # Characters that only modify the symbol before them (emoji joiner, variation, skin tone).
 JOINERS = {"\u200d", "\ufe0f", "\ufe0e", "\u20e3"} | {chr(c) for c in range(0x1F3FB, 0x1F400)}
 # Scripts written without spaces between words cannot be segmented here.
-NO_SPACES = re.compile(r"[\u0e00-\u0e7f\u3040-\u30ff\u3400-\u9fff]")
+NO_SPACES = re.compile(r"[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u3400-\u9fff]")
+FLAG = range(0x1F1E6, 0x1F200)  # regional indicators: two of them make one flag
 DELIMITERS = {"(", ")", "[", "]", "{", "}", ",", ":", ";"}
+
+
+def word_shadow(text: str) -> str:
+    """Same length as text, with marks that belong inside a word replaced by a letter.
+
+    Python's \\w does not match combining marks (Hindi and Arabic vowels) or the
+    zero-width joiners used inside words, so matching happens on this copy.
+    """
+    shadow = list(text)
+    for i in range(1, len(shadow)):
+        ch = text[i]
+        inside = shadow[i - 1].isalpha()
+        if inside and ch not in JOINERS and unicodedata.category(ch) in ("Mn", "Mc"):
+            shadow[i] = "a"
+        elif inside and ch in "\u200c\u200d" and i + 1 < len(text) and text[i + 1].isalpha():
+            shadow[i] = "a"
+    return "".join(shadow)
 
 
 def split_marks(chunk: str) -> tuple[list[str], list[str]]:
@@ -32,7 +53,8 @@ def split_marks(chunk: str) -> tuple[list[str], list[str]]:
     symbols: list[str] = []
     previous = None
     for ch in chunk:
-        if symbols and previous == "symbol" and (ch in JOINERS or symbols[-1].endswith("\u200d")):
+        flag_pair = (previous == "symbol" and ord(ch) in FLAG and len(symbols[-1]) == 1 and ord(symbols[-1]) in FLAG)
+        if flag_pair or (symbols and previous == "symbol" and (ch in JOINERS or symbols[-1].endswith("\u200d"))):
             symbols[-1] += ch
         elif unicodedata.category(ch).startswith("S"):
             symbols.append(ch)
@@ -48,8 +70,8 @@ def split_marks(chunk: str) -> tuple[list[str], list[str]]:
 def text_inventory(text: str) -> dict:
     words, punctuation, symbols = [], [], []
     normalized = unicodedata.normalize("NFC", text)
-    for match in LEXICAL.finditer(normalized):
-        item = match.group()
+    for match in LEXICAL.finditer(word_shadow(normalized)):
+        item = normalized[match.start():match.end()]
         if item == "R$" or any(ch.isalnum() for ch in item):
             words.append(item)
         else:
@@ -59,8 +81,6 @@ def text_inventory(text: str) -> dict:
     warning = None
     if NO_SPACES.search(text):
         warning = "text has a script without spaces; segment it by hand"
-    elif any(unicodedata.category(ch) in ("Mn", "Mc") and ch not in JOINERS for ch in normalized):
-        warning = "text has combining marks the counter cannot join; count these words by hand"
     return {
         "mode": "text",
         "words": words,
