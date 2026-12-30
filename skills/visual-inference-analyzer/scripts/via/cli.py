@@ -58,6 +58,7 @@ ALL_MAPS = (
     "roi",
     "before_after",
     "clipping",
+    "banding",
     "sharpness",
     "luminance",
     "edges",
@@ -424,6 +425,10 @@ def _build_parser() -> _StructuredArgumentParser:
         "--foliage", action="store_true",
         help="You say the frame has leaf cutouts or pixel textures: a halo alert concentrated there becomes a check (P2).",
     )
+    shots.add_argument(
+        "--zoom-at", action="append", default=None, metavar="X,Y",
+        help="Point to magnify, in percent of the picture (repeatable, up to 6). Replaces the automatic zoom_check crop; needs --out-dir.",
+    )
     shots.add_argument("--scene", default=None, help="day|sunset|night|cave|underwater|rain: how to read alerts (with --compare-dirs, also a JSON file of name to scene).")
     shots.add_argument("--compare-dirs", action=_Once, nargs=2, type=Path, default=None, metavar=("BEFORE", "AFTER"), help="Compare two folders, files matched by name.")
     shots.add_argument("--auto-regions", action="store_true", help="With --compare-dirs: also report brightness and saturation per color area of the reference.")
@@ -775,6 +780,7 @@ def _check_media_options(args: argparse.Namespace) -> None:
             ("--capture-meta", args.capture_meta is not None), ("--register", args.register is not None),
             ("--regions", args.regions is not None), ("--goals", args.goals is not None), ("--auto-align", args.auto_align),
             ("--crop", args.crop is not None), ("--exclude-rect", args.exclude_rect is not None and not takes_exclusion),
+            ("--zoom-at", args.zoom_at is not None),
             ("--roi", args.roi != "auto"), ("--neutral-sample", args.neutral_sample is not None),
             ("--check-hdr", args.check_hdr and args.video is None), ("--source-lossy", args.source_lossy), ("--same-camera", args.same_camera),
             ("--scene", args.scene is not None), ("--foliage", args.foliage), ("--suggest", args.suggest),
@@ -1165,6 +1171,25 @@ _BATCH_ART = ("suggest", "mood", "subject", "export_lut")
 _BATCH_VALUES = ("crop", "style", "analysis_width", "grid", "align_mode", "max_megapixels", "lang")
 
 
+def _zoom_points(args: argparse.Namespace) -> list[tuple[float, float]]:
+    if args.zoom_at is None:
+        return []
+    if not args.images or args.out_dir is None or args.no_overlay:
+        raise ValidationError("unsupported_option", "--zoom-at needs an image and --out-dir, without --no-overlay.")
+    points = []
+    for text in args.zoom_at:
+        try:
+            x, y = (float(v) for v in text.split(","))
+        except ValueError:
+            raise ValidationError("bad_zoom_point", f"--zoom-at takes x,y in percent, not '{text}'.") from None
+        if not (0 <= x <= 100 and 0 <= y <= 100):
+            raise ValidationError("bad_zoom_point", f"--zoom-at is in percent, 0 to 100: '{text}'.")
+        points.append((x, y))
+    if len(points) > 6:
+        raise ValidationError("bad_zoom_point", "--zoom-at takes at most 6 points.")
+    return points
+
+
 def _folder_only(args: argparse.Namespace) -> list[str]:
     return [flag for flag, used in (("--noise-dir", args.noise_dir is not None), ("--target-dir", args.target_dir is not None),
                                     ("--jobs", args.jobs != 1)) if used]
@@ -1184,7 +1209,7 @@ def _run_batch(args: argparse.Namespace) -> int:
             ("--radiograph", args.radiograph is not None), ("--report", args.report is not None),
             ("--verify", args.verify is not None), ("--answer", args.answer), ("--json-out", args.json_out is not None),
             ("--capture-meta", args.capture_meta is not None), ("--regions", args.regions is not None),
-            ("--maps", args.maps is not None),
+            ("--maps", args.maps is not None), ("--zoom-at", args.zoom_at is not None),
         ) if used
     ]
     if args.diff_reports and args.analyzers not in (None, "all"):
@@ -1314,6 +1339,7 @@ def _run(args: argparse.Namespace) -> int:
         args.mood_name = parse_mood(args.mood)
     if args.gpu_passes is not None and len(args.images) < 2:
         raise ValidationError("unsupported_option", "--gpu-passes needs two images or --compare-dirs.")
+    args.zoom_points = _zoom_points(args)
     args.claims = parse_claims(args.verify) if args.verify is not None else None
     if args.from_report is not None:
         return _run_from_report(args)
@@ -1451,6 +1477,7 @@ def _run(args: argparse.Namespace) -> int:
 
     if args.maps and "all" not in args.maps.lower():
         for present, maps_needed, wanted_option in (
+            ("color" in analyzers, {"banding"}, "the color analyzer (--analyzers all)"),
             ("edge" in analyzers, EDGE_MAPS, "the edge analyzer (--analyzers all,edge)"),
             ("frequency" in analyzers, FREQUENCY_MAPS, "the frequency analyzer (--analyzers all,frequency)"),
             ("tone" in analyzers, TONE_MAPS, "the tone analyzer (--analyzers all,tone)"),

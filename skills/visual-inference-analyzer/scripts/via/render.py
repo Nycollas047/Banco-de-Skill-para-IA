@@ -341,6 +341,35 @@ def render_zoom_crop(
     return atomic_save_png(bannered, out_path)
 
 
+def render_banding(viewport: Image.Image, mask: np.ndarray, color: dict[str, Any], out_path: Path) -> Path:
+    """Where the stair steps were counted, painted over a dimmed gray copy."""
+    gray = np.asarray(viewport.convert("L"), dtype=np.float32) * 0.6
+    out = np.repeat(gray[..., None], 3, axis=2).astype(np.uint8)
+    out[mask] = (255, 0, 200)
+    label = (f"Banding candidates (magenta): {color.get('banding_region_pct', 0):g}% of frame | "
+             f"alert: {'yes' if color.get('banding_detected') else 'no'}")
+    return atomic_save_png(_attach_top_banner(Image.fromarray(out), label), out_path)
+
+
+def render_zoom_points(viewport_img: Image.Image, points: list[tuple[float, float]], out_path: Path) -> Path:
+    """3x nearest-neighbor crops of the places the caller asked for, side by side (three per row)."""
+    w, h = viewport_img.size
+    crop_w, crop_h = min(160, w), min(160, h)
+    tiles = []
+    for x_pct, y_pct in points:
+        x0 = max(0, min(w - crop_w, int(x_pct / 100.0 * w) - crop_w // 2))
+        y0 = max(0, min(h - crop_h, int(y_pct / 100.0 * h) - crop_h // 2))
+        crop = viewport_img.crop((x0, y0, x0 + crop_w, y0 + crop_h)).convert("RGB")
+        tile = crop.resize((crop_w * 3, crop_h * 3), Image.Resampling.NEAREST)
+        tiles.append(_attach_top_banner(tile, f"{x_pct:g}%, {y_pct:g}% @({x0},{y0}) 3x"))
+    cols = min(3, len(tiles))
+    rows = (len(tiles) + cols - 1) // cols
+    sheet = Image.new("RGB", (cols * tiles[0].width + 4 * (cols - 1), rows * tiles[0].height + 4 * (rows - 1)), (15, 23, 42))
+    for i, tile in enumerate(tiles):
+        sheet.paste(tile, ((i % cols) * (tiles[0].width + 4), (i // cols) * (tiles[0].height + 4)))
+    return atomic_save_png(sheet, out_path)
+
+
 def _attach_legend(img: Image.Image, lut: np.ndarray, low: str, high: str, note: str) -> Image.Image:
     """Bottom bar with the colour scale, its end values and the method/source resolution."""
     w, h = img.size

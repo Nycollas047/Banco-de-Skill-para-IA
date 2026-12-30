@@ -54,6 +54,7 @@ class Reference:
     rgb: np.ndarray | None = None
     vignette: dict[str, Any] | None = None
     metrics: dict[str, Any] | None = None
+    sunset_look: tuple[float, float, float | None] | None = None
 
 
 @dataclass
@@ -80,6 +81,7 @@ class ImageContext:
     otsu_threshold: int = 128
     sparse_pct: float | None = None
     pixel_diff_map: np.ndarray | None = None
+    banding_mask: np.ndarray | None = None
     edge_data: dict[str, Any] | None = None
     region_masks: dict[str, np.ndarray] | None = None
     color_diff: dict[str, Any] | None = None

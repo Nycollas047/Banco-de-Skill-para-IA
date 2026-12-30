@@ -188,12 +188,14 @@ def _analyze_one(
     ctx.metrics["diagnostics"] = build_diagnostics(ctx.metrics, style=args.style, mode=mode, lang=args.lang)
 
     if args.scene:
-        from via.scene import apply_scene, warm_share
+        from via.scene import apply_scene, sunset_look, warm_share
 
         warm = warm_share(ctx.arr, ctx.exclude_mask) if args.scene == "sunset" else None
-        apply_scene(ctx.metrics, args.scene, warm)
+        if args.scene == "sunset" and index == 0:
+            ctx.reference.sunset_look = sunset_look(ctx.metrics, warm)
+        apply_scene(ctx.metrics, args.scene, warm, reference=ctx.reference.sunset_look if index else None)
 
-    if maps and args.out_dir is not None:
+    if (maps or args.zoom_points) and args.out_dir is not None:
         from via.pipeline.artifacts import render_artifacts
 
         render_artifacts(ctx)

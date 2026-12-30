@@ -147,11 +147,15 @@ def run_roi(ctx: ImageContext) -> None:
 def run_color(ctx: ImageContext) -> None:
     from via.analyzers.color import analyze_color
 
+    keep: list | None = [] if "banding" in ctx.options.requested_maps else None
     result = analyze_color(
         ctx.arr,
         is_lossy_source=bool(ctx.prep_meta.get("lossy_input", False)),
         exclude_mask=ctx.exclude_mask,
+        mask_out=keep,
     )
+    if keep:
+        ctx.banding_mask = keep[0]
     from via.analyzers.stray import find_stray_color
 
     result["stray"] = find_stray_color(ctx.arr, exclude_mask=ctx.exclude_mask)

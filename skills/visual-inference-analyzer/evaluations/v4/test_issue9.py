@@ -99,3 +99,47 @@ def test_compare_dirs_says_where_detail_disappeared(tmp_path):
     text = run("--compare-dirs", tmp_path / "a", tmp_path / "b", "--same-camera", "--out-dir", tmp_path / "out")
     assert "o detalhe sumiu em" in text
     assert local_changes(before, after)["structure"][0]["what"] == "sumiu"
+
+
+# -- sunset, banding map, chosen zoom -----------------------------------------------------------------
+
+
+def test_sunset_as_cool_as_the_reference_is_not_flagged(tmp_path):
+    dusk = np.zeros((360, 640, 3), dtype=np.uint8)
+    dusk[:] = (110, 105, 125)
+    dusk[180:] = landscape()[180:] // 2
+    warmer, colder = dusk.copy(), np.clip(dusk * np.array([0.6, 0.8, 1.35]), 0, 255).astype(np.uint8)
+    ref = save(tmp_path / "ref.png", dusk)
+    assert "SCN-SUNSET-COOL" in alert_ids(ref, "--scene", "sunset")
+
+    def flagged(candidate):
+        found = json.loads(run(ref, candidate, "--scene", "sunset", "--summary"))["diagnostics"]
+        return sorted(d["id"] for d in found if d["id"].endswith("SCN-SUNSET-COOL"))
+
+    assert flagged(save(tmp_path / "same.png", warmer)) == ["img1:SCN-SUNSET-COOL"]  # only the reference
+    assert flagged(save(tmp_path / "cold.png", colder)) == ["img1:SCN-SUNSET-COOL", "img2:SCN-SUNSET-COOL"]
+
+
+def test_banding_map_paints_the_stair_steps(tmp_path):
+    ramp = np.repeat(np.linspace(40, 90, 640) // 6 * 6, 1)
+    image = np.tile(ramp[None, :, None], (360, 1, 3)).astype(np.uint8)
+    run(save(tmp_path / "ramp.png", image), "--maps", "banding", "--out-dir", tmp_path / "out")
+    painted = np.asarray(Image.open(tmp_path / "out" / "01_ramp_banding.png").convert("RGB"))
+    magenta = (painted[..., 0] == 255) & (painted[..., 1] == 0) & (painted[..., 2] == 200)
+    assert magenta.mean() > 0.3
+
+
+def test_zoom_at_magnifies_the_chosen_places(tmp_path):
+    image = landscape()
+    image[20:30, 600:610] = (255, 0, 0)
+    path = save(tmp_path / "s.png", image)
+    run(path, "--zoom-at", "94.5,7", "--zoom-at", "10,90", "--out-dir", tmp_path / "out")
+    sheet = np.asarray(Image.open(tmp_path / "out" / "01_s_zoom_check.png").convert("RGB"))
+    assert sheet.shape[1] == 2 * 480 + 4
+    red = (sheet[..., 0] == 255) & (sheet[..., 1] == 0) & (sheet[..., 2] == 0)
+    assert red[:, :484].sum() >= 800 and red[:, 484:].sum() == 0
+
+
+@pytest.mark.parametrize("argv", [["--zoom-at", "50,50"], ["--zoom-at", "150,5", "--out-dir", "o"], ["--zoom-at", "abc", "--out-dir", "o"]])
+def test_bad_zoom_requests_are_errors(tmp_path, argv):
+    run(save(tmp_path / "s.png", landscape()), *argv, ok=False)
