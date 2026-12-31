@@ -76,7 +76,10 @@ def corrigir_lados(resultado, vista):
         novo[chave] = np.array(resultado[chave])
         for a, b in trocas:
             novo[chave][[a, b]] = novo[chave][[b, a]]
-    novo["mundo"][[i for par in trocas for i in par], 2] *= -1
+    espelhar = [i for par in trocas for i in par]
+    if PARES_SUPERIORES[0] in trocas:
+        espelhar.append(0)                                 # o nariz não tem par, mas vai para o outro lado junto
+    novo["mundo"][espelhar, 2] *= -1
     return novo, True
 
 

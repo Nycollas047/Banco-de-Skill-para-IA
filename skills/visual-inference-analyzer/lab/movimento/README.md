@@ -240,3 +240,17 @@ A rede de pontos costuma pôr a cabeça mais perto da câmera do que um pescoço
 corrige **só a profundidade** antes de desenhar (boneco e palitos): na imagem a cabeça fica onde a rede a viu, e
 de perfil nada muda. Medidas e curvas usam os pontos originais. O quanto a cabeça andou fica em
 `cabeca_movida_no_desenho_troncos`. Para frente/trás da cabeça na vista de lado não é medida confiável.
+
+## Frente ou costas, cortes e câmera (auditoria de 31/12)
+
+- O modelo de pontos pode ler um corpo visto de costas como visto de frente (esquerda com direita e profundidade
+  espelhada). Declare `"vista": "costas"` ou `"frente"` na tomada (ou no trecho `sem_chao`); `varios.py` desfaz a troca
+  antes de medir e marca cada quadro com `lados_corrigidos`. Sem a declaração nada é mudado: a ferramenta não decide
+  a vista sozinha. A declaração vale para todas as pessoas do trecho.
+- Regras físicas não detectam esse erro: um corpo espelhado também é um corpo possível.
+- Um filtro que só muda o brilho (ligar o DLSS, um clarão) não conta como corte (`MESMA_CENA`). A margem é curta num
+  caso medido (correlação 0,87 contra limiar 0,85).
+- Quadros repetidos ficam fora da leitura de câmera (eles faziam a câmera parecer parada).
+- Armadura escura: o detector de pessoas (YOLOX-Tiny) devolve zero caixas em vários quadros da luta do Dark Souls, e
+  nada depois dele roda. Baixar o limiar ou clarear o quadro não resolveu nos quadros testados.
+

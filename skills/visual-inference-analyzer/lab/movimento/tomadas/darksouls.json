@@ -10,6 +10,7 @@
    "focal_larguras": 2.25,
    "juntas": false,
    "camera_segue": true,
+   "vista": "costas",
    "suposicoes": "lente de cerca de 43 graus na vertical, cavaleiro com 1,8 m, câmera de frente para o corredor; nada disso foi medido no jogo",
    "piso": {
     "a": [
@@ -58,6 +59,7 @@
   {
    "de_s": 12.6,
    "ate_s": 17.8,
+   "vista": "costas",
    "motivo": "luta: a câmera gira, inclina e aproxima a cada instante; uma calibração só não vale para o trecho"
   }
  ]

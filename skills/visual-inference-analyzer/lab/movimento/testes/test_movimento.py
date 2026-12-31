@@ -1085,3 +1085,35 @@ def test_camera_que_segue_usa_a_mesma_calibracao_em_todos_os_quadros():
     assert sorted(grades) == [0, 1, 2, 3]
     assert all(np.array_equal(m, np.eye(3)) for _, m in grades.values())
     assert "lado_do_piso_m" not in relatos[0] and "camera_segue" in relatos[0]
+
+
+def test_filtro_ligando_nao_e_corte_mas_outra_cena_e():
+    sorte = np.random.default_rng(3)
+    cena = np.kron(sorte.integers(40, 180, (18, 32)), np.ones((10, 10))).astype(float)
+    outra = np.kron(sorte.integers(40, 180, (18, 32)), np.ones((10, 10))).astype(float)
+    rgb = lambda x: np.repeat(np.clip(x, 0, 255).astype(np.uint8)[..., None], 3, axis=2)
+    filtro = varios.cortes([rgb(cena)] * 3 + [rgb(cena * 0.55 + 10)] * 3)
+    assert not any(filtro)
+    assert varios.cortes([rgb(cena)] * 3 + [rgb(outra * 0.55 + 10)] * 3)[3]
+
+
+def test_quadro_repetido_nao_faz_a_camera_parecer_parada():
+    sorte = np.random.default_rng(4)
+    fundo = np.kron(sorte.integers(0, 255, (60, 90)), np.ones((8, 8))).astype(np.uint8)
+    quadros = [np.repeat(fundo[:360, 4 * (k // 2):4 * (k // 2) + 640, None], 3, axis=2) for k in range(12)]
+    v = camera.deslocamentos(quadros, [], None, 30.0)
+    assert all(x is None for x in v[1::2])                # ímpares repetem o anterior
+    medidos = [x for x in v[2::2] if x is not None]
+    assert medidos and np.median(medidos) == pytest.approx(2 / 640, rel=0.25)
+
+
+def test_vista_declarada_desfaz_a_troca_e_marca_o_quadro():
+    certo, trocado = corpo_falso(False), corpo_falso(True)
+    trilhas = [{0: certo, 1: trocado, 40: corpo_falso(True)}]
+    esp = {"tomadas": [{"de_s": 0, "ate_s": 1, "vista": "costas"}]}
+    assert varios.corrigir_vista(trilhas, esp, 0.0, 30.0) == 1
+    assert trilhas[0][1]["lados_corrigidos"] and trilhas[0][0] is certo
+    assert trilhas[0][1]["pontos"][11][0] < trilhas[0][1]["pontos"][12][0]
+    assert "lados_corrigidos" not in trilhas[0][40]       # fora da tomada declarada nada muda
+    assert trocado["pontos"][11][0] > trocado["pontos"][12][0]   # o observado continua intacto
+    assert varios.vista_de({"sem_chao": [{"de_s": 2, "ate_s": 3, "vista": "costas"}]}, 0.0, 30.0, 75) == "costas"

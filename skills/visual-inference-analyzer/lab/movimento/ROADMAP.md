@@ -237,6 +237,15 @@ Na faixa larga, o horizonte pelas pessoas e o ponto de fuga das listras concorda
 ficou entre 0,71 e 1,01 m na mediana de cada pessoa. O pé em 0 m é por construção (`pe_no_chao`), não é medida.
 Falta: tirar trilhas duplicadas e esqueletos estourados, e o usuário avaliar.
 
+## Auditoria dos vídeos entregues e motor físico (31/12)
+
+- Corrigido: manequim virado para a câmera (78 quadros-pessoa na caminhada, 118 na luta), corte falso ao ligar o DLSS,
+  quadros repetidos na leitura de câmera. Testes: 98 passam.
+- Em aberto, por gravidade: cavaleiro não detectado na luta; troca de identidade entre as duas figuras; profundidade
+  ruidosa na vista de lado; velocidade e contato calculados sobre quadros repetidos (124 de 327 na caminhada).
+- Motor físico (simulador): **não** por enquanto. Camada leve de plausibilidade (comprimento de osso, joelho,
+  velocidade) é a candidata, só marcando suspeitas, sem alterar o dado observado. Aguarda o OK do usuário.
+
 ## Próximas etapas
 
 ```

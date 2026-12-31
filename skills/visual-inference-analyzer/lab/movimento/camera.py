@@ -9,21 +9,29 @@ from PIL import Image
 import chao
 from via.analyzers import optical_flow  # o caminho da VIA é incluído por chao
 
-PARADA = 0.002          # deslocamento por quadro, em fração da largura (1 px num vídeo de 478 px)
+PARADA = 0.002          # deslocamento por 1/30 s, em fração da largura (1 px num vídeo de 478 px)
 RAPIDA = 0.02
+REPETIDO = 0.002        # diferença média (0–1) abaixo da qual o quadro é o anterior de novo
 JANELA = 7              # quadros para cada lado na mediana
 MINIMO_S = 1.0          # trechos mais curtos se juntam ao anterior
 
 
-def deslocamentos(quadros, trilhas, cortes=None):
-    """Por quadro, quanto o fundo andou desde o anterior, em fração da largura; None em cortes ou sem pontos."""
+def deslocamentos(quadros, trilhas, cortes=None, fps=30.0):
+    """Por quadro, quanto o fundo andou em 1/30 s, em fração da largura; None em cortes, repetidos ou sem pontos.
+
+    Quadro repetido (comum em vídeo de jogo convertido) não diz nada sobre a câmera: fica de fora e o movimento
+    até o próximo quadro novo é dividido pelo tempo que passou.
+    """
     h, w = quadros[0].shape[:2]
     grade = optical_flow.grid_points(w, h, 14)[0]
     sorte = np.random.default_rng(0)
     cinza = lambda k: np.asarray(Image.fromarray(quadros[k]).convert("L"), np.float32) / 255
-    saida, anterior = [None], cinza(0)
+    saida, anterior, desde = [None], cinza(0), 0
     for k in range(1, len(quadros)):
         atual = cinza(k)
+        if np.abs(atual - anterior).mean() < REPETIDO and not (cortes and cortes[k]):
+            saida.append(None)
+            continue
         usar = grade[:, 1] < 0.9 * h
         for t in trilhas:
             if k - 1 in t:
@@ -36,8 +44,9 @@ def deslocamentos(quadros, trilhas, cortes=None):
             m, erro = chao.passo_entre(anterior, atual, pontos, sorte)
             if erro["px"] is not None:
                 valor = float(np.median(np.linalg.norm(chao.transferir(m, pontos) - pontos, axis=1)) / w)
+                valor *= fps / 30.0 / (k - desde)
         saida.append(valor)
-        anterior = atual
+        anterior, desde = atual, k
     return saida
 
 

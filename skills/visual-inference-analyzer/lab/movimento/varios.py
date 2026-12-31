@@ -31,6 +31,7 @@ import volumes
 from detector import Detector, DetectorYolox, iou
 
 CORTE = 0.35            # diferença de histograma (0–1) que encerra todas as pessoas seguidas
+MESMA_CENA = 0.85       # correlação entre quadros pequenos acima da qual só o brilho mudou: não é corte
 ALTURA_ESTIMADO = 120   # abaixo disso, em pixels do vídeo lido, os ângulos saem como baixa confiança
 VIDA_MINIMA = 8         # quadros; quem dura menos é descartado
 OSSOS = ([11, 13, 15], [12, 14, 16], [11, 12, 24, 23, 11], [23, 25, 27], [24, 26, 28])
@@ -52,7 +53,11 @@ def cortes(quadros):
     for i, d in enumerate(mudanca):
         vizinhos = np.r_[mudanca[max(0, i - 8):i], mudanca[i + 1:i + 9]]
         pico = d > 25 and (not len(vizinhos) or d > 1.8 * np.percentile(vizinhos, 80))
-        fora.append(bool(pico or np.abs(hist[i + 1] - hist[i]).sum() / 2 > CORTE))
+        corte_ = pico or np.abs(hist[i + 1] - hist[i]).sum() / 2 > CORTE
+        if corte_ and pequenos[i].std() > 8 and pequenos[i + 1].std() > 8:
+            # filtro ligando ou clarão: os contornos ficam no lugar, só o brilho muda
+            corte_ = np.corrcoef(pequenos[i].ravel(), pequenos[i + 1].ravel())[0, 1] < MESMA_CENA
+        fora.append(bool(corte_))
     return fora
 
 
@@ -347,6 +352,46 @@ def segunda_opiniao(quadros, trilhas, modelo):
             for t in trilhas]
 
 
+def vista_de(especificacao, inicio_s, fps, k):
+    """A vista declarada ("costas" ou "frente") no quadro k, ou None."""
+    trechos = especificacao.get("tomadas", []) + especificacao.get("sem_chao", [])   # a vista não depende do chão
+    return next((t["vista"] for t in trechos
+                 if t.get("vista") and t["de_s"] <= inicio_s + k / fps <= t["ate_s"]), None)
+
+
+def corrigir_vista(trilhas, especificacao, inicio_s, fps):
+    """Nas tomadas com "vista" declarada, desfaz a troca frente/costas do modelo de pontos, antes de qualquer medida.
+
+    A vista é informada por quem marca a tomada: o modelo de pontos sozinho não decide isso com segurança. Cada
+    quadro corrigido fica marcado em `r["lados_corrigidos"]`. Devolve quantos quadros-pessoa mudaram.
+    """
+    mudou = 0
+    for trilha in trilhas:
+        for k, r in trilha.items():
+            vista = vista_de(especificacao, inicio_s, fps, k)
+            if vista:
+                novo, corrigido = md.corrigir_lados(r, vista)
+                if corrigido:
+                    trilha[k] = dict(novo, lados_corrigidos=True)
+                    mudou += 1
+    return mudou
+
+
+def corrigir_segunda(segundas, especificacao, inicio_s, fps):
+    """A mesma regra nos pontos da segunda opinião, senão os dois modelos "discordam" só por causa da troca."""
+    for segunda in segundas:
+        for k, pontos in (segunda or {}).items():
+            vista = vista_de(especificacao, inicio_s, fps, k)
+            if not vista:
+                continue
+            pares = [p for a, b, lista in ((11, 12, md.PARES_SUPERIORES), (23, 24, md.PARES_INFERIORES))
+                     if md.lados_invertidos(pontos, a, b, vista) for p in lista]
+            if pares:
+                pontos = segunda[k] = np.array(pontos)
+                for a, b in pares:
+                    pontos[[a, b]] = pontos[[b, a]]
+
+
 def principais(trilhas, corte, largura, altura, medidas=()):
     """{quadro: índice da pessoa principal da tomada}, entre dois cortes: a com mais quadros medidos no chão e,
     no empate (ou sem chão), a que mais aparece (soma das alturas).
@@ -613,11 +658,14 @@ def main(argv=None):
     trilhas, limpos = limpeza.limpar(trilhas, VIDA_MINIMA)
     if any(limpos.values()):
         print("  retirado antes de medir:", limpos)
+    lados = corrigir_vista(trilhas, especificacao, a.de, fps)
+    if lados:
+        print(f"  frente/costas corrigido pela vista declarada em {lados} quadros-pessoa")
     cobertas = roupa.marcar(trilhas)
     if cobertas["perna_esq"] or cobertas["perna_dir"]:
         print(f"  perna coberta (não entra como medida): esquerda em {cobertas['perna_esq']}, direita em "
               f"{cobertas['perna_dir']} de {cobertas['quadros_pessoa']} quadros-pessoa")
-    camera_trechos = camera.trechos(camera.deslocamentos(quadros, trilhas, corte), fps, corte)
+    camera_trechos = camera.trechos(camera.deslocamentos(quadros, trilhas, corte, fps), fps, corte)
     for t in especificacao.get("tomadas", []):                # câmera que segue: o fluxo a lê como "parada"
         if t.get("camera_segue"):
             for x in camera_trechos:
@@ -630,6 +678,7 @@ def main(argv=None):
             segundas = segunda_opiniao(quadros, trilhas, rastreio.Modelo("corpo", a.modelos, outro))
         else:
             print(f"  sem o modelo {outro}: a discordância entre modelos não será medida")
+    corrigir_segunda(segundas, especificacao, a.de, fps)
     estados = [confianca.estados(t, w, h, s) for t, s in zip(trilhas, segundas)]
     pessoas, motivos = [], {}
     for i, t in enumerate(trilhas):
@@ -640,6 +689,8 @@ def main(argv=None):
                   for k in sorted(t)]
         for linha in linhas:
             r = t[linha["q"]]
+            if r.get("lados_corrigidos"):
+                linha["lados_corrigidos"] = True
             if "coberta" in r:
                 linha["coberta"] = sorted(r["coberta"])
         pessoas.append({"id": i + 1, "de_q": linhas[0]["q"], "ate_q": linhas[-1]["q"],
