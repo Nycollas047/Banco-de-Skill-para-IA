@@ -1221,3 +1221,45 @@ def test_testemunha_acusa_ponto_que_anda_com_a_imagem_parada():
     assert r["ruido_parado_mediana_px"] == pytest.approx(12, abs=0.5) and r["quadros_para_olhar"] == [1]
     assert testemunha.quietos(pares) == [1]
     assert testemunha.piso(pares, {1: 5.0}) is None
+
+
+def test_corpo_inferido_respeita_os_ossos_e_nao_inventa_perna():
+    import corpo
+    olho, frente = np.zeros(3), np.array([0.0, 0.0, 1.0])
+    mao = np.array([0.25, 0.35, 0.35])
+    j = corpo.inferir(olho, frente, {"dir": mao}, {})
+    assert "cotovelo_dir" in j and "cotovelo_esq" not in j and not any(n.startswith("joelho") for n in j)
+    assert abs(np.linalg.norm(j["cotovelo_dir"] - j["ombro_dir"]) - corpo.BRACO) < 1e-6
+    assert abs(np.linalg.norm(mao - j["cotovelo_dir"]) - corpo.ANTEBRACO) < 1e-6
+    assert j["ombro_dir"][0] > j["ombro_esq"][0]
+
+
+def test_quadril_vai_ate_onde_a_perna_alcanca_e_mao_longe_leva_o_tronco():
+    import corpo
+    olho, frente = np.zeros(3), np.array([0.0, 0.0, 1.0])
+    em_pe = corpo.inferir(olho, frente, {}, {})
+    sentado = corpo.inferir(olho, frente, {}, {"esq": [-0.1, 0.75, 0.75], "dir": [0.1, 0.75, 0.75]})
+    assert sentado["quadril_esq"][2] > em_pe["quadril_esq"][2] + 0.05      # pé longe à frente: o quadril vai até ele
+    assert sentado["joelho_esq"][2] > sentado["quadril_esq"][2]
+    longe = corpo.inferir(olho, frente, {"dir": [0.2, 0.3, 1.0]}, {})
+    assert longe["pescoco"][2] > em_pe["pescoco"][2] + 0.1
+
+
+def test_camera_da_primeira_pessoa_mede_um_deslocamento_conhecido():
+    import pov
+    r = np.random.default_rng(3)
+    base = sum(np.asarray(Image.fromarray(r.integers(0, 255, (360 // n, 640 // n), np.uint8)).resize((640, 360), Image.BICUBIC),
+                          np.float32) for n in (4, 16, 48)) / 3
+    a = np.repeat(base[..., None], 3, 2).astype(np.uint8)
+    b = np.roll(a, (40, -24), (0, 1))
+    m = pov.camera(a, b, [])
+    assert m is not None and abs(m["dx"] + 24) < 0.5 and abs(m["dy"] - 40) < 0.5 and abs(m["giro"]) < 0.1
+
+
+def test_distancia_pela_mao_marcada_e_ponto_3d_olhando_para_baixo():
+    import pov
+    mao = {"pontos": None, "marca": [[100, 100], [100, 20]]}
+    z, origem = pov.distancia_da_mao(mao, 500)
+    assert origem == "marca" and abs(z - 500 * pov.PUNHO_DEDO_M / 80) < 1e-9
+    p = pov.ponto_3d(640, 360, 1.0, 500, (1280, 720), 90)      # centro da imagem, olhando para o chão
+    assert np.allclose(p, [0, 1, 0], atol=1e-9)

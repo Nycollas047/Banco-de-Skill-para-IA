@@ -28,6 +28,8 @@ from via.core import to_luma  # noqa: E402
 PARADO_PX = 0.5       # o pixel andou menos que isto: o ponto está em cima de algo parado
 MINIMO_NO_QUADRO = 0.25   # abaixo disto o quadro não é julgado (movimento grande demais, borrão ou coberto)
 REDUCOES = (6, 3)     # palpites em imagem reduzida, do mais grosso ao mais fino
+ALCANCE_PX = 160      # até onde `arrasto` procura o bloco no quadro seguinte
+SEMELHANCA_MINIMA = 0.5   # correlação abaixo disto: nenhum lugar é parecido o bastante
 
 
 def _media(a, r):
@@ -47,10 +49,49 @@ def _reduzir(a, n):
     return np.asarray(menor, np.float32)
 
 
-def seguir(luma_a, luma_b, pontos):
-    """Para onde foi cada ponto de A em B, e se dá para confiar (ida e volta)."""
+def arrasto(a, b, caixa, alcance=ALCANCE_PX, n=4):
+    """Para onde foi o bloco `caixa` (x0, y0, x1, y1) de A dentro de B, só por correlação de pixels.
+
+    Devolve (dx, dy) em pixels ou None quando nenhum lugar é claramente parecido. Serve de ponto de partida para
+    o fluxo quando o movimento entre quadros é maior do que ele alcança (primeira pessoa, parkour).
+    """
+    a, b = _reduzir(a, n), _reduzir(b, n)
+    h, w = a.shape
+    x0, y0, x1, y1 = (int(round(v / n)) for v in caixa)
+    x0, y0, x1, y1 = max(x0, 0), max(y0, 0), min(x1, w), min(y1, h)
+    bloco = a[y0:y1, x0:x1]
+    if min(bloco.shape) < 6:
+        return None
+    bloco = bloco - bloco.mean()
+    norma = np.sqrt((bloco ** 2).sum())
+    r = alcance // n
+    if norma < 1e-6:
+        return None
+    b = np.pad(b, r, mode="edge")       # a mão na beirada ainda pode ser procurada para fora dela
+    dx0, dx1 = -r, r
+    dy0, dy1 = -r, r
+    x0, y0 = x0 + r, y0 + r
+    x1, y1 = x1 + r, y1 + r
+    janelas = np.lib.stride_tricks.sliding_window_view(b[y0 + dy0:y1 + dy1, x0 + dx0:x1 + dx1], bloco.shape)
+    soma = np.einsum("ijkl,kl->ij", janelas, bloco)
+    media = janelas.mean((2, 3))
+    energia = np.einsum("ijkl,ijkl->ij", janelas, janelas) - media ** 2 * bloco.size
+    nota = soma / (norma * np.sqrt(np.maximum(energia, 1e-6)))
+    i, j = np.unravel_index(int(nota.argmax()), nota.shape)
+    if nota[i, j] < SEMELHANCA_MINIMA:
+        return None
+    return np.array([(j + dx0) * n, (i + dy0) * n], np.float32)
+
+
+def seguir(luma_a, luma_b, pontos, partida=None):
+    """Para onde foi cada ponto de A em B, e se dá para confiar (ida e volta).
+
+    `partida` = (dx, dy) comum a todos, vindo de `arrasto`: o fluxo só precisa achar a diferença.
+    """
     a, b = realcar(luma_a), realcar(luma_b)
     palpite = np.zeros_like(pontos, np.float32)
+    if partida is not None:
+        palpite[:] = partida
     for n in REDUCOES:
         if min(a.shape) // n >= 32:
             menores = [optical_flow.pyramid(_reduzir(x, n)) for x in (a, b)]
@@ -59,11 +100,13 @@ def seguir(luma_a, luma_b, pontos):
     return optical_flow.track(optical_flow.pyramid(a), optical_flow.pyramid(b), pontos, palpite)
 
 
-def comparar(quadros, pontos, ordem=None, visiveis=None, margem=48):
+def comparar(quadros, pontos, ordem=None, visiveis=None, margem=48, longe=False):
     """`pontos` = {quadro: (N, 2)} em pixels, só de quadros sem repetição e com detecção.
 
     `ordem` = os quadros sem repetição do trecho: só entram pares vizinhos nela (um buraco não vira um salto).
     `visiveis` = {quadro: (N,) bool}: ponto que o modelo não vê não é conferido.
+    `longe` = liga a busca do bloco (`arrasto`), para movimento grande entre quadros; só faz sentido quando os
+    pontos são de uma peça só, como uma mão.
     Devolve {k: {"pixel": (N, 2) deslocamento dos pixels, "modelo": (N, 2) deslocamento dos pontos,
     "olhar": (N,) pontos que cabia conferir, "ok": (N,) pontos conferidos}}.
     """
@@ -74,12 +117,16 @@ def comparar(quadros, pontos, ordem=None, visiveis=None, margem=48):
         if a not in pontos or b not in pontos:
             continue
         pa, pb = np.asarray(pontos[a], np.float32)[:, :2], np.asarray(pontos[b], np.float32)[:, :2]
-        junto = np.concatenate([pa, pb])
+        partida = None
+        if longe:
+            luma_toda = [to_luma(quadros[k]) for k in (a, b)]
+            partida = arrasto(*luma_toda, (*pa.min(0), *pa.max(0)))
+        junto = np.concatenate([pa, pb] if partida is None else [pa, pb, pa + partida])
         x0, y0 = np.clip(junto.min(0) - margem, 0, [w - 1, h - 1]).astype(int)
         x1, y1 = np.clip(junto.max(0) + margem, 1, [w, h]).astype(int)
         origem = np.array([x0, y0], np.float32)
         luma_a, luma_b = (to_luma(quadros[k][y0:y1, x0:x1]) for k in (a, b))
-        fluxo, ok = seguir(luma_a, luma_b, pa - origem)             # só pixels: não copia o modelo
+        fluxo, ok = seguir(luma_a, luma_b, pa - origem, partida)    # só pixels: não copia o modelo
         olhar = np.ones(len(pa), bool) if visiveis is None else visiveis[a] & visiveis[b]
         saida[b] = {"pixel": fluxo, "modelo": pb - pa, "olhar": olhar, "ok": ok & olhar}
     return saida

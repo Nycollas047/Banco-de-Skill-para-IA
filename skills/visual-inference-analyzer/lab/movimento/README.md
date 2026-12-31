@@ -309,3 +309,45 @@ Vídeo da mão (7,3 s, 220 quadros, punho–dedo médio ≈ 203 px):
 Lendo: giro abaixo de ~16°/s neste vídeo é ruído, não movimento. No corpo (caminhada do Dark Souls) a concordância
 é bem pior (sobra mediana 7,6 px, 71 quadros para olhar) e a causa não foi separada: tremor do modelo, neve, borda da
 silhueta. Ali o número serve para achar trecho suspeito, não como piso de ruído.
+
+## Primeira pessoa (`pov.py`, `corpo.py`; etapa 8b, 31/12) — experimental
+
+```
+fundo da imagem ─► câmera (quanto o fundo andou)        medido na imagem
+marcas à mão ────► modelo de mão: 21 pontos             estimado, conferido pelos pixels (testemunha.py)
+marcas à mão ────► tênis                                marcado à mão
+        └─ tamanho aparente + campo de visão suposto ─► mãos e pés em 3D (aproximado)
+                                  └─► corpo.py ─────►  ombros, cotovelos, quadril, joelhos: INFERIDO
+```
+
+`python pov.py VIDEO --tomada tomadas/pov_muro.json --saida PASTA --modelos modelos` grava `primeira_pessoa.mp4`
+(3× mais lento) e `pov_dados.json`. O que a tomada declara à mão: trechos das mãos (punho e base do dedo médio), tênis
+e seu tamanho aparente, apoio das mãos, campo de visão (100°) e inclinação da câmera. Nada disso é detectado.
+
+**Resultado no trecho de teste** (parkour em primeira pessoa, 210 quadros a 60 fps):
+
+- mãos: modelo achou 41 de 57 quadros marcados (esquerda) e 51 de 65 (direita). Em movimento rápido alguns
+  esqueletos saem achatados: a posição do punho serve, a forma dos dedos não.
+- pixels (VIA): só 25% e 31% dos pontos puderam ser conferidos; neles a sobra mediana foi 2,9 e 3,7 px. O resto ficou
+  sem julgar (borrão, mão girando), não "aprovado".
+- câmera: 197 de 209 pares. Com deslocamentos sintéticos conhecidos o erro foi de até 0,1 px; no vídeo real há
+  profundidade (paralaxe), e o número é o movimento do fundo na imagem, não a pose da cabeça.
+
+Para as mãos foi preciso ampliar o alcance da testemunha (`arrasto`, até 160 px por busca de bloco): a mão anda de
+40 a 60 px por quadro e o fluxo sozinho alcançava cerca de 25. Deslocamentos conhecidos de 5 a 200 px num quadro real
+foram recuperados sem erro aceito acima de 1 px (translação pura; giro e escala não foram medidos).
+
+**Quanto o corpo inferido erra** — escondendo o corpo de vídeos em terceira pessoa e usando só cabeça, punhos e
+tornozelos (`corpo.comparar_com_referencia`). Erro mediano em cm; a referência é a estimativa do modelo de pose,
+não a verdade; "em pé" é o palpite sem informação.
+
+| junta | parkour (36 poses) inferido / em pé | andando (325 poses) inferido / em pé |
+| --- | --- | --- |
+| cotovelo | 26 / 32 | 18 / 16 |
+| quadril | 25 / 30 | 13 / 15 |
+| joelho | 19 / 38 | 27 / 24 |
+| ombro | 24 / 24 | 12 / 12 |
+
+A inferência ajuda em postura dinâmica e não ajuda andando. O ombro vem só da cabeça e erra 24 cm quando o corpo
+está longe de ficar em pé. **Não usar o corpo inferido como animação de jogo sem revisão**: serve para entender a
+postura provável.

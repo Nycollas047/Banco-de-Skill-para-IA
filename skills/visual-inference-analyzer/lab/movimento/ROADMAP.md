@@ -257,6 +257,12 @@ esqueleto, silhueta de "perna coberta" aparecendo no cavaleiro (falta conferir s
 Toda rodada confere os pontos pelos pixels (`testemunha.py`). Mudança de rastreio só conta como melhora se também
 não piorar essa conferência, além de olhar o vídeo. Teste da mão: ver README. Aberto: corpo em vídeo de jogo.
 
+## Primeira pessoa (etapa 8b, 31/12, primeira versão)
+
+Feito num trecho: câmera, mãos (modelo + pixels), tênis marcados e corpo **inferido** com erro medido (ver README,
+"Primeira pessoa"). Falta: detectar mãos e pés sem marcação manual; estimar a inclinação da câmera pela imagem;
+usar o antebraço visível para o cotovelo; ombros quando o corpo está inclinado; testar em outros trechos.
+
 ## Próximas etapas
 
 ```
