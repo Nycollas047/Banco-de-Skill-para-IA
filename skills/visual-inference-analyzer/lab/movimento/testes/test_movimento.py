@@ -752,3 +752,16 @@ def test_centro_de_massa_de_um_boneco_em_pe_fica_perto_do_quadril():
     for i, h in alturas.items():
         p[i] = (0, 200 - h)
     assert 90 <= 200 - varios.centro_de_massa(p)[1] <= 105
+
+
+def test_no_voo_confirmado_os_pes_saem_como_soltos():
+    dados = _dados_de_um_salto()
+    pessoa = dados["pessoas"][0]
+    apoio = {"estado": "apoiado", "superficie": "chão"}
+    for x in pessoa["quadros"]:
+        x["contatos"] = {"pé E": dict(apoio), "pé D": dict(apoio)}
+    contatos = [{x["q"]: {"pé E": ("apoiado", "chão"), "pé D": ("apoiado", "chão")} for x in pessoa["quadros"]}]
+    varios.soltar_no_voo(dados["pessoas"], contatos, dados["fps"])
+    soltos = [x["q"] for x in pessoa["quadros"] if x["contatos"]["pé E"]["estado"] == "solto"]
+    assert 8 <= len(soltos) <= 13 and contatos[0][soltos[0]]["pé D"] == ("solto", None)
+    assert pessoa["quadros"][0]["contatos"]["pé E"]["estado"] == "apoiado"

@@ -19,6 +19,7 @@ import camera
 import chao
 import confianca
 import contato
+import curvas
 import enquadramento as enq
 import malha
 import medidas as md
@@ -508,6 +509,21 @@ SEM_CHAO = """A grade de perspectiva é obrigatória. Passe --chao ARQUIVO.json 
   "sem_chao": [{"de_s", "ate_s", "motivo"}] para trechos sem piso à vista; eles saem marcados SEM GRADE."""
 
 
+def soltar_no_voo(pessoas, contatos, fps):
+    """No alto do salto o pé quase para e passa por apoiado. Voo confirmado pela gravidade: os dois pés soltos."""
+    for i, pessoa in enumerate(pessoas):
+        if not any("centro de massa" in x.get("chao", {}).get("alturas_m", {}) for x in pessoa["quadros"]):
+            continue
+        for salto in curvas.analisar({"fps": fps, "pessoas": pessoas}, i + 1)[2]:
+            if not salto.get("confere_com_a_gravidade"):
+                continue
+            for x in pessoa["quadros"]:
+                if salto["saida_q"] <= x["q"] <= salto["chegada_q"]:
+                    for pe in ("pé E", "pé D"):
+                        x["contatos"][pe] = {"estado": "solto", "superficie": None}
+                        contatos[i][x["q"]][pe] = ("solto", None)
+
+
 def main(argv=None):
     a = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     a.add_argument("video")
@@ -595,6 +611,7 @@ def main(argv=None):
                 tronco_ = inclinacao_do_tronco(volumes.pontos_3d(trilhas[pessoa["id"] - 1][linha["q"]]))
                 linha["chao"] = {"distancia_m": round(float(medida_[0]), 2), "tronco_graus": round(tronco_, 1),
                                  "alturas_m": {n: round(float(v[0]), 3) for n, v in medida_[1].items()}}
+    soltar_no_voo(pessoas, contatos, fps)
     gravar_dados()
     if a.desenho in ("volumes", "malha"):
         montar = malha.Molde(a.modelos).corpo if a.desenho == "malha" else volumes.corpo
