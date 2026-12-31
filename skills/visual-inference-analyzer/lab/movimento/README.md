@@ -91,3 +91,22 @@ e de cima (`--desenho palitos` volta ao desenho antigo).
 - É um desenho: as espessuras são proporções fixas e não medem o corpo; a profundidade é de uma câmera só; o giro
   de braço e perna sobre o próprio eixo não aparece. Ele NÃO corrige um rastreio errado, só o deixa mais fácil de ver.
 
+## Chão, horizonte e alturas (`chao.py`)
+
+Como as partes se encaixam:
+
+```
+marcas num quadro (retas paralelas + 1 ou 2 alturas conhecidas)
+  → calibrar: horizonte, rumo da grade, altura da câmera
+  → acompanhar: o mesmo chão nos outros quadros (fluxo óptico da VIA)
+  → tamanho do tronco: distância da pessoa, também no ar
+  → grade, prumo até o piso, alturas, linha do chão na vista de lado e gráfico
+```
+
+```
+python varios.py VIDEO --saida SAIDA --de 398 --ate 418 --chao tomadas/parkour_mesa.json
+```
+
+Cada tomada leva `de_s`, `ate_s`, `quadro_s` (tempos do vídeo original), `linhas` (`x`: horizontais paralelas; `up`:
+verticais), `referencia` (`pe`, `topo` em % do quadro e `metros`) e `focal_larguras`. `mesma_camera_de` reaproveita a
+calibração de outra tomada filmada do mesmo lugar. Os números são estimativas: veja as suposições no `ROADMAP.md`.

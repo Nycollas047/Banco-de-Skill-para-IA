@@ -15,6 +15,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
+import chao
 import enquadramento as enq
 import medidas as md
 import rastreio
@@ -233,7 +234,26 @@ def cor(i):
     return tuple(int(255 * c) for c in colorsys.hsv_to_rgb((i * 0.381966) % 1, 0.75, 1.0))
 
 
-def desenhista_volumes(quadros, trilhas, recusas, cada):
+def medir_chao(quadros, trilhas, especificacao, inicio_s, fps):
+    """Grade por quadro, relato das tomadas e {(trilha, quadro): distância e alturas} de quem está calibrado."""
+    h, w = quadros[0].shape[:2]
+    grades, relatos = chao.preparar(quadros, especificacao, inicio_s, fps, trilhas)
+    medidas = {}
+    for i, t in enumerate(trilhas):
+        visto = {k: volumes.vistos(r, w, h) for k, r in t.items()}
+        pontos = {k: volumes.pontos_3d(r) for k, r in t.items() if k in grades}
+        for k, z in chao.distancias(t, pontos, visto, grades, especificacao.get("altura_pessoa_m", 1.7)).items():
+            camera, matriz = grades[k]
+            medidas[i, k] = (z, chao.alturas(camera, matriz, z, t[k], visto[k]))
+    return grades, relatos, medidas
+
+
+def pe_mais_baixo(alturas):
+    pes = [v for n, v in alturas.items() if n.startswith("pé")]
+    return min(pes, key=lambda v: v[0]) if pes else None
+
+
+def desenhista_volumes(quadros, trilhas, recusas, cada, medicao=None):
     """Vídeo com o corpo em blocos por cima e, embaixo, a pessoa maior vista de lado e de cima."""
     h, w = quadros[0].shape[:2]
     escala = 1280 / max(w, h)
@@ -249,9 +269,27 @@ def desenhista_volumes(quadros, trilhas, recusas, cada):
             liso[k] = sum(v * p_ for v, p_ in viz) / sum(p_ for _, p_ in viz)
         tridimensional.append(liso)
 
+    grades, relatos, medidas = medicao or ({}, [], {})
+    intervalos = [r["quadros"] for r in relatos if "quadros" in r]
+    linhas = {}                                          # as linhas da grade, por câmera
+    serie = {}                                           # da maior pessoa de cada quadro: (quadril, pé)
+    if medicao:
+        for k in grades:
+            vivos = [(enq.altura_vista(volumes.vistos(t[k], w, h), t[k]["pontos"]), i)
+                     for i, t in enumerate(trilhas) if k in t and (i, k) in medidas]
+            if vivos:
+                partes = medidas[max(vivos)[1], k][1]
+                pe = pe_mais_baixo(partes)
+                serie[k] = (partes["quadril"][0] if "quadril" in partes else None, pe[0] if pe else None)
+
     def desenhar(k):
         base = Image.fromarray(quadros[k]).resize(tamanho, Image.BILINEAR)
         d = ImageDraw.Draw(base, "RGBA")
+        if k in grades:
+            camera, matriz = grades[k]
+            if id(camera) not in linhas:
+                linhas[id(camera)] = chao.linhas_da_grade(camera, longe=10.0)
+            chao.desenhar(d, camera, matriz, escala, linhas[id(camera)], tamanho[0])
         presentes = []
         for i, t in enumerate(trilhas):
             if k not in t:
@@ -267,17 +305,41 @@ def desenhista_volumes(quadros, trilhas, recusas, cada):
             onde = (max(4, p[:, 0].min()), max(40, p[:, 1].min() - 30))
             d.text(onde, f"P{i + 1} · {nome_plano}", fill=cor(i), font=fonte,
                    stroke_width=2, stroke_fill=(0, 0, 0))
+        chao_y = None
+        if presentes and (presentes[-1][1], k) in medidas:
+            z, partes = medidas[presentes[-1][1], k]
+            escolhidas = [("quadril", partes.get("quadril")), ("pé", pe_mais_baixo(partes))]
+            for nome, valor in escolhidas:
+                if valor is None:
+                    continue
+                altura_m, ponto, no_chao = valor
+                a_, b_ = ponto * escala, no_chao * escala
+                for f in np.arange(0, 1, 0.08):            # prumo tracejado até o chão
+                    d.line([tuple(a_ + (b_ - a_) * f), tuple(a_ + (b_ - a_) * min(1, f + 0.045))],
+                           fill=(255, 255, 255, 230), width=2)
+                d.ellipse([b_[0] - 16, b_[1] - 6, b_[0] + 16, b_[1] + 6], outline=(255, 255, 255, 255), width=2)
+                meio_ = (a_ + b_) / 2
+                d.text((meio_[0] + 8, meio_[1] - 10 + (20 if nome == "pé" else -20)),
+                       f"{nome} {chao.metros(altura_m)}", fill=(255, 255, 255), font=fonte,
+                       stroke_width=3, stroke_fill=(0, 0, 0))
+                if nome == "quadril":
+                    chao_y = float(b_[1])
         d.text((10, 8), f"quadro {k}   seguidas {len(presentes)}", fill=(255, 255, 255), font=fonte,
                stroke_width=3, stroke_fill=(0, 0, 0))
-        tela = Image.new("RGB", (tamanho[0], tamanho[1] + painel_h + 40), saida.FUNDO)
+        graf_h = 170 if medicao else 0
+        tela = Image.new("RGB", (tamanho[0], tamanho[1] + painel_h + graf_h + 40), saida.FUNDO)
+        if medicao:
+            tomada = next((x for x in intervalos if x[0] <= k <= x[1]), None)
+            tela.paste(chao.grafico(serie, k, tamanho[0], graf_h, tomada=tomada), (0, tamanho[1] + painel_h + 6))
         tela.paste(base, (0, 0))
         maior = presentes[-1][2] if presentes else None
         quem = f"P{presentes[-1][1] + 1} ({presentes[-1][3]})" if presentes else ""
-        tela.paste(volumes.vista(maior, "lado", meio_w - 3, painel_h, f"{quem} de lado · câmera do vídeo à esquerda"),
+        tela.paste(volumes.vista(maior, "lado", meio_w - 3, painel_h, f"{quem} de lado · câmera à esquerda",
+                                 chao_y),
                    (0, tamanho[1] + 6))
-        tela.paste(volumes.vista(maior, "cima", meio_w - 3, painel_h, f"{quem} de cima · câmera do vídeo embaixo"),
+        tela.paste(volumes.vista(maior, "cima", meio_w - 3, painel_h, f"{quem} de cima · câmera embaixo"),
                    (meio_w + 3, tamanho[1] + 6))
-        ImageDraw.Draw(tela).text((10, tamanho[1] + painel_h + 12),
+        ImageDraw.Draw(tela).text((10, tamanho[1] + painel_h + graf_h + 12),
                                   "amarelo: tronco e cabeça · azul: lado esquerdo · rosa: lado direito · "
                                   "arame cinza: não visto · profundidade estimada", fill=(190, 195, 210), font=pequena)
         return tela
@@ -335,6 +397,7 @@ def main(argv=None):
     a.add_argument("--altura-minima", type=int, default=60)
     a.add_argument("--inclinacao-maxima", type=float, default=60.0)
     a.add_argument("--desenho", choices=("volumes", "palitos"), default="volumes")
+    a.add_argument("--chao", help="JSON com as tomadas marcadas (ver tomadas/parkour_mesa.json): grade e alturas")
     a = a.parse_args(argv)
     if a.cada < 1:
         raise SystemExit("--cada precisa ser 1 ou mais.")
@@ -365,7 +428,16 @@ def main(argv=None):
         {"quadros": len(quadros), "fps": round(fps, 3), "tamanho_lido": [w, h],
          "cortes": [k for k, c in enumerate(corte) if c], "recusas_na_deteccao": motivos,
          "pessoas": pessoas}, ensure_ascii=False), encoding="utf-8")
-    desenhar = (desenhista_volumes if a.desenho == "volumes" else desenhista)(quadros, trilhas, recusas, a.cada)
+    medicao = None
+    if a.chao:
+        especificacao = json.loads(Path(a.chao).read_text(encoding="utf-8"))
+        medicao = medir_chao(quadros, trilhas, especificacao, a.de, fps)
+        for relato in medicao[1]:
+            print("  chão:", relato)
+    if a.desenho == "volumes":
+        desenhar = desenhista_volumes(quadros, trilhas, recusas, a.cada, medicao)
+    else:
+        desenhar = desenhista(quadros, trilhas, recusas, a.cada)
     saida.gravar_video(destino / "varios_analise.mp4", desenhar, len(quadros), fps)
     saida.folha(destino / "varios_folha.png", desenhar,
                 [int(x) for x in np.linspace(0, len(quadros) - 1, 16)])

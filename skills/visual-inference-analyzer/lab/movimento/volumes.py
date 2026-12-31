@@ -262,7 +262,7 @@ def girar_para(pontos, tipo):
     return np.column_stack((x, -z, y))                   # câmera em cima: topo da tela = mais longe
 
 
-def vista(pessoa, tipo, largura, altura, titulo):
+def vista(pessoa, tipo, largura, altura, titulo, chao_y=None):
     """Painel com o corpo visto de lado (câmera à direita) ou de cima, sem perspectiva."""
     img = Image.new("RGB", (largura, altura), saida.FUNDO)
     d = ImageDraw.Draw(img, "RGBA")
@@ -280,14 +280,21 @@ def vista(pessoa, tipo, largura, altura, titulo):
         return img
     partes, (centro, matriz, tronco) = pessoa
     meio = np.concatenate([np.array(q).reshape(-1, 3) for _, visto, q, _ in partes if visto] or [centro[None]])
+    if chao_y is not None and tipo == "lado":
+        meio = np.concatenate((meio, [[meio[:, 0].mean(), chao_y, meio[:, 2].mean()]]))   # o chão cabe no painel
+    topo_, fundo_ = meio[:, 1].min(), meio[:, 1].max()
     meio = (meio.min(0) + meio.max(0)) / 2
-    escala = altura * .27 / max(tronco, 1e-6)
+    escala = min(altura * .27 / max(tronco, 1e-6), (altura - 80) / max(fundo_ - topo_, 1e-6))
 
     def projetar(pontos):
         tela = girar_para((pontos - meio) * escala, tipo)
         tela[:, :2] += (largura / 2, altura / 2 + 12)
         return tela
 
+    if chao_y is not None and tipo == "lado":
+        y = (chao_y - meio[1]) * escala + altura / 2 + 12
+        d.line([(0, y), (largura, y)], fill=(90, 235, 255, 255), width=3)
+        d.text((14, y - 24), "chão", fill=(90, 235, 255, 255), font=saida.fonte(18, True))
     pintar(d, [pessoa], projetar, opaco=True)
     rotular()                                            # o título fica por cima do que passar da borda
     return img

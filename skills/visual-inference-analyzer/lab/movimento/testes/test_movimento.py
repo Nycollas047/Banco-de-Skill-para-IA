@@ -12,6 +12,7 @@ import pytest
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import chao  # noqa: E402
 import medidas as md  # noqa: E402
 import movimento as mv  # noqa: E402
 import rastreio  # noqa: E402
@@ -379,3 +380,69 @@ def test_fora_do_quadro_nao_e_desenhado_e_encoberto_fica_em_arame():
     partes = {n: v for n, v, _, _ in volumes.corpo(_manequim(), visto, dentro)[0]}
     assert partes["cabeca"] and partes["peito"] and partes["braco_e"] is False
     assert "bacia" not in partes and "coxa_e" not in partes and "braco_d" in partes
+
+
+# --- chão e horizonte --------------------------------------------------------------------------------
+
+def _camera_reta():
+    return chao.Camera(largura=854, altura=480, horizonte_y=245.0, giro=0.0, focal=690.0, altura_m=0.91, rumo=0.7)
+
+
+def test_chao_ponto_do_piso_volta_com_altura_zero():
+    c = _camera_reta()
+    p = c.do_chao(0.8, 4.0)
+    assert c.distancia(p) == pytest.approx(4.0, rel=1e-6)
+    assert c.altura(p, 4.0) == pytest.approx(0.0, abs=1e-9)
+
+
+def test_chao_altura_sobe_na_tela_e_horizonte_vale_a_altura_da_camera():
+    c = _camera_reta()
+    assert c.altura(np.array([100.0, 245.0]), 6.0) == pytest.approx(0.91)
+    assert c.altura(np.array([427.0, 245.0 - 690.0 / 5.0]), 5.0) == pytest.approx(1.91)
+
+
+def test_chao_nivelar_e_inclinar_sao_inversos():
+    c = chao.Camera(854, 480, 245.0, 3.0, 690.0, 0.91, 0.7)
+    p = np.array([[12.0, 30.0], [800.0, 460.0]])
+    assert np.allclose(c.inclinar(c.nivelar(p)), p)
+
+
+def test_chao_alturas_de_pe_no_chao_e_quadril_um_metro_acima():
+    c = _camera_reta()
+    z = 5.0
+    r = {"pontos": np.zeros((33, 3))}
+    visto = np.zeros(33, bool)
+    base = c.hy + c.f * c.h / z
+    for i, (x, m) in {27: (400, 0.0), 29: (400, 0.0), 31: (410, 0.0), 23: (400, 1.0), 24: (420, 1.0)}.items():
+        r["pontos"][i, :2] = (x, base - c.f * m / z)
+        visto[i] = True
+    partes = chao.alturas(c, np.eye(3), z, r, visto)
+    assert partes["pé E"][0] == pytest.approx(0.0, abs=1e-6)
+    assert partes["quadril"][0] == pytest.approx(1.0, abs=1e-6)
+    assert "pé D" not in partes and "mão E" not in partes
+    assert partes["quadril"][2][1] == pytest.approx(base, abs=1e-6)
+
+
+def test_chao_transferir_translada_e_grade_fica_abaixo_do_horizonte():
+    m = np.array([[1.0, 0, 7], [0, 1, -3], [0, 0, 1]])
+    assert np.allclose(chao.transferir(m, [[1.0, 2.0]]), [[8.0, -1.0]])
+    linhas = chao.linhas_da_grade(_camera_reta(), longe=10.0)
+    assert linhas
+    assert all((np.asarray(l)[:, 1] > 245.0).all() for l in linhas)
+
+
+def test_chao_calibrar_com_duas_alturas_recupera_horizonte_e_camera(monkeypatch):
+    c = _camera_reta()
+    def marca(x, z, metros):
+        pe = np.array([427 + (x - 427), c.hy + c.f * c.h / z])
+        topo = pe - (0, c.f * metros / z)
+        return {"pe": (pe / (854, 480) * 100).tolist(), "topo": (topo / (854, 480) * 100).tolist(), "metros": metros}
+    fuga = [427 + 690.0 * 1.04, c.hy]                                  # ponto de fuga no horizonte
+    monkeypatch.setattr(chao.perspective, "solve", lambda *a, **k: {
+        "directions": {"x": {"state": "converges", "disagreement_deg": 0.0}},
+        "_h": {"x": np.array([2 * fuga[0], 2 * fuga[1], 1.0])}})   # a foto é analisada ampliada 2×
+    marcas = {"linhas": {"x": [], "up": []}, "focal_larguras": 690.0 / 854,
+              "referencia": [marca(600, 8.0, 1.7), marca(400, 3.0, 0.72)], "plano": [50, 90]}
+    camera, _ = chao.calibrar(np.zeros((480, 854, 3), np.uint8), marcas)
+    assert camera.hy == pytest.approx(245.0, abs=0.5)
+    assert camera.h == pytest.approx(0.91, abs=0.01)

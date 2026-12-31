@@ -139,10 +139,39 @@ Quadros com algum esqueleto: de 586 para 600 (não diz que estão certos). Fora 
 Não testado: close de costas ou com o rosto escondido (o detector não acha; vale a regra antiga de recusa), corte
 pelos lados ou por cima, e outros vídeos. A comparação às cegas não foi refeita depois desta mudança.
 
-## Próximos passos
+### Chão e horizonte (etapa 1, trecho 403,5–406,6 s)
 
-1. Regravar um trecho curto com a câmera parada e o corpo inteiro no quadro, pés incluídos, de frente e de lado.
-2. Definir os números de aprovação e fazer O-1 a O-3 nesse trecho.
-3. Compensar a câmera e processar em janelas. Em primeira pessoa, o movimento da câmera é o próprio sinal.
-4. Parkour: confiança por membro em vez de por pessoa; escolher um salto e tirar as curvas dele.
-5. Mãos: usar o detector de palma no lugar da busca em grade.
+Grade em perspectiva, horizonte e altura de quadril e pés nas duas tomadas do salto na mesa (`chao.py`, marcas em `tomadas/parkour_mesa.json`).
+
+| Conferência | Resultado |
+|---|---|
+| acompanhar o chão quadro a quadro | 0 passos perdidos, erro mediano 0,11–0,13 px |
+| distância pelo tronco × distância pelo pé no piso (quadros 169 e 173) | 6,1 × 5,9 m e 5,8 × 5,6 m |
+| pé mais baixo quando está no chão | entre −0,04 e 0,00 m |
+| horizonte: só pelas retas × com duas alturas conhecidas | 54,8% × 51,2% da altura (foi usado o segundo) |
+
+Supostos, não medidos: pessoa de 1,70 m, mesa de 0,72 m, lente de 0,81 larguras, câmera nivelada, piso plano.
+A altura no ar vale pela distância estimada pelo tamanho do tronco; não há conferência independente dela.
+A grade é desenhada por cima da mesa e dos bancos (não há oclusão). Outras tomadas do vídeo precisam de marcas próprias.
+
+## Próximas etapas
+
+```
+detectar → corpo → chão → confiança → contato → curvas → Minecraft → VIA
+```
+
+Feito, em teste: várias pessoas e cortes, modelo de pontos comparado às cegas, manequim em volumes, close e meio corpo, chão no salto na mesa.
+
+1. **Chão e horizonte**: grade e altura de pés e quadril. Primeira versão feita; falta o usuário avaliar.
+2. **Confiança por braço e perna**: troca de lados e pulos estranhos.
+3. **Contato**: pé ou mão apoiado no chão ou na mesa.
+4. **Câmera e tomadas**: demais cenas e lente ultra-angular.
+5. **Roupa e acessórios** (prioridade alta).
+6. **Curvas de um salto**: ângulos, velocidade, preparação, voo e queda.
+7. **Descritor genérico → Minecraft → comparar.**
+8. **Outros estilos**: primeira pessoa, anime, multidão.
+9. **Entrar na VIA**: só com testes aprovados e o OK do usuário.
+
+Material que ajuda (gravado pelo usuário): trecho curto, câmera parada, pés no quadro, de frente e de lado (etapas 3 e 6);
+o mesmo movimento com roupa justa e larga (etapa 5). Pendências antigas que seguem valendo: definir os números de
+aprovação e fazer O-1 a O-3; nas mãos, usar o detector de palma no lugar da busca em grade.
