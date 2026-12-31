@@ -945,3 +945,47 @@ def test_limpeza_pega_o_salto_logo_depois_de_um_buraco():
     t = {k: _tronco_em(200, 500) for k in (0, 1, 2, 8, 10, 11, 12, 13)}
     t[8] = _tronco_em(200, 500, graus=80)
     assert limpeza.saltos_isolados(t) == [8]
+
+
+def _cabeca_em(frente, cima=0.28, lado=0.0):
+    """33 pontos em pé, tronco de 100 px (y para baixo, peito para -z), orelhas no deslocamento pedido da base."""
+    p = np.zeros((33, 3))
+    p[11], p[12], p[23], p[24] = (30, 0, 0), (-30, 0, 0), (15, 100, 0), (-15, 100, 0)
+    peito = md.triedro(np.array((0.0, -100, 0)), p[11] - p[12])[:, 2]
+    orelhas = np.array((lado * 100, -(volumes.PESCOCO_BASE + cima) * 100, 0)) + peito * frente * 100
+    p[7], p[8] = orelhas + (8, 0, 0), orelhas - (8, 0, 0)
+    p[0] = orelhas + peito * 10
+    return p, peito
+
+
+def test_cabeca_dentro_do_alcance_nao_muda():
+    p, _ = _cabeca_em(0.05)
+    saida, limitado = volumes.cabeca_no_limite(p)
+    assert not limitado and np.allclose(saida, p)
+
+
+def test_cabeca_jogada_para_a_frente_volta_sem_girar():
+    p, peito = _cabeca_em(0.45)
+    saida, limitado = volumes.cabeca_no_limite(p)
+    base = (saida[11] + saida[12]) / 2 + (0, -volumes.PESCOCO_BASE * 100, 0)
+    d = (saida[7] + saida[8]) / 2 - base
+    assert limitado
+    assert np.degrees(np.arctan2(d @ peito, -d[1])) == pytest.approx(volumes.PESCOCO_FRENTE[1], abs=0.5)
+    assert np.linalg.norm(d) <= volumes.PESCOCO_ATE_ORELHAS[1] * 100 + 0.1
+    assert np.allclose(saida[0] - saida[7], p[0] - p[7])     # a direção do rosto é a mesma
+    assert np.allclose(saida[11:], p[11:])                   # só a cabeça se move
+
+
+def test_distancia_nunca_passa_da_do_pe_no_piso(monkeypatch):
+    """Tronco que diz "mais longe que o pé" poria o pé abaixo do piso: vale o pé."""
+    p, _ = _cabeca_em(0.05)
+    trilha = {0: {"pontos": np.c_[p[:, 0] + 200, p[:, 1] + 100, p[:, 2]], "mundo": p / 100,
+                  "visivel": np.ones(33), "presenca": np.ones(33)}}
+    usadas = []
+    monkeypatch.setattr(chao, "preparar", lambda *a: ({0: (None, np.eye(3))}, []))
+    monkeypatch.setattr(chao, "distancias", lambda *a, **k: {0: 2.7})
+    monkeypatch.setattr(chao, "limite_do_chao", lambda *a: 2.5)
+    monkeypatch.setattr(chao, "alturas", lambda camera, matriz, z, *a: usadas.append(z) or {})
+    monkeypatch.setattr(chao, "altura_de", lambda camera, matriz, z, ponto: (0.9, 0.0))
+    medidas = varios.medir_chao([np.zeros((400, 400, 3), np.uint8)], [trilha], {}, 0.0, 30.0)[2]
+    assert usadas == [2.5] and medidas[0, 0][0] == 2.5

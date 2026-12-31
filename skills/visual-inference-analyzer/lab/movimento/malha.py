@@ -288,6 +288,7 @@ class Molde:
 
     def corpo(self, p, visto, dentro=None):
         """O mesmo formato de `volumes.corpo`; `marcas=None` avisa que as faces já saem viradas para fora."""
+        p, _ = volumes.cabeca_no_limite(p)
         v = self.deformar(p, visto)
         ombros, quadril = (p[11] + p[12]) / 2, (p[23] + p[24]) / 2
         eixos = md.triedro(ombros - quadril, p[11] - p[12], 1.0)

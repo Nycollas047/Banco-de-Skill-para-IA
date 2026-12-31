@@ -164,7 +164,7 @@ PAINEIS = (("Altura do centro de massa (m)", ("centro de massa",)),
            ("Velocidade vertical (m/s)", ("velocidade",)),
            ("Joelho dobrado (graus, 0 = reto)", ("joelho_e", "joelho_d")),
            ("Quadril dobrado (graus, 0 = reto)", ("quadril_e", "quadril_d")),
-           ("Tronco inclinado (graus, 0 = em pé)", ("tronco",)))
+           ("Tronco inclinado na tela (graus, 0 = vertical na imagem, não no mundo)", ("tronco",)))
 
 
 def _limites(vs):

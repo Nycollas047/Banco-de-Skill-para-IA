@@ -261,7 +261,7 @@ def medir_chao(quadros, trilhas, especificacao, inicio_s, fps):
                 if not limite:                              # pés escondidos: sem eles não há distância
                     continue
                 z = limite
-            elif limite and z > limite * TRONCO_ENCURTADO:  # agachado/sentado: o tronco engana, o pé no piso manda
+            elif limite and z > limite:     # além disto o pé ficaria abaixo do piso: o pé no piso manda
                 z = limite
             partes = chao.alturas(camera, matriz, z, t[k], visto[k])
             if inclinacao_do_tronco(pontos[k]) > DEITADO_GRAUS:   # deitado não é um plano em pé: só os pés valem
@@ -287,7 +287,6 @@ def pe_no_chao(especificacao, instante):
 
 
 DEITADO_GRAUS = 50
-TRONCO_ENCURTADO = 1.15      # até 15% de diferença é ruído do tronco; acima disso ele está encurtado
 
 
 def inclinacao_do_tronco(p):
@@ -661,6 +660,12 @@ def main(argv=None):
                 linha["chao"] = {"distancia_m": round(float(medida_[0]), 2), "tronco_graus": round(tronco_, 1),
                                  "alturas_m": {n: round(float(v[0]), 3) for n, v in medida_[1].items()}}
     soltar_no_voo(pessoas, contatos, fps)
+    linhas_ = [(pessoa["id"] - 1, linha) for pessoa in pessoas for linha in pessoa["quadros"]]
+    if a.desenho in ("volumes", "malha"):
+        for i, linha in linhas_:
+            linha["pescoco_limitado"] = volumes.cabeca_no_limite(volumes.pontos_3d(trilhas[i][linha["q"]]))[1]
+        print(f"pescoço do desenho limitado em {sum(l['pescoco_limitado'] for _, l in linhas_)} de {len(linhas_)} "
+              "quadros-pessoa (a rede pôs a cabeça onde um pescoço não chega; as medidas não mudam)")
     gravar_dados()
     if a.desenho in ("volumes", "malha"):
         montar = malha.Molde(a.modelos).corpo if a.desenho == "malha" else volumes.corpo

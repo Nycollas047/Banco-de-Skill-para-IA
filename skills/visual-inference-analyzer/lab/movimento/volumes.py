@@ -110,6 +110,46 @@ def linha(a, b, n=6):
     return [(q[i], q[i + 1]) for i in range(n)]
 
 
+# A cabeça vem da rede com a profundidade errada com frequência (jogada para a frente): o desenho não
+# pode esticar nem dobrar o pescoço além do que um pescoço faz. Valores em "troncos" (quadril → ombros).
+PESCOCO_BASE = 0.14                      # base do pescoço acima da linha dos ombros
+PESCOCO_ATE_ORELHAS = (0.26, 0.31)       # comprimento aceito
+PESCOCO_FRENTE = (-10.0, 22.0)           # inclinação para trás / para a frente, graus
+PESCOCO_LADO = 18.0
+
+
+def cabeca_no_limite(p):
+    """(pontos, limitado): move a cabeça inteira (pontos 0–10) para dentro do alcance de um pescoço.
+
+    Só o desenho usa isto; medidas e curvas continuam com os pontos da rede. A rotação da cabeça
+    (para onde o nariz aponta) não muda.
+    """
+    ombros, quadril = (p[11] + p[12]) / 2, (p[23] + p[24]) / 2
+    tronco = float(np.linalg.norm(ombros - quadril))
+    if tronco < 1e-6:
+        return p, False
+    eixos = md.triedro(ombros - quadril, p[11] - p[12], 1.0)         # [lado, cima, peito]
+    base = ombros + eixos[:, 1] * PESCOCO_BASE * tronco
+    orelhas = (p[7] + p[8]) / 2
+    d = (orelhas - base) @ eixos / tronco
+    comprimento = float(np.linalg.norm(d))
+    if comprimento < 1e-6:
+        return p, False
+    lado = np.degrees(np.arcsin(np.clip(d[0] / comprimento, -1, 1)))
+    frente = np.degrees(np.arctan2(d[2], d[1]))
+    novo_lado = np.radians(np.clip(lado, -PESCOCO_LADO, PESCOCO_LADO))
+    novo_frente = np.radians(np.clip(frente, *PESCOCO_FRENTE))
+    novo = float(np.clip(comprimento, *PESCOCO_ATE_ORELHAS))
+    alvo = novo * np.array([np.sin(novo_lado), np.cos(novo_lado) * np.cos(novo_frente),
+                            np.cos(novo_lado) * np.sin(novo_frente)])
+    desvio = eixos @ (alvo - d) * tronco
+    if np.linalg.norm(alvo - d) < 0.01:
+        return p, False
+    saida = np.array(p, float)
+    saida[:11] += desvio
+    return saida, True
+
+
 def corpo(p, visto, dentro=None):
     """Partes do manequim e o referencial do peito (centro, eixos, tamanho).
 
@@ -120,6 +160,7 @@ def corpo(p, visto, dentro=None):
     Com `dentro` (pontos dentro do quadro), o que está inteiro fora do quadro não é desenhado: arame cinza fica só
     para o que deveria aparecer e o modelo não viu.
     """
+    p, _ = cabeca_no_limite(p)
     ombros, quadril = (p[11] + p[12]) / 2, (p[23] + p[24]) / 2
     tronco = float(np.linalg.norm(ombros - quadril))
     subir = ombros - quadril
