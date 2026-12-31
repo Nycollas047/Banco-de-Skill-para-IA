@@ -24,7 +24,8 @@ pip install numpy Pillow ai-edge-litert onnxruntime   # e FFmpeg instalado
 python obter_modelos.py                        # baixa os modelos (precisa de npm)
 python movimento.py mao   VIDEO --saida saida
 python movimento.py corpo VIDEO --saida saida --de 8.2 --ate 12.2 --inicio 340,880,850 --vista costas
-python varios.py  VIDEO --saida saida --de 398 --ate 418     # várias pessoas, cortes
+python varios.py  VIDEO --saida saida --chao tomadas.json   # várias pessoas, cortes (a grade é obrigatória)
+python curvas.py  saida/varios_dados.json --saida saida --video VIDEO   # curvas dos saltos
 python gabarito.py montar VIDEO --folhas g/folhas --chave g/chave.json    # comparação às cegas
 python gabarito.py apurar g/chave.json veredito.json
 python -m pytest -q testes                     # testes sintéticos, sem modelo
@@ -110,7 +111,18 @@ quadro de referência da calibração). Sem `--chao`, só existe `parado`.
 "x1,y1,x2,y2"` mede a flecha de uma reta marcada a olho. `revisor.py` monta folhas para julgamento às cegas
 (`revisor/INSTRUCOES.md`). Com vídeo em pé, as vistas de lado e de cima ficam ao lado do vídeo.
 
-## Chão, horizonte e alturas (`chao.py`)
+## Chão, horizonte e alturas (`chao.py`, `piso.py`)
+
+**A grade de perspectiva é obrigatória.** `varios.py` e `revisor.py montar` se recusam a rodar sem `--chao`, para
+quem analisa não se perder sobre onde está o piso. Trecho sem piso à vista é declarado em
+`"sem_chao": [{"de_s", "ate_s", "motivo"}]` e sai marcado `SEM GRADE` no vídeo, sem alturas.
+
+Duas formas de calibrar:
+
+- **Câmera nivelada** (`linhas`): retas paralelas e verticais; ver `tomadas/parkour_mesa.json`.
+- **Câmera inclinada** (`piso`): duas ou mais juntas do piso em cada uma das duas direções, mais uma pessoa em pé de
+  altura informada (`"pessoa": true` mede a proporção do tronco nela). Saem lente, inclinação, altura da câmera e o
+  lado do ladrilho, que serve de conferência; ver `tomadas/sala_s24.json`.
 
 Como as partes se encaixam:
 
@@ -129,6 +141,17 @@ python varios.py VIDEO --saida SAIDA --de 398 --ate 418 --chao tomadas/parkour_m
 Cada tomada leva `de_s`, `ate_s`, `quadro_s` (tempos do vídeo original), `linhas` (`x`: horizontais paralelas; `up`:
 verticais), `referencia` (`pe`, `topo` em % do quadro e `metros`) e `focal_larguras`. `mesma_camera_de` reaproveita a
 calibração de outra tomada filmada do mesmo lugar. Os números são estimativas: veja as suposições no `ROADMAP.md`.
+
+## Curvas do salto (`curvas.py`)
+
+```
+varios_dados.json → voo (centro de massa acima do nível em pé) → parábola: g medido × 9,81
+                  → preparação, impulso, voo, amortecimento → curvas.png (com tira de quadros) + curvas.json
+```
+
+`--de-q`, `--ate-q` escolhem o trecho; `--voo 529:537` marca o voo a olho. Se o `g` medido passar de 25% de
+diferença, o gráfico diz `NÃO CONFERE` e as alturas do salto não são informadas. Joelho e quadril só entram quando a
+perna está em `estimado`.
 
 ## Manequim com malha humana (`malha.py`, opção `--desenho malha`)
 

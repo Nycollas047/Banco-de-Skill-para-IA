@@ -16,11 +16,14 @@ import chao  # noqa: E402
 import camera  # noqa: E402
 import confianca  # noqa: E402
 import contato  # noqa: E402
+import curvas  # noqa: E402
 import lente  # noqa: E402
 import malha  # noqa: E402
 import medidas as md  # noqa: E402
 import movimento as mv  # noqa: E402
+import piso  # noqa: E402
 import rastreio  # noqa: E402
+import varios  # noqa: E402
 import volumes  # noqa: E402
 
 
@@ -633,3 +636,119 @@ def test_flecha_de_reta_e_de_curva():
     curva = np.clip((x - 100 - 4 * (1 - ((y - 100) / 90) ** 2)) * 60 + 128, 0, 255)
     assert lente.flecha(reta, (100, 10), (100, 190))[0] < 0.3
     assert abs(lente.flecha(curva, (100, 10), (100, 190))[0] - 4) < 0.6
+
+
+# ---------------------------------------------------------------- grade obrigatória e câmera inclinada
+
+def _camera_sintetica():
+    """Câmera a 1,5 m, olhando 20° para baixo e virada 30° em relação às juntas do piso."""
+    f, h, baixo, vira = 700.0, 1.5, np.radians(20), np.radians(30)
+    n = np.array([0.0, -np.cos(baixo), -np.sin(baixo)])
+    frente = np.array([0.0, -np.sin(baixo), np.cos(baixo)])
+    direita = np.array([1.0, 0.0, 0.0])
+    e1 = np.cos(vira) * direita + np.sin(vira) * frente
+    e2 = np.cross(n, e1)
+    return piso.CameraInclinada(480, 850, f, np.stack((e1, e2, n), 1), h), (direita, frente, n)
+
+
+def _marcas_sinteticas(cam, eixos, lado=0.45):
+    direita, frente, n = eixos
+    origem = -cam.h * n + 2.5 * frente
+    pct = np.array([4.8, 8.5])
+    no_piso = lambda a, b: list(cam.projetar(origem + a * cam.e1 + b * cam.e2) / pct)
+    marcas = {"piso": {"a": [no_piso(-0.6, i * lado) + no_piso(0.6, i * lado) for i in (-1, 0, 1)],
+                       "b": [no_piso(i * lado, -0.6) + no_piso(i * lado, 0.6) for i in (-1, 0, 1)]}}
+    pe = cam.projetar(-cam.h * n + 3.0 * frente) / pct
+    topo = cam.projetar(-cam.h * n + 3.0 * frente + 1.7 * n) / pct
+    marcas["referencia"] = {"pe": list(pe), "topo": list(topo), "metros": 1.7}
+    return marcas
+
+
+def test_piso_recupera_lente_altura_inclinacao_e_lado_do_ladrilho():
+    cam, eixos = _camera_sintetica()
+    achada, relato = piso.calibrar(480, 850, _marcas_sinteticas(cam, eixos))
+    assert abs(achada.f - 700) < 1 and abs(achada.h - 1.5) < 0.005
+    assert abs(relato["inclinacao_graus"] - 20) < 0.2 and relato["lado_do_piso_m"] == 0.45
+
+
+def test_alturas_de_uma_pessoa_em_pe_com_a_camera_inclinada():
+    cam, (_, frente, n) = _camera_sintetica()
+    base = -cam.h * n + 3.0 * frente
+    for altura in (0.0, 0.9, 1.7):
+        ponto = cam.projetar(base + altura * n)
+        assert abs(cam.altura(ponto, cam.distancia(cam.projetar(base))) - altura) < 1e-6
+    assert abs(cam.distancia(cam.projetar(base)) - 3.0) < 1e-6
+    assert cam.distancia((240, cam.hy - 40)) is None
+
+
+def test_o_pe_nunca_fica_abaixo_do_piso():
+    cam, (_, frente, n) = _camera_sintetica()
+    r = {"pontos": np.zeros((39, 5))}
+    visto = np.zeros(33, bool)
+    visto[[27, 29, 31]] = True
+    r["pontos"][[27, 29, 31], :2] = cam.projetar(-cam.h * n + 3.0 * frente)
+    assert abs(chao.limite_do_chao(cam, np.eye(3), r, visto) - 3.0) < 1e-6
+
+
+def test_trecho_sem_grade_so_com_motivo_declarado():
+    esp = {"tomadas": [{"de_s": 1.0, "ate_s": 2.0}], "sem_chao": [{"de_s": 0.0, "ate_s": 0.5, "motivo": "sem piso"}]}
+    estado = chao.cobertura(esp, 0.0, 10.0, 30)
+    assert estado[0] == "sem piso" and estado[15] == "grade" and estado[25] is None
+    assert chao.faltando(estado, 0.0, 10.0) == [(0.6, 0.9), (2.1, 2.9)]
+    with pytest.raises(SystemExit):
+        chao.cobertura({"sem_chao": [{"de_s": 0, "ate_s": 1, "motivo": " "}]}, 0.0, 10.0, 30)
+
+
+def test_sem_tomadas_o_programa_se_recusa_antes_de_abrir_o_video():
+    with pytest.raises(SystemExit) as erro:
+        varios.main(["nao-existe.mp4", "--saida", "x"])
+    assert "obrigatória" in str(erro.value)
+
+
+# ---------------------------------------------------------------- etapa 6: curvas de um salto
+
+def _dados_de_um_salto(g=9.81, fps=30.0):
+    """Pessoa em pé, agacha, sai do chão com a velocidade de um voo de 12 quadros, amortece e volta."""
+    voo = 12 / fps
+    alturas = [1.0] * 15 + list(np.linspace(1.0, 0.8, 8)) + list(np.linspace(0.8, 1.0, 6))[1:]
+    alturas += [1.0 + g * t * (voo - t) / 2 + 0.06 for t in (np.arange(1, 12) / fps)]
+    alturas += list(np.linspace(1.0, 0.85, 7)) + list(np.linspace(0.85, 1.0, 8)) + [1.0] * 10
+    membro = {"estado": "estimado"}
+    linhas = [{"q": k, "membros": {"perna_esq": membro, "perna_dir": membro},
+               "juntas_graus": {n: 5.0 for n in ("joelho_e", "joelho_d", "quadril_e", "quadril_d")},
+               "chao": {"alturas_m": {"centro de massa": float(h)}, "tronco_graus": 3.0}}
+              for k, h in enumerate(alturas)]
+    return {"fps": fps, "pessoas": [{"quadros": linhas}]}
+
+
+def test_salto_sintetico_e_achado_e_confere_com_a_gravidade():
+    s, voos, saltos = curvas.analisar(_dados_de_um_salto())
+    assert len(voos) == 1 and saltos[0]["confere_com_a_gravidade"]
+    assert abs(saltos[0]["g_medido"] - 9.81) < 1.0
+    assert 0.18 <= saltos[0]["agachou_m"] <= 0.22 and 0.13 <= saltos[0]["afundou_na_chegada_m"] <= 0.17
+
+
+def test_subida_lenta_nao_passa_como_voo_e_sem_altura_o_programa_para():
+    _, _, saltos = curvas.analisar(_dados_de_um_salto(g=3.0))
+    assert not saltos or not saltos[0]["confere_com_a_gravidade"]
+    dados = _dados_de_um_salto()
+    for x in dados["pessoas"][0]["quadros"]:
+        x.pop("chao")
+    with pytest.raises(SystemExit):
+        curvas.analisar(dados)
+
+
+def test_perna_sem_confianca_vira_buraco_na_curva():
+    dados = _dados_de_um_salto()
+    dados["pessoas"][0]["quadros"][5]["membros"]["perna_esq"] = {"estado": "nao_sei"}
+    s, _, _ = curvas.analisar(dados)
+    assert np.isnan(s["joelho_e"][5]) and not np.isnan(s["joelho_d"][5])
+    assert curvas.grafico(s, [], []).size[0] == 1280
+
+
+def test_centro_de_massa_de_um_boneco_em_pe_fica_perto_do_quadril():
+    p = np.zeros((33, 2))
+    alturas = {0: 160, 11: 140, 12: 140, 13: 110, 14: 110, 15: 85, 16: 85, 23: 90, 24: 90, 25: 50, 26: 50, 27: 8, 28: 8}
+    for i, h in alturas.items():
+        p[i] = (0, 200 - h)
+    assert 90 <= 200 - varios.centro_de_massa(p)[1] <= 105

@@ -203,8 +203,25 @@ momentos, regra para junta no lugar errado). A versão nova ainda não foi usada
 ultra-angular, 32 s): parada em 0-4,6 s, 16,7-25 s e 26,1-32,5 s; a passagem rápida para a sala em 11,2-12,4 s.
 `lente.py`: em 4 bordas retas com resíduo de até 0,5 px (quadros 30 e 630), a flecha ficou entre 0,2 e 1,2 px. A
 distorção que curva retas não pede correção neste vídeo. O esticamento de perspectiva nas bordas continua e não foi
-medido. Vídeo em pé passa a ter as vistas ao lado. Falta: chão e altura com a câmera inclinada (o modelo atual supõe
-câmera nivelada), que é o caso deste vídeo.
+medido. Vídeo em pé passa a ter as vistas ao lado. 
+
+## Grade obrigatória e câmera inclinada (31/12)
+
+Sem `--chao` o programa não roda. Na sala do vídeo do usuário: 6 juntas do piso → lente equivalente a 32 mm (não é a
+ultra-angular; pode ter sido gravado em 1x), câmera 18,7° para baixo, a 1,46 m, ladrilho de 0,47 m (com 1,70 m de
+altura suposta). A grade cai sobre as juntas. De 12,4 a 32,5 s há grade; de 0 a 12,4 s (porta) está declarado sem
+grade: piso quase todo escondido e pés fora do quadro.
+
+Dois erros achados no teste e corrigidos: com a câmera inclinada a profundidade muda da cabeça aos pés (o corpo agora
+é um plano vertical a uma distância horizontal); agachado ou sentado o tronco encurta na tela e a distância passa a
+vir do pé no piso. Deitado não há altura de quadril nem de centro de massa.
+
+## Curvas de um salto (etapa 6, primeira versão)
+
+Nos dois pulos do usuário (17,6 e 19,3 s): voo de 0,33 e 0,37 s; `g` medido 11,6 e 11,2 m/s² (18% e 14% acima de
+9,81). A margem é larga: num pulo de uns 10 cm, 1 cm de erro já muda o `g` em cerca de 10%. A conferência testa a
+ordem de grandeza da escala, não a precisão. No salto na mesa (apoio das mãos) deu 15,9 e o programa recusou.
+Os trechos no ar foram achados pelo programa e conferidos a olho em tiras de quadros.
 
 ## Próximas etapas
 
@@ -218,9 +235,9 @@ Feito, em teste: várias pessoas e cortes, modelo de pontos comparado às cegas,
 2. **Confiança por braço e perna**: troca de lados e pulos estranhos. Primeira versão feita (`confianca.py`);
    falta o usuário avaliar.
 3. **Contato**: pé ou mão apoiado no chão ou na mesa. Primeira versão feita (`contato.py`); falta o usuário avaliar.
-4. **Câmera e tomadas**: demais cenas e lente ultra-angular. Em parte: trechos de câmera, lente e vídeo em pé feitos; falta o chão com câmera inclinada.
+4. **Câmera e tomadas**: demais cenas e lente. Trechos de câmera, lente, vídeo em pé e chão com câmera inclinada feitos.
 5. **Roupa e acessórios** (prioridade alta).
-6. **Curvas de um salto**: ângulos, velocidade, preparação, voo e queda.
+6. **Curvas de um salto**: ângulos, velocidade, preparação, voo e queda. Primeira versão feita (`curvas.py`); falta o usuário avaliar.
 7. **Descritor genérico → Minecraft → comparar.**
 8. **Outros estilos**: primeira pessoa, anime, multidão.
 9. **Entrar na VIA**: só com testes aprovados e o OK do usuário.

@@ -7,6 +7,8 @@ Uma folha = um quadro. Julgue pelo que aparece. Quando não der para ver, respon
 
 - Linha de cima: o quadro limpo, 4 quadros antes, o quadro julgado e 4 depois, para entender o movimento.
 - Meio: o quadro julgado em tamanho grande, limpo (clareado) à esquerda e com as linhas do programa à direita.
+- O quadro grande traz a grade de perspectiva do piso (linhas claras) e o horizonte. Use-a para se situar: onde o
+  chão está, o que está mais perto ou mais longe, e onde um pé no ar cairia. Se disser `SEM GRADE`, não há piso medido.
 - Lupas: uma por ponta (mão amarela, mão azul, pé rosa, pé verde), em cinco momentos (-4, -2, julgado, +2, +4).
 
 ## Passo 1: apoio (olhe só o quadro limpo e as lupas)

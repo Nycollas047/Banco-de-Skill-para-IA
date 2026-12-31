@@ -1,6 +1,6 @@
 """Folhas para o revisor (um agente ou uma pessoa) julgar apoio e membros, com contexto no tempo e lupas.
 
-  python revisor.py montar VIDEO --folhas DIR --chave ARQUIVO.json --quadros 8,32,80 [--de S --ate S]
+  python revisor.py montar VIDEO --folhas DIR --chave ARQUIVO.json --quadros 8,32,80 --chao TOMADAS.json [--de S --ate S]
   python revisor.py apurar ARQUIVO.json VEREDITO.json DADOS.json
 
 As instruções de quem julga estão em revisor/INSTRUCOES.md. DADOS.json é o varios_dados.json da mesma leitura.
@@ -13,6 +13,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
+import chao
 import gabarito
 import rastreio
 import saida
@@ -37,7 +38,14 @@ def clarear(img):
     return img.point([round(255 * (v / 255) ** 0.6) for v in range(256)] * 3)
 
 
-def folha(quadros, trilha, k, rotulo, estragado=None, rng=None):
+def com_grade(quadro, camera, matriz, linhas):
+    """O quadro com a grade de perspectiva e o horizonte por cima."""
+    img = Image.fromarray(quadro).copy()
+    chao.desenhar(ImageDraw.Draw(img, "RGBA"), camera, matriz, 1.0, linhas, img.width)
+    return np.asarray(img)
+
+
+def folha(quadros, trilha, k, rotulo, estragado=None, rng=None, grade=None):
     """Uma folha: contexto em três momentos; o mesmo recorte limpo e com linhas, lado a lado; lupas das pontas."""
     r = trilha[k]
     p = r["pontos"][:33, :2]
@@ -57,10 +65,12 @@ def folha(quadros, trilha, k, rotulo, estragado=None, rng=None):
     pontos = r["pontos"]
     if estragado:
         pontos = gabarito.estragar(pontos, estragado, varios.medida(r)[0], rng)
-    img.paste(clarear(_recorte(quadros[k], centro, lado, GRANDE)), (0, meio_y))
-    img.paste(gabarito.painel(quadros[k], centro - lado / 2, lado, pontos).resize((GRANDE, GRANDE), Image.BICUBIC),
+    grande = quadros[k] if grade is None else com_grade(quadros[k], *grade)
+    img.paste(clarear(_recorte(grande, centro, lado, GRANDE)), (0, meio_y))
+    img.paste(gabarito.painel(grande, centro - lado / 2, lado, pontos).resize((GRANDE, GRANDE), Image.BICUBIC),
               (GRANDE, meio_y))
-    d.text((8, meio_y - 26), "quadro julgado, limpo e clareado", fill="white", font=fonte)
+    d.text((8, meio_y - 26), "quadro julgado, clareado, com a grade do piso" if grade else
+           "quadro julgado, clareado · SEM GRADE neste trecho", fill="white", font=fonte)
     d.text((GRANDE + 8, meio_y - 26), "o mesmo, com as linhas do programa", fill="white", font=fonte)
     for i, (nome, (juntas, _, _)) in enumerate(PONTAS.items()):
         meio = p[list(juntas)].mean(0)                       # recorte fixo na cena: a ponta é que se move
@@ -75,10 +85,16 @@ def folha(quadros, trilha, k, rotulo, estragado=None, rng=None):
 
 
 def montar(a):
-    quadros, _, _ = rastreio.ler_video(a.video, a.de, a.ate)
+    especificacao = json.loads(Path(a.chao).read_text(encoding="utf-8"))
+    quadros, fps, _ = rastreio.ler_video(a.video, a.de, a.ate)
+    cobertura = chao.cobertura(especificacao, a.de, fps, len(quadros))
+    if chao.faltando(cobertura, a.de, fps):
+        raise SystemExit(f"Trechos (s) sem grade e sem motivo: {chao.faltando(cobertura, a.de, fps)}\n{varios.SEM_CHAO}")
     trilhas, _, _ = varios.seguir_caixas(quadros, DetectorYolox(a.modelos),
                                          rastreio.Modelo("corpo", a.modelos, "heavy"), 2, 60,
                                          rosto=Detector(a.modelos))
+    grades, _ = chao.preparar(quadros, especificacao, a.de, fps, trilhas)
+    linhas = {}
     rng = np.random.default_rng(a.semente)
     pedidos = [int(x) for x in a.quadros.split(",")]
     rng.shuffle(pedidos)                                  # fora de ordem: o julgador não segue a história
@@ -91,7 +107,14 @@ def montar(a):
         if not vivas:
             continue
         rotulo = f"{i + 1:02d}"
-        folha(quadros, max(vivas, key=lambda t: varios.medida(t[k])[0]), k, rotulo, plantar.get(i), rng) \
+        grade = None
+        if k in grades:
+            camera, matriz = grades[k]
+            linhas.setdefault(id(camera), chao.linhas_da_grade(camera, longe=10.0))
+            grade = (camera, matriz, linhas[id(camera)])
+        elif cobertura[k] == "grade":
+            raise SystemExit(f"A grade não saiu no quadro {k}: confira as marcas da tomada.")
+        folha(quadros, max(vivas, key=lambda t: varios.medida(t[k])[0]), k, rotulo, plantar.get(i), rng, grade) \
             .save(folhas / f"folha_{rotulo}.png")
         chave[rotulo] = {"q": k, "plantado": plantar.get(i)}
     Path(a.chave).parent.mkdir(parents=True, exist_ok=True)
@@ -130,6 +153,7 @@ def main(argv=None):
     m.add_argument("--folhas", required=True)
     m.add_argument("--chave", required=True)
     m.add_argument("--quadros", required=True, help="números de quadro separados por vírgula")
+    m.add_argument("--chao", required=True, help="obrigatório: tomadas com a grade (as mesmas do varios.py)")
     m.add_argument("--modelos", default=str(Path(__file__).parent / "modelos"))
     m.add_argument("--de", type=float, default=0.0)
     m.add_argument("--ate", type=float)

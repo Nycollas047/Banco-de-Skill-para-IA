@@ -19,6 +19,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+import piso
+
 RAIZ = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(RAIZ / "scripts"))
 from via import perspective  # noqa: E402
@@ -58,6 +60,17 @@ class Camera:
         """Metros acima do chão de um ponto da tela, supondo que ele está à distância `z`."""
         return float(self.h - (self.nivelar(ponto)[..., 1] - self.hy) * z / self.f)
 
+    def de_profundidade(self, ponto, z):
+        return float(z)                                       # câmera nivelada: distância e profundidade coincidem
+
+    def abaixo(self, ponto, z):
+        """(altura acima do piso, pixel do chão na vertical abaixo) de um ponto visto à distância `z`."""
+        chao = self.inclinar((self.nivelar(ponto)[0], self.hy + self.f * self.h / z))
+        return self.altura(ponto, z), chao
+
+    def horizonte(self):
+        return self.inclinar(np.array([[0.0, self.hy], [2 * self.cx, self.hy]]))
+
 
 def calibrar(quadro, marcas):
     """Quadro de referência (RGB) e marcas em porcentagem → (Camera, relato).
@@ -66,6 +79,8 @@ def calibrar(quadro, marcas):
              "referencia": {"pe": [x,y], "topo": [x,y], "metros": 1.7}, "plano": [x,y] (ponto no chão do movimento)}
     """
     alt, larg = quadro.shape[:2]
+    if "piso" in marcas:                                    # câmera inclinada: ver piso.py
+        return piso.calibrar(larg, alt, marcas)
     luma = np.asarray(Image.fromarray(quadro).convert("L").resize((larg * 2, alt * 2), Image.LANCZOS), np.float32) / 255
     out = perspective.solve(luma, {"lines": marcas["linhas"]}, reach=6.0)
     x, cima = out["directions"].get("x", {}), out["directions"].get("up", {})
@@ -196,6 +211,8 @@ def transferir(m, pontos):
 
 def linhas_da_grade(camera, passo=0.5, meia_largura=6.0, perto=0.8, longe=14.0):
     """Polilinhas (pixels da referência) da grade no chão, alinhada ao rumo das retas marcadas."""
+    if hasattr(camera, "linhas"):
+        return camera.linhas(passo, longe)
     s, c = np.sin(camera.rumo), np.cos(camera.rumo)
     eixos = (np.array([s, c]), np.array([c, -s]))       # ao longo das retas, e perpendicular
     centro = np.array([0.0, 4.0])
@@ -215,8 +232,7 @@ def desenhar(d, camera, matriz, escala, linhas, largura_tela):
     for linha in linhas:
         q = transferir(matriz, linha) * escala
         d.line([tuple(map(float, p)) for p in q], fill=(90, 235, 255, 95), width=1)
-    a, b = camera.inclinar(np.array([[0.0, camera.hy], [2 * camera.cx, camera.hy]]))
-    a, b = transferir(matriz, np.array([a, b])) * escala
+    a, b = transferir(matriz, camera.horizonte()) * escala
     u = (b - a) / max(b[0] - a[0], 1e-6)
     d.line([tuple(a - u * (a[0])), tuple(a + u * (largura_tela - a[0]))], fill=(255, 225, 60, 230), width=2)
 
@@ -227,6 +243,12 @@ def apoio(camera, matriz, marcas, largura, altura):
 
 
 PARTES = {"pé E": (27, 29, 31), "pé D": (28, 30, 32), "mão E": (15, 19), "mão D": (16, 20), "quadril": (23, 24)}
+
+
+def altura_de(camera, matriz, z, p):
+    """(metros acima do chão, ponto na tela, ponto do chão abaixo na tela) de um ponto qualquer da pessoa."""
+    h, chao = camera.abaixo(transferir(np.linalg.inv(matriz), p), z)
+    return h, p, transferir(matriz, chao)
 
 
 def alturas(camera, matriz, z, r, visto):
@@ -243,14 +265,37 @@ def alturas(camera, matriz, z, r, visto):
         p = r["pontos"][vistos, :2]
         p = p[np.argmax(p[:, 1])] if nome.startswith("pé") else p.mean(0)
         ref = transferir(volta, p)
-        h = camera.altura(ref, z)
-        nivelado = camera.nivelar(ref)
-        chao = camera.inclinar((nivelado[0], camera.hy + camera.f * camera.h / z))
+        h, chao = camera.abaixo(ref, z)
         saida[nome] = (h, p, transferir(matriz, chao))
     return saida
 
 
 TRONCO_POR_ALTURA = 0.29   # do quadril aos ombros, em fração da altura da pessoa (proporção usada como suposição)
+
+
+def cobertura(especificacao, inicio_s, fps, n):
+    """Por quadro: "grade", o motivo declarado para não ter grade, ou None (falta)."""
+    estado = [None] * n
+    indice = lambda t: int(round((t - inicio_s) * fps))
+    for chave, lista in (("sem_chao", especificacao.get("sem_chao", [])), ("tomadas", especificacao.get("tomadas", []))):
+        for t in lista:
+            if chave == "sem_chao" and not str(t.get("motivo", "")).strip():
+                raise SystemExit("Todo trecho em 'sem_chao' precisa de um motivo.")
+            for k in range(max(0, indice(t["de_s"])), min(n - 1, indice(t["ate_s"])) + 1):
+                estado[k] = "grade" if chave == "tomadas" else t["motivo"]
+    return estado
+
+
+def faltando(estado, inicio_s, fps):
+    """Trechos sem grade e sem motivo, em segundos do vídeo original."""
+    trechos = []
+    for k, e in enumerate(estado):
+        if e is None:
+            if trechos and trechos[-1][1] == k - 1:
+                trechos[-1][1] = k
+            else:
+                trechos.append([k, k])
+    return [(round(inicio_s + a / fps, 3), round(inicio_s + b / fps, 3)) for a, b in trechos]
 
 
 def preparar(quadros, especificacao, inicio_s, fps, trilhas):
@@ -301,16 +346,48 @@ def preparar(quadros, especificacao, inicio_s, fps, trilhas):
     return saida, relatos
 
 
-def distancias(trilha, pontos3d, visto, camera_por_quadro, altura_pessoa, janela=4):
+def distancias(trilha, pontos3d, visto, camera_por_quadro, altura_pessoa, janela=4, tronco=TRONCO_POR_ALTURA):
     """{quadro: metros até a pessoa}, pelo tamanho do tronco na tela (vale no ar também), com mediana móvel."""
     cruas = {}
     for k, p in pontos3d.items():
         if k not in camera_por_quadro or not (visto[k][[23, 24]].any() and visto[k][[11, 12]].any()):
             continue
+        ombros, quadril = (p[11] + p[12])[:2] / 2, (p[23] + p[24])[:2] / 2
         px = np.linalg.norm((p[11] + p[12]) / 2 - (p[23] + p[24]) / 2)
         if px > 5:
-            cruas[k] = camera_por_quadro[k][0].f * TRONCO_POR_ALTURA * altura_pessoa / px
+            camera, matriz = camera_por_quadro[k]
+            meio = transferir(np.linalg.inv(matriz), (ombros + quadril) / 2)
+            cruas[k] = camera.de_profundidade(meio, camera.f * tronco * altura_pessoa / px)
     return {k: float(np.median([cruas[j] for j in range(k - janela, k + janela + 1) if j in cruas])) for k in cruas}
+
+
+def limite_do_chao(camera, matriz, r, visto):
+    """Maior distância em que nenhum pé fica abaixo do piso: a do ponto do chão sob o pé mais baixo na tela."""
+    volta = np.linalg.inv(matriz)
+    limites = []
+    for nome, indices in PARTES.items():
+        vistos = [i for i in indices if nome.startswith("pé") and visto[i]]
+        if vistos:
+            p = r["pontos"][vistos, :2]
+            z = camera.distancia(transferir(volta, p[np.argmax(p[:, 1])]))
+            if z is not None:
+                limites.append(z)
+    return min(limites) if limites else None
+
+
+def tronco_da_referencia(camera, matriz, pe, pontos3d, altura_pessoa):
+    """Proporção do tronco medida na própria pessoa em pé da calibração; None se sair do que um corpo tem.
+
+    `pe` está nas coordenadas do quadro de referência; `pontos3d`, nas do quadro medido."""
+    distancia = camera.distancia(pe)
+    if distancia is None:
+        return None
+    p = pontos3d
+    ombros, quadril = (p[11] + p[12]) / 2, (p[23] + p[24]) / 2
+    meio = transferir(np.linalg.inv(matriz), (ombros + quadril)[:2] / 2)
+    profundidade = distancia / camera.de_profundidade(meio, 1.0)
+    razao = float(np.linalg.norm(ombros - quadril) * profundidade / (camera.f * altura_pessoa))
+    return razao if 0.22 <= razao <= 0.38 else None
 
 
 def metros(v):

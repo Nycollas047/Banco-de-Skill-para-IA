@@ -31,7 +31,8 @@ CORTE = 0.35            # diferença de histograma (0–1) que encerra todas as 
 ALTURA_ESTIMADO = 120   # abaixo disso, em pixels do vídeo lido, os ângulos saem como baixa confiança
 VIDA_MINIMA = 8         # quadros; quem dura menos é descartado
 OSSOS = ([11, 13, 15], [12, 14, 16], [11, 12, 24, 23, 11], [23, 25, 27], [24, 26, 28])
-JUNTAS = {"cotovelo_e": (11, 13, 15), "cotovelo_d": (12, 14, 16),
+JUNTAS = {"cotovelo_e": (11, 13, 15), "cotovelo_d": (12, 14, 16), "quadril_e": (11, 23, 25),
+          "quadril_d": (12, 24, 26), "ombro_e": (23, 11, 13), "ombro_d": (24, 12, 14),
           "joelho_e": (23, 25, 27), "joelho_d": (24, 26, 28)}
 
 
@@ -242,14 +243,75 @@ def medir_chao(quadros, trilhas, especificacao, inicio_s, fps):
     """Grade por quadro, relato das tomadas e {(trilha, quadro): distância e alturas} de quem está calibrado."""
     h, w = quadros[0].shape[:2]
     grades, relatos = chao.preparar(quadros, especificacao, inicio_s, fps, trilhas)
-    medidas = {}
+    medidas, proporcoes = {}, {}
+    altura_pessoa = especificacao.get("altura_pessoa_m", 1.7)
     for i, t in enumerate(trilhas):
         visto = {k: volumes.vistos(r, w, h) for k, r in t.items()}
         pontos = {k: volumes.pontos_3d(r) for k, r in t.items() if k in grades}
-        for k, z in chao.distancias(t, pontos, visto, grades, especificacao.get("altura_pessoa_m", 1.7)).items():
+        tronco = tronco_na_referencia(grades, pontos, especificacao, inicio_s, fps, (w, h))
+        if tronco:
+            proporcoes[i] = round(tronco, 3)
+        distancia = chao.distancias(t, pontos, visto, grades, altura_pessoa, tronco=tronco or chao.TRONCO_POR_ALTURA)
+        for k, z in distancia.items():
             camera, matriz = grades[k]
-            medidas[i, k] = (z, chao.alturas(camera, matriz, z, t[k], visto[k]))
+            limite = chao.limite_do_chao(camera, matriz, t[k], visto[k])
+            if limite and z > limite * TRONCO_ENCURTADO:   # agachado/sentado: o tronco engana, o pé no piso manda
+                z = limite
+            partes = chao.alturas(camera, matriz, z, t[k], visto[k])
+            if inclinacao_do_tronco(pontos[k]) > DEITADO_GRAUS:   # deitado não é um plano em pé: só os pés valem
+                partes = {n: v for n, v in partes.items() if n.startswith("pé")}
+            massa = centro_de_massa(t[k]["pontos"][:33, :2])
+            partes["centro de massa"] = chao.altura_de(camera, matriz, z, massa)
+            if inclinacao_do_tronco(pontos[k]) > DEITADO_GRAUS:
+                del partes["centro de massa"]
+            partes = {n: (max(v[0], 0.0) if n.startswith("pé") else v[0], *v[1:]) for n, v in partes.items()}
+            medidas[i, k] = (z, partes)
+    if proporcoes:
+        print("  tronco medido na pessoa de referência (fração da altura):", proporcoes)
     return grades, relatos, medidas
+
+
+DEITADO_GRAUS = 50
+TRONCO_ENCURTADO = 1.15      # até 15% de diferença é ruído do tronco; acima disso ele está encurtado
+
+
+def inclinacao_do_tronco(p):
+    """Graus entre o tronco (quadril → ombros) e a vertical do quadro."""
+    v = (p[11] + p[12]) / 2 - (p[23] + p[24]) / 2
+    return float(np.degrees(np.arccos(np.clip(-v[1] / max(np.linalg.norm(v), 1e-9), -1, 1))))
+
+
+# (peso na massa do corpo, juntas cujo meio dá o centro do pedaço); frações usuais de tabelas antropométricas
+SEGMENTOS = ((0.07, (0,)), (0.43, (11, 12, 23, 24)), (0.027, (11, 13)), (0.027, (12, 14)), (0.022, (13, 15)),
+             (0.022, (14, 16)), (0.142, (23, 25)), (0.142, (24, 26)), (0.059, (25, 27)), (0.059, (26, 28)))
+
+
+def centro_de_massa(p):
+    """Ponto na tela do centro de massa aproximado, pelos pedaços do corpo."""
+    return sum(peso * p[list(j)].mean(0) for peso, j in SEGMENTOS) / sum(peso for peso, _ in SEGMENTOS)
+
+
+def tronco_na_referencia(grades, pontos, especificacao, inicio_s, fps, tamanho):
+    """Para quem é a referência em pé de uma tomada ("pessoa": true), a proporção do tronco medida nela."""
+    pct = np.array(tamanho) / 100
+    for t in especificacao.get("tomadas", []):
+        ref = t.get("referencia")
+        k = int(round((t.get("quadro_s", 0) - inicio_s) * fps))
+        if not isinstance(ref, dict) or not ref.get("pessoa") or k not in pontos:
+            continue
+        pe, topo = np.array(ref["pe"]) * pct, np.array(ref["topo"]) * pct
+        quadril = pontos[k][[23, 24], :2].mean(0)
+        if abs(quadril[0] - pe[0]) < 0.3 * abs(pe[1] - topo[1]):     # é esta pessoa que está sobre a marca
+            return chao.tronco_da_referencia(*grades[k], pe, pontos[k], ref["metros"])
+    return None
+
+
+def so_o_confiavel(medidas, membros):
+    """Tira as alturas de pé e mão cujo membro está em "não sei": sem ponto confiável não há medida."""
+    parte = {"pé E": "perna_esq", "pé D": "perna_dir", "mão E": "braco_esq", "mão D": "braco_dir"}
+    return {(i, k): (z, {n: v for n, v in alturas.items()
+                         if n not in parte or membros[i][k][parte[n]][0] != "nao_sei"})
+            for (i, k), (z, alturas) in medidas.items()}
 
 
 def pe_mais_baixo(alturas):
@@ -271,7 +333,7 @@ def segunda_opiniao(quadros, trilhas, modelo):
 
 
 def desenhista_volumes(quadros, trilhas, recusas, cada, medicao=None, montar=volumes.corpo, estados=None,
-                       contatos=None, camera_trechos=()):
+                       contatos=None, camera_trechos=(), sem_grade=()):
     """Vídeo com o corpo em blocos (ou a malha humana) por cima e, embaixo, a pessoa maior vista de lado e de cima."""
     h, w = quadros[0].shape[:2]
     escala = 1280 / max(w, h)
@@ -327,6 +389,9 @@ def desenhista_volumes(quadros, trilhas, recusas, cada, medicao=None, montar=vol
             if id(camera) not in linhas:
                 linhas[id(camera)] = chao.linhas_da_grade(camera, longe=10.0)
             chao.desenhar(d, camera, matriz, escala, linhas[id(camera)], tamanho[0])
+        if sem_grade and sem_grade[k] != "grade":
+            d.text((10, 38), f"SEM GRADE: {sem_grade[k]}", fill=(255, 90, 90), font=fonte,
+                   stroke_width=3, stroke_fill=(0, 0, 0))
         presentes = []
         for i, t in enumerate(trilhas):
             if k not in t:
@@ -436,6 +501,13 @@ def desenhista(quadros, trilhas, recusas, cada):
     return desenhar
 
 
+SEM_CHAO = """A grade de perspectiva é obrigatória. Passe --chao ARQUIVO.json com:
+  "tomadas": [{"nome", "de_s", "ate_s", "quadro_s", marcas do chão e uma altura conhecida}]
+     câmera nivelada: "linhas" e "referencia" (ver tomadas/parkour_mesa.json)
+     câmera inclinada: "piso": {"a": [...], "b": [...]} e "referencia" (ver tomadas/sala_s24.json)
+  "sem_chao": [{"de_s", "ate_s", "motivo"}] para trechos sem piso à vista; eles saem marcados SEM GRADE."""
+
+
 def main(argv=None):
     a = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     a.add_argument("video")
@@ -453,13 +525,19 @@ def main(argv=None):
                    help="malha = corpo humano base do MPFB (arquivos baixados por obter_modelos.py)")
     a.add_argument("--sem-segunda-opiniao", action="store_true",
                    help="não rodar o outro modelo de pontos (mais rápido, sem o sinal 'modelos discordam')")
-    a.add_argument("--chao", help="JSON com as tomadas marcadas (ver tomadas/parkour_mesa.json): grade e alturas")
+    a.add_argument("--chao", help="obrigatório: JSON das tomadas (grade de perspectiva); ver tomadas/")
     a = a.parse_args(argv)
     if a.cada < 1:
         raise SystemExit("--cada precisa ser 1 ou mais.")
 
+    if not a.chao:
+        raise SystemExit(SEM_CHAO)
+    especificacao = json.loads(Path(a.chao).read_text(encoding="utf-8"))
     quadros, fps, _ = rastreio.ler_video(a.video, a.de, a.ate)
     h, w = quadros[0].shape[:2]
+    cobertura = chao.cobertura(especificacao, a.de, fps, len(quadros))
+    if chao.faltando(cobertura, a.de, fps):               # antes de rodar os modelos, que levam minutos
+        raise SystemExit(f"Trechos (s) sem grade e sem motivo: {chao.faltando(cobertura, a.de, fps)}\n{SEM_CHAO}")
     modelo = rastreio.Modelo("corpo", a.modelos, a.pontos)
     if a.detector == "yolox":
         trilhas, recusas, corte = seguir_caixas(quadros, DetectorYolox(a.modelos), modelo, a.cada, a.altura_minima,
@@ -496,25 +574,31 @@ def main(argv=None):
 
     def gravar_dados():
         (destino / "varios_dados.json").write_text(json.dumps(
-            {"quadros": len(quadros), "fps": round(fps, 3), "tamanho_lido": [w, h],
+            {"quadros": len(quadros), "fps": round(fps, 3), "inicio_s": a.de, "tamanho_lido": [w, h],
              "cortes": [k for k, c in enumerate(corte) if c], "recusas_na_deteccao": motivos,
              "camera": camera_trechos,
              "pessoas": pessoas}, ensure_ascii=False), encoding="utf-8")
-    medicao, superficies = None, []
-    if a.chao:
-        especificacao = json.loads(Path(a.chao).read_text(encoding="utf-8"))
-        medicao = medir_chao(quadros, trilhas, especificacao, a.de, fps)
-        superficies = contato.superficies_marcadas(especificacao, w, h)
-        for relato in medicao[1]:
-            print("  chão:", relato)
+    medicao = medir_chao(quadros, trilhas, especificacao, a.de, fps)
+    superficies = contato.superficies_marcadas(especificacao, w, h)
+    for relato in medicao[1]:
+        print("  chão:", relato)
+    sem = [k for k, e in enumerate(cobertura) if e == "grade" and k not in medicao[0]]
+    if sem:
+        raise SystemExit(f"A grade não saiu em {len(sem)} quadros (de {sem[0]} a {sem[-1]}): {medicao[1]}")
     contatos = contato.estados(quadros, trilhas, estados, medicao, superficies)
+    medicao = (medicao[0], medicao[1], so_o_confiavel(medicao[2], estados))
     for pessoa, por_quadro in zip(pessoas, contatos):
         for linha in pessoa["quadros"]:
             linha["contatos"] = {n: {"estado": e, "superficie": s} for n, (e, s) in por_quadro[linha["q"]].items()}
+            medida_ = medicao[2].get((pessoa["id"] - 1, linha["q"]))
+            if medida_:
+                tronco_ = inclinacao_do_tronco(volumes.pontos_3d(trilhas[pessoa["id"] - 1][linha["q"]]))
+                linha["chao"] = {"distancia_m": round(float(medida_[0]), 2), "tronco_graus": round(tronco_, 1),
+                                 "alturas_m": {n: round(float(v[0]), 3) for n, v in medida_[1].items()}}
     gravar_dados()
     if a.desenho in ("volumes", "malha"):
         montar = malha.Molde(a.modelos).corpo if a.desenho == "malha" else volumes.corpo
-        desenhar = desenhista_volumes(quadros, trilhas, recusas, a.cada, medicao, montar, estados, contatos, camera_trechos)
+        desenhar = desenhista_volumes(quadros, trilhas, recusas, a.cada, medicao, montar, estados, contatos, camera_trechos, cobertura)
     else:
         desenhar = desenhista(quadros, trilhas, recusas, a.cada)
     saida.gravar_video(destino / "varios_analise.mp4", desenhar, len(quadros), fps)
