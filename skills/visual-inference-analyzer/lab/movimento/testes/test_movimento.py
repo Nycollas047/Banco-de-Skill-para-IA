@@ -14,6 +14,7 @@ from PIL import Image, ImageDraw
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import chao  # noqa: E402
 import camera  # noqa: E402
+import coerencia
 import confianca  # noqa: E402
 import roupa  # noqa: E402
 import contato  # noqa: E402
@@ -1117,3 +1118,74 @@ def test_vista_declarada_desfaz_a_troca_e_marca_o_quadro():
     assert "lados_corrigidos" not in trilhas[0][40]       # fora da tomada declarada nada muda
     assert trocado["pontos"][11][0] > trocado["pontos"][12][0]   # o observado continua intacto
     assert varios.vista_de({"sem_chao": [{"de_s": 2, "ate_s": 3, "vista": "costas"}]}, 0.0, 30.0, 75) == "costas"
+
+
+def _pernas_andando(trocados=(), cruza=False):
+    """Pernas vistas de costas, alternando em altura; `trocados` = quadros com os rótulos das pernas invertidos."""
+    trilha = {}
+    for k in range(40):
+        p = np.zeros((33, 3))
+        p[[11, 12], :2] = [[80, 100], [120, 100]]
+        p[[23, 24], :2] = [[88, 200], [112, 200]]
+        fase = 2 * np.pi * k / 20 + np.pi / 2
+        xe, xd = 88.0, 112.0
+        if cruza:                                       # passo cruzado breve: os pés se cruzam e voltam
+            entra = max(0, 20 - abs(k - 20) * 2)
+            xe, xd = 88 + entra, 112 - entra
+        for j, x, sinal in ((25, (88 + xe) / 2, 1), (27, xe, 1), (26, (112 + xd) / 2, -1), (28, xd, -1)):
+            alto = 260 if j < 27 else 320
+            p[j, :2] = [x, alto + sinal * 15 * np.sin(fase)]
+        r = {"pontos": p, "mundo": np.zeros((33, 3)), "visivel": np.ones(33)}
+        if k in trocados:
+            r = md.trocar_pares(r, md.PARES_DA_PERNA)
+        trilha[k] = r
+    return trilha
+
+
+def test_pernas_trocadas_sao_achadas_so_onde_trocaram():
+    trocados = {5, 6, 7, 18, 30, 31}
+    trilha = _pernas_andando(trocados)
+    assert md.pernas_trocadas(trilha, {k: "costas" for k in trilha}) == trocados
+    assert md.pernas_trocadas(trilha, {}) == set()      # sem vista declarada nada muda
+
+
+def test_passo_cruzado_lento_nao_e_desfeito():
+    trilha = _pernas_andando(cruza=True)
+    assert md.pernas_trocadas(trilha, {k: "costas" for k in trilha}) == set()
+
+
+def test_pernas_trocadas_desde_o_comeco_sao_achadas_pela_vista():
+    trilha = _pernas_andando(set(range(0, 8)))
+    assert md.pernas_trocadas(trilha, {k: "costas" for k in trilha}) == set(range(0, 8))
+
+
+def test_filtro_de_profundidade_tira_o_pulo_e_poupa_o_movimento_rapido():
+    trilha = {}
+    for k in range(30):
+        mundo = np.zeros((33, 3))
+        mundo[27, 2] = mundo[29, 2] = 0.45 if k == 10 else 0.05     # pulo de um quadro
+        mundo[15, 2] = 0.06 * min(k, 20)                              # soco: rápido, num sentido só
+        trilha[k] = {"mundo": mundo}
+    fora = md.picos_de_profundidade(trilha, set(range(30)))
+    assert list(fora) == [10]
+    assert fora[10][27, 2] == pytest.approx(0.05) and fora[10][29, 2] == pytest.approx(0.05)
+    assert fora[10][15, 2] == pytest.approx(0.6)
+    assert trilha[10]["mundo"][27, 2] == pytest.approx(0.45)        # o observado continua intacto
+
+
+def test_caixa_declarada_e_interpolada_e_so_vale_no_trecho():
+    esp = {"sem_chao": [{"de_s": 1, "ate_s": 3, "alvo": [[1.0, 10, 20, 30, 40], [2.0, 20, 20, 40, 40]]}]}
+    meio = varios.caixas_declaradas(esp, 0.0, 30.0, 45, 1000, 500)
+    assert len(meio) == 1 and meio[0] == pytest.approx([150, 100, 350, 200])
+    assert varios.caixas_declaradas(esp, 0.0, 30.0, 75, 1000, 500) == []
+    assert varios.caixas_declaradas({}, 0.0, 30.0, 45, 1000, 500) == []
+
+
+def test_coerencia_avisa_pernas_trocadas_e_fica_quieta_na_marcha_limpa():
+    vistas = {k: "costas" for k in range(60)}
+    limpa = coerencia.medir(_pernas_andando(), vistas)
+    assert limpa["pernas_cruzadas"] == [] and limpa["saltos_de_profundidade"] == []
+    assert coerencia.resumo("P1", limpa) is None
+    trocada = coerencia.medir(_pernas_andando(trocados=(20, 21)), vistas)
+    assert trocada["pernas_cruzadas"] and "cruzadas" in coerencia.resumo("P1", trocada)
+    assert coerencia.medir({k: v for k, v in list(_pernas_andando().items())[:5]}, vistas) is None

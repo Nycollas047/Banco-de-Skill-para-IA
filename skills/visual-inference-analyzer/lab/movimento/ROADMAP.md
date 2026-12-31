@@ -246,6 +246,12 @@ Falta: tirar trilhas duplicadas e esqueletos estourados, e o usuário avaliar.
 - Motor físico (simulador): **não** por enquanto. Camada leve de plausibilidade (comprimento de osso, joelho,
   velocidade) é a candidata, só marcando suspeitas, sem alterar o dado observado. Aguarda o OK do usuário.
 
+## Coerência da marcha e cavaleiro na luta (31/12)
+
+Feito: pernas trocadas desfeitas, filtro de pulos de profundidade, "alvo" declarado e `coerencia.py` (experimental).
+Aberto: pernas do cavaleiro na luta (não usar como movimento), viés das pernas para a frente, quadros visíveis sem
+esqueleto, silhueta de "perna coberta" aparecendo no cavaleiro (falta conferir se é alarme falso).
+
 ## Próximas etapas
 
 ```

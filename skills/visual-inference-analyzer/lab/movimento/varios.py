@@ -17,6 +17,7 @@ from PIL import Image, ImageDraw
 
 import camera
 import chao
+import coerencia
 import confianca
 import contato
 import curvas
@@ -153,6 +154,37 @@ def na_caixa(modelo, imagem, caixa, angulo=0.0):
         if coerente(r2, caixa):
             return r2
     return r
+
+
+def caixas_declaradas(especificacao, inicio_s, fps, k, largura, altura):
+    """Caixas "alvo" declaradas para o quadro k, em pixels: quem marca a tomada diz onde está a pessoa que o
+    detector não acha. Quadros-chave [s, x0, y0, x1, y1] em % da imagem, interpolados em linha reta."""
+    t, fora = inicio_s + k / fps, []
+    for trecho in especificacao.get("tomadas", []) + especificacao.get("sem_chao", []):
+        chaves = np.array(trecho.get("alvo", []), float)
+        if len(chaves) and chaves[0, 0] - 0.5 / fps <= t <= chaves[-1, 0] + 0.5 / fps:
+            fora.append(np.array([np.interp(t, chaves[:, 0], chaves[:, i]) for i in range(1, 5)])
+                        * np.array([largura, altura, largura, altura]) / 100.0)
+    return fora
+
+
+def juntar_alvo(trilhas, quadros, especificacao, inicio_s, fps, modelo, altura_minima):
+    """Segue quem foi declarado em "alvo" e tira das outras trilhas a mesma pessoa. O alvo vira a primeira trilha.
+
+    Cada quadro aceito é marcado com `caixa_declarada`. Quadro em que o modelo não vê pessoa fica sem esqueleto.
+    Devolve (trilhas, quadros do alvo).
+    """
+    h, w = quadros[0].shape[:2]
+    alvo = {}
+    for k, q in enumerate(quadros):
+        for caixa in caixas_declaradas(especificacao, inicio_s, fps, k, w, h)[:1]:
+            r = na_caixa(modelo, Image.fromarray(q), caixa)
+            if coerente(r, caixa) and not motivo_recusa(r, w, h, altura_minima, 180):
+                alvo[k] = dict(r, caixa_declarada=True)
+    if not alvo:
+        return trilhas, 0
+    outras = [{k: r for k, r in t.items() if k not in alvo or not mesma_pessoa(r, alvo[k])} for t in trilhas]
+    return [alvo] + [t for t in outras if len(t) >= VIDA_MINIMA], len(alvo)
 
 
 def seguir_caixas(quadros, detector, modelo, cada, altura_minima, espera=12, rosto=None):
@@ -390,6 +422,53 @@ def corrigir_segunda(segundas, especificacao, inicio_s, fps):
                 pontos = segunda[k] = np.array(pontos)
                 for a, b in pares:
                     pontos[[a, b]] = pontos[[b, a]]
+
+
+def corrigir_pernas(trilhas, especificacao, inicio_s, fps):
+    """Desfaz a troca entre as duas pernas nas tomadas com "vista" declarada. Devolve quantos quadros-pessoa mudaram."""
+    mudou = 0
+    for trilha in trilhas:
+        vistas = {k: vista_de(especificacao, inicio_s, fps, k) for k in trilha}
+        for k in md.pernas_trocadas(trilha, vistas):
+            trilha[k] = dict(md.trocar_pares(trilha[k], md.PARES_DA_PERNA), pernas_corrigidas=True)
+            mudou += 1
+    return mudou
+
+
+def filtrar_profundidade(trilhas, quadros, especificacao, inicio_s, fps):
+    """Nas tomadas com "filtro_profundidade", tira os pulos isolados de braços e pernas. Devolve quadros-pessoa mudados."""
+    pedem = [t for t in especificacao.get("tomadas", []) if t.get("filtro_profundidade")]
+    if not pedem:
+        return 0
+    novos = quadros_novos(quadros)
+    mudou = 0
+    for trilha in trilhas:
+        for k, mundo in md.picos_de_profundidade(trilha, novos).items():
+            if any(t["de_s"] <= inicio_s + k / fps <= t["ate_s"] for t in pedem):
+                trilha[k] = dict(trilha[k], mundo=mundo, profundidade_filtrada=True)
+                mudou += 1
+    return mudou
+
+
+def quadros_novos(quadros):
+    """Quadros que não repetem o anterior."""
+    return {0} | {k for k in range(1, len(quadros))
+                  if np.abs(quadros[k][::8, ::8].astype(np.int16) - quadros[k - 1][::8, ::8]).mean() > 0.5}
+
+
+def alinhar_segunda(trilhas, segundas):
+    """Põe as pernas da segunda opinião na mesma rotulagem da primeira, senão a troca vira "modelos discordam"."""
+    juntas = [j for par in md.PARES_DA_PERNA for j in par]
+    outras = [j for a, b in md.PARES_DA_PERNA for j in (b, a)]
+    for trilha, segunda in zip(trilhas, segundas):
+        for k, pontos in (segunda or {}).items():
+            if k not in trilha or not (trilha[k].get("pernas_corrigidas") or trilha[k].get("lados_corrigidos")):
+                continue
+            ref, outro = np.asarray(trilha[k]["pontos"])[:, :2], np.array(pontos)
+            if np.linalg.norm(outro[outras, :2] - ref[juntas], axis=1).sum() < \
+                    np.linalg.norm(outro[juntas, :2] - ref[juntas], axis=1).sum():
+                outro[juntas] = outro[outras]
+                segunda[k] = outro
 
 
 def principais(trilhas, corte, largura, altura, medidas=()):
@@ -655,12 +734,21 @@ def main(argv=None):
     else:
         trilhas, recusas, corte = seguir(quadros, Detector(a.modelos), modelo, a.cada,
                                          a.altura_minima, a.inclinacao_maxima)
+    trilhas, declarados = juntar_alvo(trilhas, quadros, especificacao, a.de, fps, modelo, a.altura_minima)
+    if declarados:
+        print(f"  alvo declarado na tomada: {declarados} quadros medidos a partir da caixa marcada")
     trilhas, limpos = limpeza.limpar(trilhas, VIDA_MINIMA)
     if any(limpos.values()):
         print("  retirado antes de medir:", limpos)
     lados = corrigir_vista(trilhas, especificacao, a.de, fps)
     if lados:
         print(f"  frente/costas corrigido pela vista declarada em {lados} quadros-pessoa")
+    pernas = corrigir_pernas(trilhas, especificacao, a.de, fps)
+    if pernas:
+        print(f"  pernas trocadas entre si, desfeitas em {pernas} quadros-pessoa")
+    filtrados = filtrar_profundidade(trilhas, quadros, especificacao, a.de, fps)
+    if filtrados:
+        print(f"  pulo de profundidade em braço ou perna filtrado em {filtrados} quadros-pessoa")
     cobertas = roupa.marcar(trilhas)
     if cobertas["perna_esq"] or cobertas["perna_dir"]:
         print(f"  perna coberta (não entra como medida): esquerda em {cobertas['perna_esq']}, direita em "
@@ -679,6 +767,7 @@ def main(argv=None):
         else:
             print(f"  sem o modelo {outro}: a discordância entre modelos não será medida")
     corrigir_segunda(segundas, especificacao, a.de, fps)
+    alinhar_segunda(trilhas, segundas)
     estados = [confianca.estados(t, w, h, s) for t, s in zip(trilhas, segundas)]
     pessoas, motivos = [], {}
     for i, t in enumerate(trilhas):
@@ -691,6 +780,12 @@ def main(argv=None):
             r = t[linha["q"]]
             if r.get("lados_corrigidos"):
                 linha["lados_corrigidos"] = True
+            if r.get("pernas_corrigidas"):
+                linha["pernas_corrigidas"] = True
+            if r.get("profundidade_filtrada"):
+                linha["profundidade_filtrada"] = True
+            if r.get("caixa_declarada"):
+                linha["caixa_declarada"] = True
             if "coberta" in r:
                 linha["coberta"] = sorted(r["coberta"])
         pessoas.append({"id": i + 1, "de_q": linhas[0]["q"], "ate_q": linhas[-1]["q"],
@@ -710,6 +805,12 @@ def main(argv=None):
              "cortes": [k for k, c in enumerate(corte) if c], "recusas_na_deteccao": motivos,
              "camera": camera_trechos, "retirado": limpos, "cobertas": cobertas,
              "pessoas": pessoas}, ensure_ascii=False), encoding="utf-8")
+    novos = quadros_novos(quadros)
+    for pessoa, t in zip(pessoas, trilhas):
+        pessoa["coerencia"] = coerencia.medir(t, {k: vista_de(especificacao, a.de, fps, k) for k in t}, novos)
+        aviso = coerencia.resumo(f"P{pessoa['id']}", pessoa["coerencia"])
+        if aviso:
+            print(aviso)
     medicao = medir_chao(quadros, trilhas, especificacao, a.de, fps)
     superficies = contato.superficies_marcadas(especificacao, w, h)
     for relato in medicao[1]:

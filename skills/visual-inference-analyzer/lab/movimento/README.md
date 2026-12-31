@@ -254,3 +254,32 @@ de perfil nada muda. Medidas e curvas usam os pontos originais. O quanto a cabe�
 - Armadura escura: o detector de pessoas (YOLOX-Tiny) devolve zero caixas em vários quadros da luta do Dark Souls, e
   nada depois dele roda. Baixar o limiar ou clarear o quadro não resolveu nos quadros testados.
 
+
+## Marcha sem lógica, alvo declarado e conferência de coerência (31/12)
+
+Como as partes se encaixam:
+
+```
+detector ou "alvo" declarado → modelo de pontos → correções (vista, pernas, profundidade) → coerencia.py (só avisa) → desenho e JSON
+```
+
+- **Pernas trocadas** (`medidas.pernas_trocadas`): o modelo punha a perna esquerda na direita do joelho para baixo.
+  Com "vista" declarada, escolhe na trilha inteira a rotulagem de pernas que menos pula de um quadro para o outro.
+- **Pulos de profundidade** (`medidas.picos_de_profundidade`, só com "filtro_profundidade"): valor isolado a mais de
+  15 cm dos vizinhos. O quadro alterado fica marcado no JSON.
+- **Alvo declarado** ("alvo" na tomada, `[segundo, x0, y0, x1, y1]` em % da imagem): para quem o detector não acha.
+  Os quadros ficam marcados com `caixa_declarada`.
+- **Coerência** (`coerencia.py`, EXPERIMENTAL): compara a alternância dos pés na tela com a profundidade 3D e conta
+  pernas cruzadas e pulos. Aviso quer dizer "olhe o trecho"; golpe, passo cruzado e salto também disparam.
+
+Medido no vídeo do Dark Souls (quadros sem repetição):
+
+| Caminhada | antes | depois |
+| --- | --- | --- |
+| pernas cruzadas | 6 | 1 |
+| pulos de profundidade do pé | 14 | 0 |
+| acordo tela × 3D (correlação de postos) | 0,61 | 0,65 |
+
+Na luta, o cavaleiro passou a ter esqueleto em 264 de 303 quadros, mas **as pernas dele não servem para o jogo**:
+12 quadros cruzados, 26 pulos e acordo de -0,12. A olho, pernas inventadas ou sobre a espada em vários quadros, e
+há quadros com ele visível e sem esqueleto. Sem gabarito, o viés das duas pernas para a frente segue sem correção.

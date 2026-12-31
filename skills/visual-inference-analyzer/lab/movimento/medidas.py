@@ -49,6 +49,8 @@ def triedro_tronco(mundo):
 
 PARES_SUPERIORES = [(1, 4), (2, 5), (3, 6), (7, 8), (9, 10), (11, 12), (13, 14), (15, 16), (17, 18), (19, 20), (21, 22)]
 PARES_INFERIORES = [(23, 24), (25, 26), (27, 28), (29, 30), (31, 32)]
+PARES_DA_PERNA = PARES_INFERIORES[1:]      # joelho, tornozelo, calcanhar, ponta: trocam entre si com o quadril certo
+PESO_DA_VISTA = 0.02                       # só desempata: quem decide quando trocar é a continuidade
 
 
 def lados_invertidos(pontos, a, b, vista):
@@ -81,6 +83,95 @@ def corrigir_lados(resultado, vista):
         espelhar.append(0)                                 # o nariz não tem par, mas vai para o outro lado junto
     novo["mundo"][espelhar, 2] *= -1
     return novo, True
+
+
+def pernas_trocadas(trilha, vistas):
+    """Quadros em que o modelo pôs a perna esquerda na direita (joelho para baixo), com o quadril no lugar.
+
+    Escolhe, para a trilha inteira, a rotulagem que move menos os joelhos e tornozelos de um quadro ao seguinte,
+    com um peso pequeno contra pernas cruzadas em relação à vista declarada. Cruzar as pernas devagar continua
+    valendo; pular de lado não. `vistas` = {quadro: "costas", "frente" ou None}; sem vista o quadro não muda.
+    É inferência: num passo cruzado rápido pode errar. Devolve o conjunto de quadros a trocar.
+    """
+    ks = sorted(trilha)
+    if not ks:
+        return set()
+    troncos = [np.linalg.norm(np.asarray(r["pontos"])[[11, 12], :2].mean(0) - np.asarray(r["pontos"])[[23, 24], :2].mean(0))
+               for r in trilha.values()]
+    t = max(float(np.median(troncos)), 1.0)
+    obs = [np.asarray(trilha[k]["pontos"], float)[[25, 27, 26, 28], :2].reshape(2, 2, 2) for k in ks]
+    custo, volta = None, []
+    for i, k in enumerate(ks):
+        vista = vistas.get(k)
+        opcoes = [obs[i], obs[i][::-1]]                     # [lado][joelho, tornozelo][x, y]
+        unario = np.zeros(2)
+        if vista:
+            sinal = 1.0 if vista == "costas" else -1.0
+            for s, o in enumerate(opcoes):
+                unario[s] = PESO_DA_VISTA * np.maximum(0.0, sinal * (o[0, :, 0] - o[1, :, 0])).mean() / t
+        else:
+            unario[1] = np.inf
+        if custo is None:
+            custo = unario
+            volta.append((0, 1))
+            continue
+        antes = [obs[i - 1], obs[i - 1][::-1]]
+        passo = np.array([[np.linalg.norm(o - a, axis=2).mean() / t for a in antes] for o in opcoes])
+        if k - ks[i - 1] > 6:                               # buraco na trilha: sem continuidade para cobrar
+            passo[:] = 0.0
+        total = custo[None, :] + passo
+        volta.append(tuple(int(x) for x in total.argmin(1)))
+        custo = total.min(1) + unario
+    estado, fora = int(np.argmin(custo)), set()
+    for i in range(len(ks) - 1, -1, -1):
+        if estado:
+            fora.add(ks[i])
+        estado = volta[i][estado]
+    return fora
+
+
+def trocar_pares(resultado, pares):
+    """Cópia de `resultado` com os rótulos dos pares trocados; o original não muda."""
+    novo = dict(resultado)
+    for chave in ("pontos", "mundo", "visivel", "dentro"):
+        if chave not in resultado:
+            continue
+        novo[chave] = np.array(resultado[chave])
+        for a, b in pares:
+            novo[chave][[a, b]] = novo[chave][[b, a]]
+    return novo
+
+
+# junta que manda e as que vão junto com ela
+MEMBROS_DA_PROFUNDIDADE = {13: (), 14: (), 15: (17, 19, 21), 16: (18, 20, 22), 25: (), 26: (), 27: (29, 31), 28: (30, 32)}
+PICO = 0.15          # metros: quanto a profundidade pode destoar da mediana dos vizinhos
+VIZINHANCA = 4       # quadros novos para cada lado
+
+
+def picos_de_profundidade(trilha, novos):
+    """Braços e pernas que pulam na profundidade e voltam. {quadro: cópia corrigida de "mundo"}.
+
+    Só a profundidade muda, e só onde destoa mais de PICO da mediana dos quadros vizinhos; movimento rápido num
+    sentido só não destoa. Um golpe que vai e volta em menos de VIZINHANCA quadros seria cortado: por isso a
+    tomada precisa pedir o filtro. `novos` = quadros que não repetem o anterior (só eles entram na mediana).
+    """
+    ks = sorted(trilha)
+    base = [k for k in ks if k in novos]
+    if len(base) < 2 * VIZINHANCA + 1:
+        return {}
+    z = {k: np.asarray(trilha[k]["mundo"])[:, 2] - np.asarray(trilha[k]["mundo"])[[23, 24], 2].mean() for k in ks}
+    fora = {}
+    for k in ks:
+        i = int(np.searchsorted(base, k))
+        janela = [j for j in base[max(0, i - VIZINHANCA):i + VIZINHANCA + 1] if abs(j - k) <= 3 * VIZINHANCA]
+        if len(janela) < VIZINHANCA + 1:
+            continue
+        for junta, juntos in MEMBROS_DA_PROFUNDIDADE.items():
+            desvio = z[k][junta] - float(np.median([z[j][junta] for j in janela]))
+            if abs(desvio) > PICO:
+                mundo = fora.setdefault(k, np.array(trilha[k]["mundo"], float))
+                mundo[[junta, *juntos], 2] -= desvio
+    return fora
 
 
 def giro(a, b):
