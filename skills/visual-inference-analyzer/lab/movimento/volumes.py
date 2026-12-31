@@ -40,6 +40,8 @@ PONTOS_DA_PARTE.update({**MAOS, **PES})
 
 
 def cor_de(nome):
+    if nome == "olho":
+        return (70, 60, 40)
     return AZUL if nome.endswith("_e") else ROSA if nome.endswith("_d") else AMARELO
 
 
@@ -192,13 +194,17 @@ def corpo(p, visto, dentro=None):
 LUZ = md.unit(np.array([-0.45, -0.65, -0.6]))            # de cima, da esquerda, do lado de quem olha
 
 
-def faces_de_frente(quads):
-    """Dos quadradinhos de uma peça convexa (já na tela), os virados para quem olha e sua luz (0–1)."""
+def faces_de_frente(quads, orientado=False):
+    """Dos quadradinhos de uma peça (já na tela), os virados para quem olha e sua luz (0–1).
+
+    Sem `orientado`, a peça precisa ser convexa (o lado de fora é deduzido do meio dela). Com `orientado`,
+    os cantos já vêm em ordem com o lado de fora certo (malha humana)."""
     q = np.asarray(quads, float)
     meios = q.mean(1)
     n = np.cross(q[:, 2] - q[:, 0], q[:, 3] - q[:, 1])
     n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
-    n[((meios - meios.mean(0)) * n).sum(1) < 0] *= -1    # sempre para fora, qualquer que seja a ordem dos cantos
+    if not orientado:
+        n[((meios - meios.mean(0)) * n).sum(1) < 0] *= -1   # sempre para fora, qualquer que seja a ordem dos cantos
     frente = n[:, 2] < 0
     return q[frente], np.clip(n[frente] @ LUZ, 0, 1)
 
@@ -209,12 +215,12 @@ def pintar(d, pessoas, projetar, eixos=True, opaco=False):
     for partes, (_, _, tronco) in pessoas:
         for nome, visto, quads, marcas in partes:
             q = projetar(np.array(quads).reshape(-1, 3)).reshape(-1, 4, 3)
-            faces, luz = faces_de_frente(q)
+            faces, luz = faces_de_frente(q, marcas is None)
             for quad, brilho in zip(faces, luz):
                 itens.append((float(quad[:, 2].mean()), "face", nome, visto, quad[:, :2], float(brilho)))
             if not visto:
                 continue
-            for segmentos, fora in marcas:
+            for segmentos, fora in marcas or ():
                 pontos = projetar(np.array(segmentos).reshape(-1, 3)).reshape(-1, 2, 3)
                 base = np.array(segmentos[0][0])
                 direcao = projetar((base + fora * tronco)[None])[0] - projetar(base[None])[0]
@@ -232,8 +238,10 @@ def pintar(d, pessoas, projetar, eixos=True, opaco=False):
         else:
             cor = cor_de(nome)
             tom = tuple(int(c * (.45 + .55 * brilho)) for c in cor)
-            d.polygon(pontos, fill=tom + (255 if opaco else 170,),
-                      outline=tuple(min(255, int(c * .55 + 70)) for c in cor) + (150,))
+            grande = max(abs(pontos[0][0] - pontos[2][0]) + abs(pontos[0][1] - pontos[2][1]),
+                         abs(pontos[1][0] - pontos[3][0]) + abs(pontos[1][1] - pontos[3][1])) > 7
+            d.polygon(pontos, fill=tom + (255 if opaco else 170,),     # malha miúda sem contorno: senão vira borrão
+                      outline=tuple(min(255, int(c * .55 + 70)) for c in cor) + (150,) if grande else None)
     if not eixos:
         return
     fonte = saida.fonte(18, True)

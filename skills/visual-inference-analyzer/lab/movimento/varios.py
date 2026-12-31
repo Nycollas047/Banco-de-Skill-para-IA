@@ -17,6 +17,7 @@ from PIL import Image, ImageDraw
 
 import chao
 import enquadramento as enq
+import malha
 import medidas as md
 import rastreio
 import saida
@@ -253,8 +254,8 @@ def pe_mais_baixo(alturas):
     return min(pes, key=lambda v: v[0]) if pes else None
 
 
-def desenhista_volumes(quadros, trilhas, recusas, cada, medicao=None):
-    """Vídeo com o corpo em blocos por cima e, embaixo, a pessoa maior vista de lado e de cima."""
+def desenhista_volumes(quadros, trilhas, recusas, cada, medicao=None, montar=volumes.corpo):
+    """Vídeo com o corpo em blocos (ou a malha humana) por cima e, embaixo, a pessoa maior vista de lado e de cima."""
     h, w = quadros[0].shape[:2]
     escala = 1280 / max(w, h)
     tamanho = (round(w * escala / 2) * 2, round(h * escala / 2) * 2)
@@ -296,7 +297,7 @@ def desenhista_volumes(quadros, trilhas, recusas, cada, medicao=None):
                 continue
             visto, dentro = volumes.vistos(t[k], w, h), volumes.no_quadro(t[k], w, h)
             altura = enq.altura_vista(visto, t[k]["pontos"])
-            presentes.append((altura, i, volumes.corpo(tridimensional[i][k] * escala, visto, dentro),
+            presentes.append((altura, i, montar(tridimensional[i][k] * escala, visto, dentro),
                               enq.plano(visto, altura, ALTURA_ESTIMADO)))
         presentes.sort(key=lambda x: x[0])
         volumes.pintar(d, [p for _, _, p, _ in presentes], lambda pontos: pontos.copy())
@@ -396,7 +397,8 @@ def main(argv=None):
                    help="modelo de pontos: heavy erra menos e leva cerca de 4 vezes mais por esqueleto")
     a.add_argument("--altura-minima", type=int, default=60)
     a.add_argument("--inclinacao-maxima", type=float, default=60.0)
-    a.add_argument("--desenho", choices=("volumes", "palitos"), default="volumes")
+    a.add_argument("--desenho", choices=("volumes", "malha", "palitos"), default="volumes",
+                   help="malha = corpo humano base do MPFB (arquivos baixados por obter_modelos.py)")
     a.add_argument("--chao", help="JSON com as tomadas marcadas (ver tomadas/parkour_mesa.json): grade e alturas")
     a = a.parse_args(argv)
     if a.cada < 1:
@@ -434,8 +436,9 @@ def main(argv=None):
         medicao = medir_chao(quadros, trilhas, especificacao, a.de, fps)
         for relato in medicao[1]:
             print("  chão:", relato)
-    if a.desenho == "volumes":
-        desenhar = desenhista_volumes(quadros, trilhas, recusas, a.cada, medicao)
+    if a.desenho in ("volumes", "malha"):
+        montar = malha.Molde(a.modelos).corpo if a.desenho == "malha" else volumes.corpo
+        desenhar = desenhista_volumes(quadros, trilhas, recusas, a.cada, medicao, montar)
     else:
         desenhar = desenhista(quadros, trilhas, recusas, a.cada)
     saida.gravar_video(destino / "varios_analise.mp4", desenhar, len(quadros), fps)

@@ -154,6 +154,13 @@ Supostos, não medidos: pessoa de 1,70 m, mesa de 0,72 m, lente de 0,81 larguras
 A altura no ar vale pela distância estimada pelo tamanho do tronco; não há conferência independente dela.
 A grade é desenhada por cima da mesa e dos bancos (não há oclusão). Outras tomadas do vídeo precisam de marcas próprias.
 
+### Manequim com malha humana (31/12)
+
+Escolha: malha base do MPFB (só os dados CC0), deformada em `malha.py`. TopoFit, Auto Character Retopo e openclare
+refazem a malha de um modelo 3D que já existe, e aqui só há pontos de vídeo; TopoPot e RetopoFlow são correção manual.
+Conferido: poses sintéticas (cotovelo, ombro, quadril, joelho, tronco) e quadros do parkour, a olho. Não conferido:
+outras roupas, outras pessoas e vídeos, poses extremas. Falta o usuário escolher qual manequim fica como padrão.
+
 ## Próximas etapas
 
 ```

@@ -13,9 +13,11 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import chao  # noqa: E402
+import malha  # noqa: E402
 import medidas as md  # noqa: E402
 import movimento as mv  # noqa: E402
 import rastreio  # noqa: E402
+import volumes  # noqa: E402
 
 
 def rot(eixo, graus):
@@ -446,3 +448,62 @@ def test_chao_calibrar_com_duas_alturas_recupera_horizonte_e_camera(monkeypatch)
     camera, _ = chao.calibrar(np.zeros((480, 854, 3), np.uint8), marcas)
     assert camera.hy == pytest.approx(245.0, abs=0.5)
     assert camera.h == pytest.approx(0.91, abs=0.01)
+
+
+# --- malha humana -------------------------------------------------------------------------------------
+
+def test_malha_base_e_giro_minimo_sao_rotacoes():
+    for m in (malha.base_de((0.0, 3.0, 1.0), (1.0, 0.0, 0.0)), malha.giro_minimo((0, 1, 0), (1, 1, 0)),
+              malha.giro_minimo((0, 1, 0), (0, -1, 0)), malha.girar_em((0, 0, 1), 0.7)):
+        assert np.allclose(m @ m.T, np.eye(3), atol=1e-9)
+        assert np.linalg.det(m) == pytest.approx(1.0)
+    assert np.allclose(malha.giro_minimo((0, 1, 0), (1, 1, 0)) @ (0, 1, 0), md.unit((1, 1, 0)))
+
+
+def test_malha_dobra_pequena_nao_conta():
+    assert malha.peso_da_dobra(0.05) == 0.0
+    assert malha.peso_da_dobra(0.9) == 1.0
+
+
+def test_faces_orientadas_respeitam_a_ordem_dos_cantos():
+    frente = np.array([[[0, 0, 0], [0, 1, 0], [1, 1, 0], [1, 0, 0]]], float)     # lado de fora para quem olha
+    assert len(volumes.faces_de_frente(frente, True)[0]) == 1
+    assert len(volumes.faces_de_frente(frente[:, ::-1], True)[0]) == 0
+
+
+@pytest.fixture(scope="module")
+def molde():
+    pasta = Path(__file__).resolve().parents[1] / "modelos"
+    if not (pasta / "base.obj").is_file():
+        pytest.skip("malha do MPFB não baixada: rode obter_modelos.py")
+    return malha.Molde(pasta)
+
+
+def _pose_em_pe():
+    p = np.zeros((33, 3))
+    for i, x in ((0, 1.0), (1, -1.0)):
+        p[11 + i], p[13 + i], p[15 + i] = (x * 52, -150, 0), (x * 62, -62, 0), (x * 70, 5, -30)
+        p[17 + i], p[19 + i] = (x * 74, 30, -28), (x * 72, 30, -46)
+        p[23 + i], p[25 + i], p[27 + i] = (x * 27, 0, 0), (x * 29, 120, -40), (x * 30, 236, 0)
+        p[29 + i], p[31 + i] = (x * 30, 254, 12), (x * 34, 258, -42)
+    p[0], p[7], p[8] = (0, -202, -34), (22, -208, 0), (-22, -208, 0)
+    return p
+
+
+def test_malha_ossos_chegam_nas_juntas_medidas(molde):
+    p = _pose_em_pe()
+    mov = molde.movimentos(p, np.ones(33, bool))
+    for osso, junta, ponto in (("upperarm_l", "upperarm_l", 11), ("lowerarm_l", "lowerarm_l", 13),
+                               ("lowerarm_l", "hand_l", 15), ("thigh_r", "thigh_r", 24),
+                               ("calf_r", "calf_r", 26), ("calf_r", "foot_r", 28)):
+        m, origem, destino = mov[osso]
+        assert np.allclose(destino + m @ (molde.junta[junta] - origem), p[ponto], atol=2.0), (osso, junta)
+
+
+def test_malha_nao_espelha_e_tem_as_partes(molde):
+    partes, (_, eixos, _) = molde.corpo(_pose_em_pe(), np.ones(33, bool))
+    meio = {nome: quads.reshape(-1, 3).mean(0) for nome, _, quads, marcas in partes if marcas is None}
+    assert meio["braco_e"][0] > 0 > meio["braco_d"][0]     # de frente, o lado esquerdo da pessoa fica à direita
+    assert meio["cabeca"][1] < meio["peito"][1] < meio["coxa_e"][1] < meio["canela_e"][1]
+    assert eixos[2, 2] < 0                                 # peito virado para a câmera
+    assert len(molde.quads) == 13378 + 140

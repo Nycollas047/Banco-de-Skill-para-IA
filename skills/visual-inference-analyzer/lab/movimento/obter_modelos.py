@@ -1,4 +1,4 @@
-"""Baixa os modelos do laboratório (todos Apache-2.0). Eles não vão para o repositório.
+"""Baixa os modelos do laboratório (Apache-2.0) e a malha do manequim (CC0). Eles não vão para o repositório.
 
 MediaPipe (Google) vem pelo registro npm; o YOLOX-Tiny (Megvii) vem da publicação oficial no GitHub.
 
@@ -32,6 +32,19 @@ DIRETOS = {
     "yolox_tiny.onnx": ("https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_tiny.onnx",
                         "427cc366d34e27ff7a03e2899b5e3671425c262ea2291f88bb942bc1cc70b0f7"),
 }
+
+# malha humana do manequim (`--desenho malha`): só dados CC0 do MPFB, presos a um commit; o código GPL dele não entra
+MPFB = "https://raw.githubusercontent.com/makehumancommunity/mpfb2/113dd36d0fc07068651ce4a9b12e9afd437e0f8e/"
+DIRETOS.update({
+    "base.obj": (MPFB + "src/mpfb/data/3dobjs/base.obj",
+                 "8e761e6624b8f54536409135d1636da63b32486a90d4897f84e121d144f6fb4c"),
+    "rig.game_engine.json": (MPFB + "src/mpfb/data/rigs/standard/rig.game_engine.json",
+                             "b324ddb4b707721c19630bfadb87c3e3b38eed3b6e4590bb3cead43ea918f799"),
+    "weights.game_engine.json": (MPFB + "src/mpfb/data/rigs/standard/weights.game_engine.json",
+                                 "9f4a773e74ce5ba08415b4f30070338e9f75bae5971b5075b10cd6b9caa58473"),
+    "LICENSE.ASSETS.md": (MPFB + "LICENSE.ASSETS.md",
+                          "f6089cba01cb570a24712b41ab8a586ccd3cc5ef53dc266ca50b95c288956d2c"),
+})
 
 
 def conferir(alvo: Path, esperado: str) -> bool:

@@ -110,3 +110,18 @@ python varios.py VIDEO --saida SAIDA --de 398 --ate 418 --chao tomadas/parkour_m
 Cada tomada leva `de_s`, `ate_s`, `quadro_s` (tempos do vídeo original), `linhas` (`x`: horizontais paralelas; `up`:
 verticais), `referencia` (`pe`, `topo` em % do quadro e `metros`) e `focal_larguras`. `mesma_camera_de` reaproveita a
 calibração de outra tomada filmada do mesmo lugar. Os números são estimativas: veja as suposições no `ROADMAP.md`.
+
+## Manequim com malha humana (`malha.py`, opção `--desenho malha`)
+
+Malha base do MPFB/MakeHuman (quadriláteros, 13 378 faces no corpo, mesma topologia sempre), deformada em Python.
+Não precisa de Blender. `obter_modelos.py` baixa os três arquivos de dados e a licença (CC0), presos a um commit.
+
+```
+33 pontos → um movimento por osso → cada vértice mistura os ossos que o seguram → as mesmas 3 vistas
+```
+
+Limites: é um desenho, não uma medida; não melhora o rastreio e um corpo realista pode fazer um erro parecer certo.
+O giro de braço e perna vem da dobra do cotovelo e do joelho (membro esticado = palpite). O peito da malha original
+foi alisado para um manequim neutro; o quadril e a cintura seguem os da malha base. Leva mais tempo para desenhar
+(no trecho de 20 s: 252 s contra 187 s no total, numa medição). Sem a opção, o manequim em blocos continua valendo.
+
