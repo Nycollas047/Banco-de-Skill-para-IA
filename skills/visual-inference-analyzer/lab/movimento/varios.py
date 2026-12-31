@@ -18,6 +18,7 @@ from PIL import Image, ImageDraw
 import medidas as md
 import rastreio
 import saida
+import volumes
 from detector import Detector, DetectorYolox, iou
 
 CORTE = 0.35            # diferença de histograma (0–1) que encerra todas as pessoas seguidas
@@ -212,6 +213,59 @@ def cor(i):
     return tuple(int(255 * c) for c in colorsys.hsv_to_rgb((i * 0.381966) % 1, 0.75, 1.0))
 
 
+def desenhista_volumes(quadros, trilhas, recusas, cada):
+    """Vídeo com o corpo em blocos por cima e, embaixo, a pessoa maior vista de lado e de cima."""
+    h, w = quadros[0].shape[:2]
+    escala = 1280 / max(w, h)
+    tamanho = (round(w * escala / 2) * 2, round(h * escala / 2) * 2)
+    meio_w, painel_h = tamanho[0] // 2, 480
+    fonte, pequena = saida.fonte(22, True), saida.fonte(17)
+    tridimensional = []                                  # por trilha: {quadro: pontos 3D suavizados}
+    for t in trilhas:
+        cru = {k: volumes.pontos_3d(r) for k, r in t.items()}
+        liso = {}
+        for k, p in cru.items():                         # média 1-2-1, só para o desenho não tremer
+            viz = [(cru[j], p_) for j, p_ in ((k - 1, 1.0), (k, 2.0), (k + 1, 1.0)) if j in cru]
+            liso[k] = sum(v * p_ for v, p_ in viz) / sum(p_ for _, p_ in viz)
+        tridimensional.append(liso)
+
+    def desenhar(k):
+        base = Image.fromarray(quadros[k]).resize(tamanho, Image.BILINEAR)
+        d = ImageDraw.Draw(base, "RGBA")
+        presentes = []
+        for i, t in enumerate(trilhas):
+            if k not in t:
+                continue
+            visto = volumes.vistos(t[k], w, h)
+            presentes.append((altura_de(t[k]), i, volumes.corpo(tridimensional[i][k] * escala, visto)))
+        presentes.sort(key=lambda x: x[0])
+        volumes.pintar(d, [p for _, _, p in presentes], lambda pontos: pontos.copy())
+        for _, i, _ in presentes:
+            p = trilhas[i][k]["pontos"][:33, :2] * escala
+            d.text((p[:, 0].min(), p[:, 1].min() - 30), f"P{i + 1}", fill=cor(i), font=fonte,
+                   stroke_width=2, stroke_fill=(0, 0, 0))
+        d.text((10, 8), f"quadro {k}   seguidas {len(presentes)}", fill=(255, 255, 255), font=fonte,
+               stroke_width=3, stroke_fill=(0, 0, 0))
+        tela = Image.new("RGB", (tamanho[0], tamanho[1] + painel_h + 40), saida.FUNDO)
+        tela.paste(base, (0, 0))
+        maior = presentes[-1][2] if presentes else None
+        quem = f"P{presentes[-1][1] + 1}" if presentes else ""
+        tela.paste(volumes.vista(maior, "lado", meio_w - 3, painel_h, f"{quem} de lado · câmera do vídeo à esquerda"),
+                   (0, tamanho[1] + 6))
+        tela.paste(volumes.vista(maior, "cima", meio_w - 3, painel_h, f"{quem} de cima · câmera do vídeo embaixo"),
+                   (meio_w + 3, tamanho[1] + 6))
+        ImageDraw.Draw(tela).text((10, tamanho[1] + painel_h + 12),
+                                  "amarelo: tronco e cabeça · azul: lado esquerdo · rosa: lado direito · "
+                                  "arame cinza: não visto · profundidade estimada", fill=(190, 195, 210), font=pequena)
+        return tela
+
+    return desenhar
+
+
+def altura_de(r):
+    return medida(r)[0]
+
+
 def desenhista(quadros, trilhas, recusas, cada):
     h, w = quadros[0].shape[:2]
     escala = 1280 / max(w, h)
@@ -261,6 +315,7 @@ def main(argv=None):
                    help="modelo de pontos: heavy erra menos e leva cerca de 4 vezes mais por esqueleto")
     a.add_argument("--altura-minima", type=int, default=60)
     a.add_argument("--inclinacao-maxima", type=float, default=60.0)
+    a.add_argument("--desenho", choices=("volumes", "palitos"), default="volumes")
     a = a.parse_args(argv)
     if a.cada < 1:
         raise SystemExit("--cada precisa ser 1 ou mais.")
@@ -290,7 +345,7 @@ def main(argv=None):
         {"quadros": len(quadros), "fps": round(fps, 3), "tamanho_lido": [w, h],
          "cortes": [k for k, c in enumerate(corte) if c], "recusas_na_deteccao": motivos,
          "pessoas": pessoas}, ensure_ascii=False), encoding="utf-8")
-    desenhar = desenhista(quadros, trilhas, recusas, a.cada)
+    desenhar = (desenhista_volumes if a.desenho == "volumes" else desenhista)(quadros, trilhas, recusas, a.cada)
     saida.gravar_video(destino / "varios_analise.mp4", desenhar, len(quadros), fps)
     saida.folha(destino / "varios_folha.png", desenhar,
                 [int(x) for x in np.linspace(0, len(quadros) - 1, 16)])

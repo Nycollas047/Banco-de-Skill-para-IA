@@ -284,3 +284,61 @@ def test_apuracao_separa_pegadinha_da_comparacao():
     assert r["modelos"]["full"]["errado_dito_visivel"] == 1
     assert r["modelos"]["heavy"] == {"certo": 3, "errado": 0, "nao_da": 0, "errado_dito_visivel": 0,
                                      "visivel_julgado": 3}
+
+
+def _manequim(torcer=0.0):
+    """33 pontos de alguém em pé, de frente. `torcer` gira só os quadris em torno do eixo vertical (graus)."""
+    p = np.zeros((33, 3))
+    pares = {7: (20, 40, 0), 11: (50, 100, 0), 13: (70, 170, 0), 15: (80, 235, 0), 17: (86, 255, 0),
+             19: (80, 258, 0), 23: (25, 220, 0), 25: (28, 320, 0), 27: (30, 410, 0), 29: (30, 425, 5),
+             31: (34, 428, -35)}
+    for i, (x, y, z) in pares.items():
+        p[i] = (x, y, z)
+        p[i + 1] = (-x, y, z)
+    p[0] = (0, 45, -30)
+    meio = (p[23] + p[24]) / 2
+    for i in (23, 24):
+        p[i] = meio + rot((0, 1, 0), torcer) @ (p[i] - meio)
+    return p
+
+
+def test_vistas_de_lado_e_de_cima_giram_sem_espelhar():
+    import volumes
+    for tipo in ("lado", "cima"):
+        assert np.linalg.det(volumes.girar_para(np.eye(3), tipo)) == pytest.approx(1)
+
+
+def test_so_as_faces_de_frente_sao_desenhadas_em_qualquer_ordem_dos_cantos():
+    import volumes
+    x, y, z = np.eye(3)
+    cubo = np.array(volumes.bloco(volumes.tampa(-y, x, z, 1, 1), volumes.tampa(y, x, z, 1, 1), 1, 1))
+    for quads in (cubo, cubo[:, ::-1]):
+        faces, luz = volumes.faces_de_frente(quads)
+        assert len(faces) == 1 and np.allclose(faces[0][:, 2], -1) and 0 <= luz[0] <= 1
+
+
+def test_torcao_do_tronco_separa_o_peito_da_bacia():
+    import volumes
+
+    def lados(p):
+        partes = {n: q for n, _, q, _ in volumes.corpo(p, np.ones(33, bool))[0]}
+        return {n: np.ptp(np.array(partes[n]).reshape(-1, 3)[:, 2]) for n in ("peito", "bacia")}
+
+    reto, torto = lados(_manequim()), lados(_manequim(40))
+    assert torto["peito"] == pytest.approx(reto["peito"], abs=1)
+    assert torto["bacia"] > reto["bacia"] + 15
+
+
+def test_parte_nao_vista_fica_em_arame_e_o_manequim_desenha():
+    import volumes
+    from PIL import ImageDraw
+    visto = np.ones(33, bool)
+    visto[25:33] = False
+    pessoa = volumes.corpo(_manequim() + (200, 0, 0), visto)
+    partes = {n: v for n, v, _, _ in pessoa[0]}
+    assert partes["peito"] and partes["coxa_e"] is False and partes["braco_d"]
+    img = Image.new("RGB", (400, 460))
+    volumes.pintar(ImageDraw.Draw(img, "RGBA"), [pessoa], lambda q: q.copy())
+    assert np.asarray(img).any()
+    assert volumes.vista(pessoa, "lado", 300, 240, "lado").size == (300, 240)
+    assert volumes.vista(None, "cima", 300, 240, "cima").size == (300, 240)

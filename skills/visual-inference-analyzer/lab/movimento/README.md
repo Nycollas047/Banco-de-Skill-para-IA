@@ -75,3 +75,19 @@ O número da pessoa muda depois de corte ou perda: ele não reconhece quem é.
 ## Licenças
 
 Ver [LICENCAS.md](LICENCAS.md). Os modelos e os vídeos de teste não ficam no repositório.
+
+## Desenho em manequim (`volumes.py`)
+
+O vídeo de `varios.py` mostra cada pessoa em blocos, cilindros e esferas, com a pessoa maior vista também de lado
+e de cima (`--desenho palitos` volta ao desenho antigo).
+
+```
+33 pontos (varios.py) → pontos_3d (x, y vistos; z estimado) → corpo (peças) → pintar (vídeo)
+                                                                            → vista (lado e cima)
+```
+
+- Cruz no rosto e linha no peito e na bacia: a frente. Peito e bacia giram separados, para a torção aparecer.
+- Azul é o lado esquerdo da pessoa, rosa o direito, amarelo tronco e cabeça. Arame cinza: não visto.
+- É um desenho: as espessuras são proporções fixas e não medem o corpo; a profundidade é de uma câmera só; o giro
+  de braço e perna sobre o próprio eixo não aparece. Ele NÃO corrige um rastreio errado, só o deixa mais fácil de ver.
+
