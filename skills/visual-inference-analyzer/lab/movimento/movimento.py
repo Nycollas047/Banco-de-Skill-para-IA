@@ -15,6 +15,7 @@ from PIL import Image, ImageDraw
 import medidas as md
 import rastreio
 import saida as sd
+import testemunha
 
 DEDOS = {"polegar": [1, 2, 3, 4], "indicador": [0, 5, 6, 7, 8], "medio": [0, 9, 10, 11, 12],
          "anelar": [0, 13, 14, 15, 16], "minimo": [0, 17, 18, 19, 20]}
@@ -248,6 +249,31 @@ def resumo(tipo, m, total, unicos, fps):
             "por_quadro": por_quadro}
 
 
+def calibrar(tipo, quadros, m, unicos, dados):
+    """Acrescenta aos dados a conferência da VIA pelos pixels e o piso de ruído do próprio vídeo."""
+    n = 21 if tipo == "mao" else 33
+    achou = {k: r for k, r in zip(unicos, m["resultados"]) if r["presenca"] >= 0.5}
+    pontos = {k: r["pontos"][:n, :2] for k, r in achou.items()}
+    vis = None if tipo == "mao" else {k: np.array([visto(r, i) for i in range(n)]) for k, r in achou.items()}
+    if tipo == "mao":
+        escala = np.median([np.linalg.norm(p[9] - p[0]) for p in pontos.values()])
+    else:
+        escala = np.median([np.linalg.norm(p[[11, 12]].mean(0) - p[[23, 24]].mean(0)) for p in pontos.values()])
+    pares = testemunha.comparar(quadros, pontos, unicos, vis)
+    r = testemunha.resumir(pares, float(escala))
+    giro = {x["q"]: x["giro_graus_s"] for x in dados["por_quadro"] if "giro_graus_s" in x}
+    ruido = testemunha.piso(pares, giro)
+    for x in dados["por_quadro"]:
+        if r and x["q"] in r["sobra_por_quadro_px"]:
+            x["sobra_via_px"] = r["sobra_por_quadro_px"][x["q"]]
+        if ruido and x["q"] in giro:
+            x["giro_dentro_do_ruido"] = bool(giro[x["q"]] <= ruido["p95"])
+    if r:
+        del r["sobra_por_quadro_px"]
+    dados["calibragem_via"] = {"pontos": r, "ruido_do_giro_graus_s": ruido}
+    print(testemunha.linha(tipo, r))
+
+
 def escolher_quadros(total, quantos=8):
     return [int(round(v)) for v in np.linspace(0, total - 1, min(quantos, total))]
 
@@ -282,6 +308,7 @@ def main(argv=None):
     sd.gravar_video(pasta / f"{a.tipo}_analise.mp4", desenhar, len(quadros), fps)
     sd.folha(pasta / f"{a.tipo}_folha.png", desenhar, escolher_quadros(len(quadros)))
     dados = resumo(a.tipo, m, len(quadros), unicos, fps)
+    calibrar(a.tipo, quadros, m, unicos, dados)
     (pasta / f"{a.tipo}_dados.json").write_text(json.dumps(dados, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(json.dumps({k: v for k, v in dados.items() if k != "por_quadro"}, ensure_ascii=False))
     return 0

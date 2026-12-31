@@ -283,3 +283,29 @@ Medido no vídeo do Dark Souls (quadros sem repetição):
 Na luta, o cavaleiro passou a ter esqueleto em 264 de 303 quadros, mas **as pernas dele não servem para o jogo**:
 12 quadros cruzados, 26 pulos e acordo de -0,12. A olho, pernas inventadas ou sobre a espada em vários quadros, e
 há quadros com ele visível e sem esqueleto. Sem gabarito, o viés das duas pernas para a frente segue sem correção.
+
+## Calibragem pela VIA (regra a partir de 31/12, pedido do usuário)
+
+`movimento.py` e `varios.py` conferem sozinhos, a cada rodada, os pontos do modelo contra o fluxo óptico da VIA
+(`testemunha.py`). Sai no JSON em `calibragem_via` e numa linha na tela. **Só mede; não muda nenhum número.**
+
+```
+modelo de pontos ─┐
+                  ├─ testemunha.comparar → resumir (sobra, ruído parado, quadros para olhar)
+pixels (VIA) ─────┘
+```
+
+Vídeo da mão (7,3 s, 220 quadros, punho–dedo médio ≈ 203 px):
+
+| Medida | Valor |
+| --- | --- |
+| pontos conferidos | 72% (3% antes do realce de contraste) |
+| sobra mediana, quadros "estimado" | 1,2 px |
+| sobra mediana, quadros "baixa confiança" | 3,0 px |
+| ponto com o pixel parado (p95) | 2,7 px |
+| giro informado com a mão parada (p95, 16 quadros) | 16°/s |
+| quadros sem julgar (movimento grande ou borrão) | 32 |
+
+Lendo: giro abaixo de ~16°/s neste vídeo é ruído, não movimento. No corpo (caminhada do Dark Souls) a concordância
+é bem pior (sobra mediana 7,6 px, 71 quadros para olhar) e a causa não foi separada: tremor do modelo, neve, borda da
+silhueta. Ali o número serve para achar trecho suspeito, não como piso de ruído.

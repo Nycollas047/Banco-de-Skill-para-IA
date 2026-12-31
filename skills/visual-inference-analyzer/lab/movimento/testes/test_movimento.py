@@ -17,6 +17,7 @@ import camera  # noqa: E402
 import coerencia
 import confianca  # noqa: E402
 import roupa  # noqa: E402
+import testemunha  # noqa: E402
 import contato  # noqa: E402
 import curvas  # noqa: E402
 import juntas  # noqa: E402
@@ -1189,3 +1190,34 @@ def test_coerencia_avisa_pernas_trocadas_e_fica_quieta_na_marcha_limpa():
     trocada = coerencia.medir(_pernas_andando(trocados=(20, 21)), vistas)
     assert trocada["pernas_cruzadas"] and "cruzadas" in coerencia.resumo("P1", trocada)
     assert coerencia.medir({k: v for k, v in list(_pernas_andando().items())[:5]}, vistas) is None
+
+
+def _pele(dx=0, dy=0, seed=3):
+    """Textura de pouco contraste, como pele (dobras grandes e poros), deslocada de (dx, dy) pixels."""
+    rng = np.random.default_rng(seed)
+    soma = 0.0
+    for lado in ((15, 20), (45, 60), (180, 240)):
+        ruido = Image.fromarray(rng.integers(0, 256, lado, dtype=np.uint8)).resize((480, 360), Image.Resampling.BICUBIC)
+        soma = soma + np.asarray(ruido, np.float32) - 128
+    base = 150 + soma * 0.06
+    img = np.roll(base, (dy, dx), (0, 1)).round().astype(np.uint8)
+    return np.repeat(img[:, :, None], 3, 2)
+
+
+def test_testemunha_acha_o_deslocamento_conhecido_em_pouco_contraste():
+    pontos = np.array([[x, y] for x in range(140, 341, 40) for y in range(120, 241, 40)], float)
+    pares = testemunha.comparar([_pele(), _pele(6, -4)], {0: pontos, 1: pontos + (6, -4)})
+    par = pares[1]
+    assert par["ok"].mean() > 0.6
+    assert np.median(np.linalg.norm(par["pixel"][par["ok"]] - (6, -4), axis=1)) < 0.3
+    r = testemunha.resumir(pares, 100.0)
+    assert r["sobra_mediana_px"] < 0.3 and r["quadros_para_olhar"] == []
+
+
+def test_testemunha_acusa_ponto_que_anda_com_a_imagem_parada():
+    pontos = np.array([[x, y] for x in range(140, 341, 40) for y in range(120, 241, 40)], float)
+    pares = testemunha.comparar([_pele(), _pele()], {0: pontos, 1: pontos + (12, 0)})
+    r = testemunha.resumir(pares, 100.0)
+    assert r["ruido_parado_mediana_px"] == pytest.approx(12, abs=0.5) and r["quadros_para_olhar"] == [1]
+    assert testemunha.quietos(pares) == [1]
+    assert testemunha.piso(pares, {1: 5.0}) is None

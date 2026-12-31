@@ -24,6 +24,7 @@ import curvas
 import enquadramento as enq
 import limpeza
 import roupa
+import testemunha
 import malha
 import medidas as md
 import rastreio
@@ -456,6 +457,17 @@ def quadros_novos(quadros):
                   if np.abs(quadros[k][::8, ::8].astype(np.int16) - quadros[k - 1][::8, ::8]).mean() > 0.5}
 
 
+def calibrar(quadros, trilha, ordem):
+    """A conferência da VIA pelos pixels para uma pessoa: os pontos andaram como a imagem?"""
+    if len(trilha) < 2:
+        return None
+    pontos = {k: np.asarray(r["pontos"])[:33, :2] for k, r in trilha.items()}
+    vis = {k: np.asarray(r["visivel"])[:33] >= 0.5 for k, r in trilha.items()}
+    escala = np.median([np.linalg.norm(p[[11, 12]].mean(0) - p[[23, 24]].mean(0)) for p in pontos.values()])
+    r = testemunha.resumir(testemunha.comparar(quadros, pontos, ordem, vis), float(escala))
+    return r
+
+
 def alinhar_segunda(trilhas, segundas):
     """Põe as pernas da segunda opinião na mesma rotulagem da primeira, senão a troca vira "modelos discordam"."""
     juntas = [j for par in md.PARES_DA_PERNA for j in par]
@@ -811,6 +823,9 @@ def main(argv=None):
         aviso = coerencia.resumo(f"P{pessoa['id']}", pessoa["coerencia"])
         if aviso:
             print(aviso)
+    for pessoa, t in zip(pessoas, trilhas):
+        pessoa["calibragem_via"] = calibrar(quadros, t, sorted(novos))
+        print(testemunha.linha(f"P{pessoa['id']}", pessoa["calibragem_via"]))
     medicao = medir_chao(quadros, trilhas, especificacao, a.de, fps)
     superficies = contato.superficies_marcadas(especificacao, w, h)
     for relato in medicao[1]:

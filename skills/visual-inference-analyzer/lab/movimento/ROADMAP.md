@@ -252,6 +252,11 @@ Feito: pernas trocadas desfeitas, filtro de pulos de profundidade, "alvo" declar
 Aberto: pernas do cavaleiro na luta (não usar como movimento), viés das pernas para a frente, quadros visíveis sem
 esqueleto, silhueta de "perna coberta" aparecendo no cavaleiro (falta conferir se é alarme falso).
 
+## Calibragem pela VIA (regra permanente, 31/12)
+
+Toda rodada confere os pontos pelos pixels (`testemunha.py`). Mudança de rastreio só conta como melhora se também
+não piorar essa conferência, além de olhar o vídeo. Teste da mão: ver README. Aberto: corpo em vídeo de jogo.
+
 ## Próximas etapas
 
 ```
