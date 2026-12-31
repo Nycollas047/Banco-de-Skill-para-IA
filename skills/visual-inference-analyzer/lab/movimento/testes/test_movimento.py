@@ -960,20 +960,26 @@ def _cabeca_em(frente, cima=0.28, lado=0.0):
 
 def test_cabeca_dentro_do_alcance_nao_muda():
     p, _ = _cabeca_em(0.05)
-    saida, limitado = volumes.cabeca_no_limite(p)
-    assert not limitado and np.allclose(saida, p)
+    saida, desvio = volumes.cabeca_no_limite(p)
+    assert desvio == 0 and np.allclose(saida, p)
 
 
-def test_cabeca_jogada_para_a_frente_volta_sem_girar():
-    p, peito = _cabeca_em(0.45)
-    saida, limitado = volumes.cabeca_no_limite(p)
-    base = (saida[11] + saida[12]) / 2 + (0, -volumes.PESCOCO_BASE * 100, 0)
-    d = (saida[7] + saida[8]) / 2 - base
-    assert limitado
-    assert np.degrees(np.arctan2(d @ peito, -d[1])) == pytest.approx(volumes.PESCOCO_FRENTE[1], abs=0.5)
-    assert np.linalg.norm(d) <= volumes.PESCOCO_ATE_ORELHAS[1] * 100 + 0.1
+def test_cabeca_jogada_para_a_frente_volta_so_em_profundidade():
+    p, peito = _cabeca_em(0.30)
+    saida, desvio = volumes.cabeca_no_limite(p)
+    d = (saida[7] + saida[8]) / 2 - (saida[11] + saida[12]) / 2 + (0, volumes.PESCOCO_BASE * 100, 0)
+    assert desvio > 0.1
+    assert np.degrees(np.arctan2(d @ peito, -d[1])) <= volumes.PESCOCO_FRENTE[1] + 0.5
+    assert np.allclose(saida[:, :2], p[:, :2])               # na imagem nada se move
     assert np.allclose(saida[0] - saida[7], p[0] - p[7])     # a direção do rosto é a mesma
-    assert np.allclose(saida[11:], p[11:])                   # só a cabeça se move
+    assert np.allclose(saida[11:], p[11:])                   # só a cabeça
+
+
+def test_de_perfil_a_cabeca_para_a_frente_e_o_que_se_ve():
+    p, _ = _cabeca_em(0.30)
+    perfil = p[:, [2, 1, 0]] * (-1, 1, 1)                    # o mesmo corpo girado 90°: "frente" vira x da imagem
+    saida, desvio = volumes.cabeca_no_limite(perfil)
+    assert desvio == 0 and np.allclose(saida, perfil)
 
 
 def test_distancia_nunca_passa_da_do_pe_no_piso(monkeypatch):

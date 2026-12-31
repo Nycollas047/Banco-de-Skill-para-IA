@@ -111,43 +111,44 @@ def linha(a, b, n=6):
 
 
 # A cabeça vem da rede com a profundidade errada com frequência (jogada para a frente): o desenho não
-# pode esticar nem dobrar o pescoço além do que um pescoço faz. Valores em "troncos" (quadril → ombros).
+# pode esticar nem dobrar o pescoço além do que um pescoço faz. A posição na imagem é confiável, então só
+# a profundidade é corrigida. Valores em "troncos" (quadril → ombros).
 PESCOCO_BASE = 0.14                      # base do pescoço acima da linha dos ombros
-PESCOCO_ATE_ORELHAS = (0.26, 0.31)       # comprimento aceito
+PESCOCO_ATE_ORELHAS = (0.24, 0.38)       # comprimento aceito
 PESCOCO_FRENTE = (-10.0, 22.0)           # inclinação para trás / para a frente, graus
 PESCOCO_LADO = 18.0
+PESCOCO_PASSOS = np.linspace(-0.6, 0.6, 241)   # deslocamentos em profundidade testados, em troncos
 
 
 def cabeca_no_limite(p):
-    """(pontos, limitado): move a cabeça inteira (pontos 0–10) para dentro do alcance de um pescoço.
+    """(pontos, desvio): aproxima ou afasta a cabeça (pontos 0–10) até o pescoço ficar possível.
 
-    Só o desenho usa isto; medidas e curvas continuam com os pontos da rede. A rotação da cabeça
-    (para onde o nariz aponta) não muda.
+    Só a profundidade (terceira coluna) muda: onde a cabeça aparece na imagem é mantido, então de perfil,
+    onde "para a frente" se vê na imagem, nada é corrigido. `desvio` é o quanto ela andou, em troncos.
+    Só o desenho usa isto; medidas e curvas continuam com os pontos da rede.
     """
     ombros, quadril = (p[11] + p[12]) / 2, (p[23] + p[24]) / 2
     tronco = float(np.linalg.norm(ombros - quadril))
     if tronco < 1e-6:
-        return p, False
+        return p, 0.0
     eixos = md.triedro(ombros - quadril, p[11] - p[12], 1.0)         # [lado, cima, peito]
     base = ombros + eixos[:, 1] * PESCOCO_BASE * tronco
-    orelhas = (p[7] + p[8]) / 2
-    d = (orelhas - base) @ eixos / tronco
-    comprimento = float(np.linalg.norm(d))
-    if comprimento < 1e-6:
-        return p, False
-    lado = np.degrees(np.arcsin(np.clip(d[0] / comprimento, -1, 1)))
-    frente = np.degrees(np.arctan2(d[2], d[1]))
-    novo_lado = np.radians(np.clip(lado, -PESCOCO_LADO, PESCOCO_LADO))
-    novo_frente = np.radians(np.clip(frente, *PESCOCO_FRENTE))
-    novo = float(np.clip(comprimento, *PESCOCO_ATE_ORELHAS))
-    alvo = novo * np.array([np.sin(novo_lado), np.cos(novo_lado) * np.cos(novo_frente),
-                            np.cos(novo_lado) * np.sin(novo_frente)])
-    desvio = eixos @ (alvo - d) * tronco
-    if np.linalg.norm(alvo - d) < 0.01:
-        return p, False
+    d = ((p[7] + p[8]) / 2 - base) @ eixos / tronco
+    d = d + PESCOCO_PASSOS[:, None] * eixos[2]                        # uma opção por profundidade
+    comprimento = np.maximum(np.linalg.norm(d, axis=1), 1e-9)
+    lado = np.degrees(np.arcsin(np.clip(d[:, 0] / comprimento, -1, 1)))
+    frente = np.degrees(np.arctan2(d[:, 2], d[:, 1]))
+    fora = (np.maximum(frente - PESCOCO_FRENTE[1], 0) + np.maximum(PESCOCO_FRENTE[0] - frente, 0)
+            + np.maximum(np.abs(lado) - PESCOCO_LADO, 0)
+            + 100 * (np.maximum(comprimento - PESCOCO_ATE_ORELHAS[1], 0)
+                     + np.maximum(PESCOCO_ATE_ORELHAS[0] - comprimento, 0)))
+    melhor = np.lexsort((np.abs(PESCOCO_PASSOS), np.round(fora, 1)))[0]   # menos fora; empate, anda menos
+    quanto = float(PESCOCO_PASSOS[melhor])
+    if abs(quanto) < 0.01:
+        return p, 0.0
     saida = np.array(p, float)
-    saida[:11] += desvio
-    return saida, True
+    saida[:11, 2] += quanto * tronco
+    return saida, abs(quanto)
 
 
 def corpo(p, visto, dentro=None):

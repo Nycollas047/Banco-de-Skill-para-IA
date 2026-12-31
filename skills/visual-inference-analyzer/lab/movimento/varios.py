@@ -663,9 +663,13 @@ def main(argv=None):
     linhas_ = [(pessoa["id"] - 1, linha) for pessoa in pessoas for linha in pessoa["quadros"]]
     if a.desenho in ("volumes", "malha"):
         for i, linha in linhas_:
-            linha["pescoco_limitado"] = volumes.cabeca_no_limite(volumes.pontos_3d(trilhas[i][linha["q"]]))[1]
-        print(f"pescoço do desenho limitado em {sum(l['pescoco_limitado'] for _, l in linhas_)} de {len(linhas_)} "
-              "quadros-pessoa (a rede pôs a cabeça onde um pescoço não chega; as medidas não mudam)")
+            desvio = volumes.cabeca_no_limite(volumes.pontos_3d(trilhas[i][linha["q"]]))[1]
+            linha["cabeca_movida_no_desenho_troncos"] = round(desvio, 3)
+        movidas = np.array([l["cabeca_movida_no_desenho_troncos"] for _, l in linhas_])
+        if movidas.size:
+            print(f"cabeça corrigida em profundidade no desenho: mediana {np.median(movidas):.2f} tronco, mais de 0.10 tronco "
+                  f"(~5 cm) em {(movidas > 0.10).sum()} de {movidas.size} quadros-pessoa; cabeça para frente/trás "
+                  "vista de lado não é medida confiável (as medidas não mudam)")
     gravar_dados()
     if a.desenho in ("volumes", "malha"):
         montar = malha.Molde(a.modelos).corpo if a.desenho == "malha" else volumes.corpo

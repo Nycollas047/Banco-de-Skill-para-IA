@@ -198,3 +198,10 @@ O giro de braço e perna vem da dobra do cotovelo e do joelho (membro esticado =
 foi alisado para um manequim neutro; o quadril e a cintura seguem os da malha base. Leva mais tempo para desenhar
 (no trecho de 20 s: 252 s contra 187 s no total, numa medição). Sem a opção, o manequim em blocos continua valendo.
 
+
+## Pescoço do desenho
+
+A rede de pontos costuma pôr a cabeça mais perto da câmera do que um pescoço permite. `volumes.cabeca_no_limite`
+corrige **só a profundidade** antes de desenhar (boneco e palitos): na imagem a cabeça fica onde a rede a viu, e
+de perfil nada muda. Medidas e curvas usam os pontos originais. O quanto a cabeça andou fica em
+`cabeca_movida_no_desenho_troncos`. Para frente/trás da cabeça na vista de lado não é medida confiável.
