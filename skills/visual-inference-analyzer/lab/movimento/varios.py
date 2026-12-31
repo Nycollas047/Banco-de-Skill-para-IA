@@ -15,6 +15,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
+import camera
 import chao
 import confianca
 import contato
@@ -270,12 +271,20 @@ def segunda_opiniao(quadros, trilhas, modelo):
 
 
 def desenhista_volumes(quadros, trilhas, recusas, cada, medicao=None, montar=volumes.corpo, estados=None,
-                       contatos=None):
+                       contatos=None, camera_trechos=()):
     """Vídeo com o corpo em blocos (ou a malha humana) por cima e, embaixo, a pessoa maior vista de lado e de cima."""
     h, w = quadros[0].shape[:2]
     escala = 1280 / max(w, h)
     tamanho = (round(w * escala / 2) * 2, round(h * escala / 2) * 2)
-    meio_w, painel_h = tamanho[0] // 2, 480
+    if h > w:                                            # em pé: vídeo à esquerda, as duas vistas empilhadas ao lado
+        largura_tela, base_y = 1280, tamanho[1]
+        lado_w = largura_tela - tamanho[0] - 6
+        vistas = (((tamanho[0] + 6, 0), (lado_w, base_y // 2 - 3)),
+                  ((tamanho[0] + 6, base_y // 2 + 3), (lado_w, base_y // 2 - 3)))
+    else:                                                # deitado: as duas vistas lado a lado, embaixo
+        largura_tela, base_y = tamanho[0], tamanho[1] + 480
+        vistas = (((0, tamanho[1] + 6), (tamanho[0] // 2 - 3, 480)),
+                  ((tamanho[0] // 2 + 3, tamanho[1] + 6), (tamanho[0] // 2 - 3, 480)))
     fonte, pequena = saida.fonte(22, True), saida.fonte(17)
     tridimensional = []                                  # por trilha: {quadro: pontos 3D suavizados}
     for t in trilhas:
@@ -363,26 +372,26 @@ def desenhista_volumes(quadros, trilhas, recusas, cada, medicao=None, montar=vol
                        stroke_width=3, stroke_fill=(0, 0, 0))
                 if nome == "quadril":
                     chao_y = float(b_[1])
-        d.text((10, 8), f"quadro {k}   seguidas {len(presentes)}", fill=(255, 255, 255), font=fonte,
+        trecho = next((x["camera"] for x in camera_trechos if x["de_q"] <= k <= x["ate_q"]), None)
+        d.text((10, 8), f"quadro {k}   seguidas {len(presentes)}" + (f"   câmera {trecho}" if trecho else ""),
+               fill=(255, 255, 255), font=fonte,
                stroke_width=3, stroke_fill=(0, 0, 0))
         graf_h = 170 if medicao else 0
-        tela = Image.new("RGB", (tamanho[0], tamanho[1] + painel_h + graf_h + faixa_h + 40), saida.FUNDO)
+        tela = Image.new("RGB", (largura_tela, base_y + graf_h + faixa_h + 40), saida.FUNDO)
         if medicao:
             tomada = next((x for x in intervalos if x[0] <= k <= x[1]), None)
-            tela.paste(chao.grafico(serie, k, tamanho[0], graf_h, tomada=tomada), (0, tamanho[1] + painel_h + 6))
+            tela.paste(chao.grafico(serie, k, largura_tela, graf_h, tomada=tomada), (0, base_y + 6))
         tela.paste(base, (0, 0))
         if estados:
-            tela.paste(confianca.faixa(da_maior, k, tamanho[0], 94, pequena), (0, tamanho[1] + painel_h + graf_h + 6))
+            tela.paste(confianca.faixa(da_maior, k, largura_tela, 94, pequena), (0, base_y + graf_h + 6))
         if contatos:
-            tela.paste(contato.faixa(apoios, k, tamanho[0], 94, pequena), (0, tamanho[1] + painel_h + graf_h + 106))
+            tela.paste(contato.faixa(apoios, k, largura_tela, 94, pequena), (0, base_y + graf_h + 106))
         maior = presentes[-1][2] if presentes else None
         quem = f"P{presentes[-1][1] + 1} ({presentes[-1][3]})" if presentes else ""
-        tela.paste(volumes.vista(maior, "lado", meio_w - 3, painel_h, f"{quem} de lado · câmera à esquerda",
-                                 chao_y),
-                   (0, tamanho[1] + 6))
-        tela.paste(volumes.vista(maior, "cima", meio_w - 3, painel_h, f"{quem} de cima · câmera embaixo"),
-                   (meio_w + 3, tamanho[1] + 6))
-        ImageDraw.Draw(tela).text((10, tamanho[1] + painel_h + graf_h + faixa_h + 12),
+        for (onde, (larg_v, alt_v)), tipo, titulo, chao_ in zip(
+                vistas, ("lado", "cima"), ("de lado · câmera à esquerda", "de cima · câmera embaixo"), (chao_y, None)):
+            tela.paste(volumes.vista(maior, tipo, larg_v, alt_v, f"{quem} {titulo}", chao_), onde)
+        ImageDraw.Draw(tela).text((10, base_y + graf_h + faixa_h + 12),
                                   "amarelo: tronco · azul: esquerda · rosa: direita · cinza: não visto"
                                   + (" · !: baixa confiança" if estados else "") + (" · anel: parado" if contatos else "")
                                   + " · fundo estimado", fill=(190, 195, 210), font=pequena)
@@ -458,6 +467,7 @@ def main(argv=None):
     else:
         trilhas, recusas, corte = seguir(quadros, Detector(a.modelos), modelo, a.cada,
                                          a.altura_minima, a.inclinacao_maxima)
+    camera_trechos = camera.trechos(camera.deslocamentos(quadros, trilhas, corte), fps, corte)
     segundas = [None] * len(trilhas)
     if not a.sem_segunda_opiniao:
         outro = "full" if a.pontos == "heavy" else "heavy"
@@ -488,6 +498,7 @@ def main(argv=None):
         (destino / "varios_dados.json").write_text(json.dumps(
             {"quadros": len(quadros), "fps": round(fps, 3), "tamanho_lido": [w, h],
              "cortes": [k for k, c in enumerate(corte) if c], "recusas_na_deteccao": motivos,
+             "camera": camera_trechos,
              "pessoas": pessoas}, ensure_ascii=False), encoding="utf-8")
     medicao, superficies = None, []
     if a.chao:
@@ -503,7 +514,7 @@ def main(argv=None):
     gravar_dados()
     if a.desenho in ("volumes", "malha"):
         montar = malha.Molde(a.modelos).corpo if a.desenho == "malha" else volumes.corpo
-        desenhar = desenhista_volumes(quadros, trilhas, recusas, a.cada, medicao, montar, estados, contatos)
+        desenhar = desenhista_volumes(quadros, trilhas, recusas, a.cada, medicao, montar, estados, contatos, camera_trechos)
     else:
         desenhar = desenhista(quadros, trilhas, recusas, a.cada)
     saida.gravar_video(destino / "varios_analise.mp4", desenhar, len(quadros), fps)

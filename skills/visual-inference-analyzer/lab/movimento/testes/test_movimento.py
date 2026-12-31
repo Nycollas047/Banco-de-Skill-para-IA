@@ -13,8 +13,10 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import chao  # noqa: E402
+import camera  # noqa: E402
 import confianca  # noqa: E402
 import contato  # noqa: E402
+import lente  # noqa: E402
 import malha  # noqa: E402
 import medidas as md  # noqa: E402
 import movimento as mv  # noqa: E402
@@ -614,3 +616,20 @@ def test_superficie_marcada_vem_antes_do_chao_e_sem_calibracao_nao_ha_nome():
     assert contato.superficie(np.array([50.0, 5.0]), grade, mesa, 0.1) == "chão"
     assert contato.superficie(np.array([50.0, 5.0]), grade, mesa, 0.9) is None
     assert contato.superficie(np.array([5.0, 5.0]), None, mesa, 0.0) is None
+
+
+def test_camera_parada_e_mexendo_e_trecho_curto_se_junta():
+    valores = [None] + [0.0] * 60 + [0.01] * 60 + [0.0] * 5 + [0.01] * 40
+    t = camera.trechos(valores, 30.0)
+    assert [x["camera"] for x in t] == ["parada", "mexendo"]
+    quadros, pessoa = _cena_com_camera(pe_anda=0)
+    d = camera.deslocamentos(quadros, [pessoa])
+    assert abs(np.median(d[1:]) - 3 / 480) < 0.001
+
+
+def test_flecha_de_reta_e_de_curva():
+    y, x = np.mgrid[0:200, 0:200].astype(float)
+    reta = np.clip((x - 100) * 60 + 128, 0, 255)
+    curva = np.clip((x - 100 - 4 * (1 - ((y - 100) / 90) ** 2)) * 60 + 128, 0, 255)
+    assert lente.flecha(reta, (100, 10), (100, 190))[0] < 0.3
+    assert abs(lente.flecha(curva, (100, 10), (100, 190))[0] - 4) < 0.6

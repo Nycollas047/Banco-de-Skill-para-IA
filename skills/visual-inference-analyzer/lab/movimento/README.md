@@ -104,6 +104,12 @@ No vídeo, anel azul = apoiado, anel amarelo = parado sem superfície conhecida;
 maior pessoa. No JSON, cada quadro traz `contatos`. Superfícies vêm de `superficies` na tomada (polígono em % do
 quadro de referência da calibração). Sem `--chao`, só existe `parado`.
 
+## Câmera, lente e revisor
+
+`camera.py` (roda sempre) grava `camera` no JSON e escreve o estado no quadro. `python lente.py QUADRO.png
+"x1,y1,x2,y2"` mede a flecha de uma reta marcada a olho. `revisor.py` monta folhas para julgamento às cegas
+(`revisor/INSTRUCOES.md`). Com vídeo em pé, as vistas de lado e de cima ficam ao lado do vídeo.
+
 ## Chão, horizonte e alturas (`chao.py`)
 
 Como as partes se encaixam:

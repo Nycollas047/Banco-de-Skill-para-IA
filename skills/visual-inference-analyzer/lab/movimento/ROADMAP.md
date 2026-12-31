@@ -197,6 +197,15 @@ casos comparáveis (22 de mãos, 14 de pés, por quadro). Contra o programa, pon
 Depois dessa rodada as folhas mudaram (limpo e com linhas no mesmo tamanho, sombras clareadas, lupas fixas em cinco
 momentos, regra para junta no lugar errado). A versão nova ainda não foi usada por um revisor.
 
+## Câmera e lente (etapa 4, parcial)
+
+`camera.py` separa trechos parada, mexendo e rápida pelo deslocamento do fundo. No vídeo do usuário (S24+,
+ultra-angular, 32 s): parada em 0-4,6 s, 16,7-25 s e 26,1-32,5 s; a passagem rápida para a sala em 11,2-12,4 s.
+`lente.py`: em 4 bordas retas com resíduo de até 0,5 px (quadros 30 e 630), a flecha ficou entre 0,2 e 1,2 px. A
+distorção que curva retas não pede correção neste vídeo. O esticamento de perspectiva nas bordas continua e não foi
+medido. Vídeo em pé passa a ter as vistas ao lado. Falta: chão e altura com a câmera inclinada (o modelo atual supõe
+câmera nivelada), que é o caso deste vídeo.
+
 ## Próximas etapas
 
 ```
@@ -209,7 +218,7 @@ Feito, em teste: várias pessoas e cortes, modelo de pontos comparado às cegas,
 2. **Confiança por braço e perna**: troca de lados e pulos estranhos. Primeira versão feita (`confianca.py`);
    falta o usuário avaliar.
 3. **Contato**: pé ou mão apoiado no chão ou na mesa. Primeira versão feita (`contato.py`); falta o usuário avaliar.
-4. **Câmera e tomadas**: demais cenas e lente ultra-angular.
+4. **Câmera e tomadas**: demais cenas e lente ultra-angular. Em parte: trechos de câmera, lente e vídeo em pé feitos; falta o chão com câmera inclinada.
 5. **Roupa e acessórios** (prioridade alta).
 6. **Curvas de um salto**: ângulos, velocidade, preparação, voo e queda.
 7. **Descritor genérico → Minecraft → comparar.**
