@@ -111,7 +111,7 @@ quadro de referência da calibração). Sem `--chao`, só existe `parado`.
 "x1,y1,x2,y2"` mede a flecha de uma reta marcada a olho. `revisor.py` monta folhas para julgamento às cegas
 (`revisor/INSTRUCOES.md`). Com vídeo em pé, as vistas de lado e de cima ficam ao lado do vídeo.
 
-## Chão, horizonte e alturas (`chao.py`, `piso.py`)
+## Chão, horizonte e alturas (`chao.py`, `piso.py`, `juntas.py`)
 
 **A grade de perspectiva é obrigatória.** `varios.py` e `revisor.py montar` se recusam a rodar sem `--chao`, para
 quem analisa não se perder sobre onde está o piso. Trecho sem piso à vista é declarado em
@@ -140,10 +140,16 @@ Como as partes se encaixam:
 ```
 marcas num quadro (retas paralelas + 1 ou 2 alturas conhecidas)
   → calibrar: horizonte, rumo da grade, altura da câmera
-  → acompanhar: o mesmo chão nos outros quadros (fluxo óptico da VIA)
+  → acompanhar: o mesmo chão nos outros quadros (fluxo óptico da VIA; com juntas à vista, preso a elas)
   → tamanho do tronco: distância da pessoa, também no ar
   → grade, prumo até o piso, alturas, linha do chão na vista de lado e gráfico
 ```
+
+**Grade presa nas juntas** (`juntas.py`): somar o movimento quadro a quadro faz a grade escorregar do piso em
+segundos. Onde há juntas visíveis, cada quadro é reajustado a elas; no vídeo da sala isso levou de 0 para 30–60 % das
+amostras a menos de 2 px de uma junta, conferido a olho. Sem junta por mais de 15 quadros o acompanhamento para e o
+trecho fica sem grade (`quadros_sem_grade`). Piso sem juntas (parkour, rua) segue só o fluxo óptico, e a grade ali
+ainda pode escorregar em tomadas longas.
 
 ```
 python varios.py VIDEO --saida SAIDA --de 398 --ate 418 --chao tomadas/parkour_mesa.json

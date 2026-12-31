@@ -19,6 +19,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+import juntas
 import piso
 
 RAIZ = Path(__file__).resolve().parents[2]
@@ -130,30 +131,51 @@ def calibrar(quadro, marcas):
     return camera, relato
 
 
-def acompanhar(quadros, referencia, de, ate, camera, caixas=None, ignorar_abaixo=0.88):
+def acompanhar(quadros, referencia, de, ate, camera, caixas=None, ignorar_abaixo=0.88, perdoa=15):
     """{quadro: matriz 3×3 que leva pixels do quadro de referência ao quadro}, e o erro de cada passo.
 
-    Segue a textura abaixo do horizonte (o piso e o que está nele), fora das caixas de pessoas e da faixa de
-    legenda. Encadeia quadro a quadro, então o erro se acumula longe da referência.
+    O passo de um quadro ao seguinte segue a textura abaixo do horizonte, fora das caixas de pessoas e da faixa de
+    legenda. Sozinho ele acumula erro e a grade escorrega do piso, então onde há juntas visíveis cada quadro é
+    preso a elas (`juntas.encaixar`). Sem junta por mais de `perdoa` quadros seguidos o acompanhamento para
+    daquele lado: os quadros ficam FORA do resultado (sem chão), em vez de receber uma grade inventada.
     """
     alt, larg = quadros[0].shape[:2]
     cinza = {k: np.asarray(Image.fromarray(quadros[k]).convert("L"), np.float32) / 255 for k in range(de, ate + 1)}
     grade = optical_flow.grid_points(larg, alt, 14)[0]
-    matrizes, erros = {referencia: np.eye(3)}, {}
+    meio = camera.inclinar((camera.cx, camera.hy))
+    horizonte_de = lambda m: transferir(m, meio)[1]
+    linhas = juntas.amostras(linhas_da_grade(camera, longe=10.0))
+    fundo = lambda m: horizonte_de(m) + 0.05 * alt
+    presa = juntas.tem_juntas(cinza[referencia], linhas, (caixas or {}).get(referencia, []), fundo(np.eye(3)))
+    inicial = np.eye(3)
+    if presa:
+        m = juntas.encaixar(cinza[referencia], inicial, linhas, (caixas or {}).get(referencia, []), fundo(inicial))
+        inicial = inicial if m is None else m
+    matrizes, erros = {referencia: inicial}, {}
     sorte = np.random.default_rng(0)
     for passo in (1, -1):
-        k = referencia
+        k, atual, espera = referencia, inicial, {}
         while de <= k + passo <= ate:
             a, b = k, k + passo
-            horizonte = transferir(matrizes[a], camera.inclinar((camera.cx, camera.hy)))[1]
-            usar = (grade[:, 1] > horizonte - 0.12 * alt) & (grade[:, 1] < ignorar_abaixo * alt)
+            usar = (grade[:, 1] > horizonte_de(atual) - 0.12 * alt) & (grade[:, 1] < ignorar_abaixo * alt)
             for x0, y0, x1, y1 in (caixas or {}).get(a, []):
                 usar &= ~((grade[:, 0] > x0 - 8) & (grade[:, 0] < x1 + 8) & (grade[:, 1] > y0 - 8) & (grade[:, 1] < y1 + 8))
-            pontos = grade[usar]
-            m, erro = passo_entre(cinza[a], cinza[b], pontos, sorte)
-            matrizes[b] = m @ matrizes[a]
+            m, erro = passo_entre(cinza[a], cinza[b], grade[usar], sorte)
+            atual, k = m @ atual, b
             erros[b] = erro
-            k = b
+            if not presa:
+                matrizes[b] = atual
+                continue
+            preso = juntas.encaixar(cinza[b], atual, linhas, (caixas or {}).get(b, []), fundo(atual))
+            erro["na_junta"] = preso is not None
+            if preso is None:
+                espera[b] = atual
+                if len(espera) > perdoa:
+                    break
+            else:
+                atual = matrizes[b] = preso
+                matrizes.update(espera)
+                espera = {}
     return matrizes, erros
 
 
@@ -341,7 +363,9 @@ def preparar(quadros, especificacao, inicio_s, fps, trilhas):
             saida[k] = (camera, m @ ligacao)
         px = [e["px"] for e in erros.values() if e["px"] is not None]
         relato.update(tomada=t["nome"], quadros=[de, ate], passos_sem_pontos=len(erros) - len(px),
-                      erro_mediano_px=round(float(np.median(px)), 2) if px else None)
+                      erro_mediano_px=round(float(np.median(px)), 2) if px else None,
+                      presa_nas_juntas=any("na_junta" in e for e in erros.values()),
+                      quadros_sem_grade=(ate - de + 1) - len(matrizes))
         relatos.append(relato)
     return saida, relatos
 

@@ -17,6 +17,7 @@ import camera  # noqa: E402
 import confianca  # noqa: E402
 import contato  # noqa: E402
 import curvas  # noqa: E402
+import juntas  # noqa: E402
 import lente  # noqa: E402
 import malha  # noqa: E402
 import medidas as md  # noqa: E402
@@ -817,3 +818,61 @@ def test_distancia_pelo_pe_so_nas_tomadas_que_pedem():
     esp = {"tomadas": [{"de_s": 1.0, "ate_s": 2.0, "pe_no_chao": True}, {"de_s": 3.0, "ate_s": 4.0}]}
     assert varios.pe_no_chao(esp, 1.5)
     assert not varios.pe_no_chao(esp, 2.5) and not varios.pe_no_chao(esp, 3.5)
+
+
+def _piso_com_juntas():
+    """(câmera, imagem de um piso claro com juntas escuras sobre as linhas da grade dela)."""
+    from PIL import ImageDraw, ImageFilter
+    c = _camera_sintetica()[0]
+    linhas = chao.linhas_da_grade(c, longe=10.0)
+    grande = Image.new("L", (int(c.larg) * 3, int(c.alt) * 3), 190)
+    d = ImageDraw.Draw(grande)
+    for linha in linhas:
+        d.line([tuple(map(float, p)) for p in linha * 3], fill=70, width=5)
+    img = grande.filter(ImageFilter.GaussianBlur(1.5)).resize((int(c.larg), int(c.alt)), Image.LANCZOS)
+    return c, np.asarray(img, np.float32) / 255, juntas.amostras(linhas)
+
+
+def _deslocado(cinza, m):
+    """O mesmo piso visto depois que a tela se mexeu pela matriz `m` (referência → quadro)."""
+    alt, larg = cinza.shape
+    q = Image.fromarray(np.uint8(cinza * 255))
+    volta = np.linalg.inv(m)
+    volta /= volta[2, 2]
+    return np.asarray(q.transform((larg, alt), Image.PERSPECTIVE, tuple(volta.ravel()[:8]), Image.BICUBIC,
+                                  fillcolor=190), np.float32) / 255
+
+
+def test_grade_se_prende_na_junta_partindo_de_um_palpite_errado():
+    c, cinza, grade = _piso_com_juntas()
+    horizonte = chao.transferir(np.eye(3), c.inclinar((c.cx, c.hy)))[1] + 0.05 * cinza.shape[0]
+    certo = np.array([[1.004, 0.006, 3.0], [-0.005, 0.997, -2.0], [0, 0, 1.0]])
+    quadro = _deslocado(cinza, certo)
+    preso = juntas.encaixar(quadro, np.eye(3), grade, [], horizonte)
+    assert preso is not None
+    vistos = grade[0][grade[0][:, 1] > cinza.shape[0] * 0.6]
+    erro = np.linalg.norm(chao.transferir(preso, vistos) - chao.transferir(certo, vistos), axis=1)
+    assert np.median(erro) < 0.8
+
+
+def test_so_prende_onde_ha_juntas():
+    c, cinza, grade = _piso_com_juntas()
+    horizonte = c.inclinar((c.cx, c.hy))[1] + 0.05 * cinza.shape[0]
+    ruido = np.random.default_rng(1).normal(0.5, 0.1, cinza.shape).astype(np.float32)
+    assert juntas.tem_juntas(cinza, grade, [], horizonte)
+    assert not juntas.tem_juntas(ruido, grade, [], horizonte)
+    assert juntas.encaixar(np.full(cinza.shape, 0.5, np.float32), np.eye(3), grade, [], horizonte) is None
+
+
+def test_grade_nao_escorrega_e_para_quando_o_piso_some():
+    c, cinza, _ = _piso_com_juntas()
+    sorte = np.random.default_rng(2)
+    textura = sorte.normal(0, 0.02, cinza.shape).astype(np.float32)
+    mov = lambda k: np.array([[1.0, 0, 1.5 * k], [0, 1.0, -0.7 * k], [0, 0, 1.0]])
+    quadros = [np.repeat(np.uint8(np.clip(_deslocado(np.clip(cinza + textura, 0, 1), mov(k)), 0, 1) * 255)[..., None],
+                         3, axis=2) for k in range(10)]
+    quadros += [np.full_like(quadros[0], 128)] * 8 + quadros[-1:] * 2
+    matrizes, _ = chao.acompanhar(quadros, 0, 0, len(quadros) - 1, c, perdoa=5)
+    assert set(matrizes) == set(range(10))
+    ponto = np.array([[cinza.shape[1] / 2, cinza.shape[0] * 0.8]])
+    assert np.linalg.norm(chao.transferir(matrizes[9], ponto) - chao.transferir(mov(9), ponto)) < 1.5
