@@ -25,6 +25,8 @@ python obter_modelos.py                        # baixa os modelos (precisa de np
 python movimento.py mao   VIDEO --saida saida
 python movimento.py corpo VIDEO --saida saida --de 8.2 --ate 12.2 --inicio 340,880,850 --vista costas
 python varios.py  VIDEO --saida saida --de 398 --ate 418     # várias pessoas, cortes
+python gabarito.py montar VIDEO --folhas g/folhas --chave g/chave.json    # comparação às cegas
+python gabarito.py apurar g/chave.json veredito.json
 python -m pytest -q testes                     # testes sintéticos, sem modelo
 ```
 
@@ -33,6 +35,7 @@ python -m pytest -q testes                     # testes sintéticos, sem modelo
 | `--de`, `--ate` | trecho em segundos (o limite é a memória: cerca de 2,5 GB de quadros por vez) |
 | `--inicio X,Y,LADO` | onde está o alvo no primeiro quadro, em pixels do vídeo original. Sem ela, o programa procura |
 | `--mao` | corrige a mão detectada (a detecção foi conferida num único vídeo) |
+| `--pontos heavy\|full` | `varios.py`: modelo de pontos (padrão `heavy`) |
 | `--vista costas\|frente` | corpo: de que lado a câmera vê a pessoa no trecho todo |
 
 ## O que sai

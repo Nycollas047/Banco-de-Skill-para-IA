@@ -257,6 +257,8 @@ def main(argv=None):
     a.add_argument("--ate", type=float)
     a.add_argument("--cada", type=int, default=2, help="quadros entre duas buscas por pessoas")
     a.add_argument("--detector", choices=("yolox", "mediapipe"), default="yolox")
+    a.add_argument("--pontos", choices=("heavy", "full"), default="heavy",
+                   help="modelo de pontos: heavy erra menos e leva cerca de 4 vezes mais por esqueleto")
     a.add_argument("--altura-minima", type=int, default=60)
     a.add_argument("--inclinacao-maxima", type=float, default=60.0)
     a = a.parse_args(argv)
@@ -265,7 +267,7 @@ def main(argv=None):
 
     quadros, fps, _ = rastreio.ler_video(a.video, a.de, a.ate)
     h, w = quadros[0].shape[:2]
-    modelo = rastreio.Modelo("corpo", a.modelos)
+    modelo = rastreio.Modelo("corpo", a.modelos, a.pontos)
     if a.detector == "yolox":
         trilhas, recusas, corte = seguir_caixas(quadros, DetectorYolox(a.modelos), modelo, a.cada, a.altura_minima)
     else:

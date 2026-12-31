@@ -264,3 +264,23 @@ def test_iou_de_caixas():
     assert iou([0, 0, 10, 10], [0, 0, 10, 10]) == 1.0
     assert iou([0, 0, 10, 10], [20, 0, 30, 10]) == 0.0
     assert round(iou([0, 0, 10, 10], [5, 0, 15, 10]), 3) == 0.333
+
+
+def test_membro_estragado_sai_do_lugar_e_o_resto_fica():
+    import gabarito
+    p = _esqueleto(100, 200, 200)["pontos"]
+    fora = gabarito.estragar(p, "amarelo", 200, np.random.default_rng(0))
+    assert np.linalg.norm(fora[15, :2] - p[15, :2]) == pytest.approx(60)
+    assert np.array_equal(np.delete(fora, [13, 15], 0), np.delete(p, [13, 15], 0))
+
+
+def test_apuracao_separa_pegadinha_da_comparacao():
+    import gabarito
+    visto = {m: {n: True for n in gabarito.MEMBROS} for m in gabarito.MODELOS}
+    chave = {"1": {"A": "full", "B": "heavy", "plantado": ["B", "azul"], "visto": visto}}
+    tudo_certo = {n: "certo" for n in gabarito.MEMBROS}
+    r = gabarito.apurar(chave, {"1": {"A": {**tudo_certo, "rosa": "errado"}, "B": {**tudo_certo, "azul": "errado"}}})
+    assert (r["pegadinhas_pegas"], r["pegadinhas"]) == (1, 1)
+    assert r["modelos"]["full"]["errado_dito_visivel"] == 1
+    assert r["modelos"]["heavy"] == {"certo": 3, "errado": 0, "nao_da": 0, "errado_dito_visivel": 0,
+                                     "visivel_julgado": 3}

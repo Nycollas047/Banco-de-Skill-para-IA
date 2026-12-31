@@ -42,12 +42,12 @@ def ler_video(caminho, de=0.0, ate=None):
 class Modelo:
     """Um modelo de pontos sobre um recorte girado. `tipo` = 'mao' (21 pontos) ou 'corpo' (33 pontos)."""
 
-    def __init__(self, tipo, pasta):
+    def __init__(self, tipo, pasta, variante="full"):
         try:
             from ai_edge_litert.interpreter import Interpreter
         except ImportError as erro:
             raise SystemExit("Falta a biblioteca opcional: pip install ai-edge-litert") from erro
-        nome = "hand_landmark_full.tflite" if tipo == "mao" else "pose_landmark_full.tflite"
+        nome = "hand_landmark_full.tflite" if tipo == "mao" else f"pose_landmark_{variante}.tflite"
         caminho = Path(pasta) / nome
         if not caminho.is_file():
             raise SystemExit(f"Falta {caminho}. Rode: python obter_modelos.py {pasta}")

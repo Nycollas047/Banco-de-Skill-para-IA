@@ -103,6 +103,29 @@ Antes, o mesmo número passava de uma pessoa para outra entre tomadas no mesmo l
 resolveu neste trecho. A confiança não melhorou: `estimado` exige quadril, joelhos e tornozelos à vista, e no
 salto quase sempre uma perna se esconde.
 
+### Parkour, modelo de pontos comparado às cegas
+
+24 quadros de um clipe de 20 s, julgados por um agente que não sabia qual modelo desenhou cada esqueleto. Seis
+membros foram tirados do lugar de propósito; ele marcou 5 como errados e 1 como "não dá para ver".
+
+| Membros julgados (sem os plantados) | `full` | `heavy` |
+| --- | --- | --- |
+| certos | 49 | 61 |
+| errados | 40 | 7 |
+| não dá para ver | 6 | 23 |
+| errados entre os que o programa dava como vistos | 8 de 50 | 1 de 44 |
+
+A maior parte da diferença vem de uma única tomada com o rosto perto da câmera (9 quadros): `full` 32 erros,
+`heavy` 4. Nos outros 15 quadros (corpo e salto): `full` 8 erros, `heavy` 3.
+
+Limites da medida: um clipe, metade dos quadros escolhida onde os modelos mais discordam (não é taxa de erro do
+vídeo), um só julgador, que é um modelo, e nada sobre profundidade. **O autor ainda não conferiu as folhas.**
+Custo por esqueleto em 2 núcleos: 25 ms `full`, 107 ms `heavy`. `varios.py` passa a usar `heavy`; `movimento.py`
+continua com `full`.
+
+No clipe inteiro, com `heavy`: quadros com algum esqueleto de 94% para 98%; com `estimado`, de 41% para **33%**,
+porque ele assume menos que viu uma perna. A chave e o julgamento do agente estão em `gabaritos/parkour_398-418/`.
+
 ## Próximos passos
 
 1. Regravar um trecho curto com a câmera parada e o corpo inteiro no quadro, pés incluídos, de frente e de lado.

@@ -4,6 +4,7 @@
 | --- | --- | --- | --- |
 | Modelo `hand_landmark_full.tflite` (pacote npm `@mediapipe/hands` 0.4.1675469240) | pontos da mão | Apache-2.0 (declarada no pacote) | não, baixado por `obter_modelos.py` |
 | Modelo `pose_landmark_full.tflite` (pacote npm `@mediapipe/pose` 0.5.1675469404) | pontos do corpo | Apache-2.0 (declarada no pacote) | não, idem |
+| Modelo `pose_landmark_heavy.tflite` (mesmo pacote `@mediapipe/pose`) | pontos do corpo, versão pesada | Apache-2.0 (declarada no pacote) | não, idem |
 | Detector `pose_detection.tflite` (mesmo pacote `@mediapipe/pose`) | achar pessoas | Apache-2.0 (declarada no pacote) | não, idem |
 | Detector `yolox_tiny.onnx` (publicação 0.1.1rc0 de Megvii-BaseDetection/YOLOX) | achar pessoas | Apache-2.0 | não, baixado por `obter_modelos.py` |
 | `onnxruntime` 1.30.0 | roda o YOLOX em CPU | MIT | não (opcional) |

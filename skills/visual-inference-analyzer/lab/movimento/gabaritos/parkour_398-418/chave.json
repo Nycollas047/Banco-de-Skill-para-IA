@@ -1,0 +1,548 @@
+{
+ "1": {
+  "q": 0,
+  "t": 398.0,
+  "origem": "espalhado",
+  "A": "full",
+  "B": "heavy",
+  "plantado": null,
+  "visto": {
+   "full": {
+    "amarelo": true,
+    "azul": true,
+    "rosa": false,
+    "verde": false
+   },
+   "heavy": {
+    "amarelo": true,
+    "azul": true,
+    "rosa": false,
+    "verde": false
+   }
+  }
+ },
+ "2": {
+  "q": 15,
+  "t": 398.5,
+  "origem": "espalhado",
+  "A": "full",
+  "B": "heavy",
+  "plantado": null,
+  "visto": {
+   "full": {
+    "amarelo": true,
+    "azul": true,
+    "rosa": false,
+    "verde": false
+   },
+   "heavy": {
+    "amarelo": true,
+    "azul": true,
+    "rosa": false,
+    "verde": false
+   }
+  }
+ },
+ "3": {
+  "q": 23,
+  "t": 398.77,
+  "origem": "espalhado",
+  "A": "heavy",
+  "B": "full",
+  "plantado": null,
+  "visto": {
+   "full": {
+    "amarelo": true,
+    "azul": true,
+    "rosa": false,
+    "verde": false
+   },
+   "heavy": {
+    "amarelo": true,
+    "azul": true,
+    "rosa": false,
+    "verde": false
+   }
+  }
+ },
+ "4": {
+  "q": 38,
+  "t": 399.27,
+  "origem": "espalhado",
+  "A": "heavy",
+  "B": "full",
+  "plantado": null,
+  "visto": {
+   "full": {
+    "amarelo": true,
+    "azul": false,
+    "rosa": false,
+    "verde": true
+   },
+   "heavy": {
+    "amarelo": true,
+    "azul": false,
+    "rosa": false,
+    "verde": true
+   }
+  }
+ },
+ "5": {
+  "q": 46,
+  "t": 399.53,
+  "origem": "espalhado",
+  "A": "heavy",
+  "B": "full",
+  "plantado": null,
+  "visto": {
+   "full": {
+    "amarelo": true,
+    "azul": false,
+    "rosa": true,
+    "verde": true
+   },
+   "heavy": {
+    "amarelo": true,
+    "azul": false,
+    "rosa": true,
+    "verde": false
+   }
+  }
+ },
+ "6": {
+  "q": 61,
+  "t": 400.04,
+  "origem": "discordam",
+  "A": "heavy",
+  "B": "full",
+  "plantado": null,
+  "visto": {
+   "full": {
+    "amarelo": true,
+    "azul": true,
+    "rosa": true,
+    "verde": false
+   },
+   "heavy": {
+    "amarelo": true,
+    "azul": true,
+    "rosa": true,
+    "verde": true
+   }
+  }
+ },
+ "7": {
+  "q": 69,
+  "t": 400.3,
+  "origem": "espalhado",
+  "A": "heavy",
+  "B": "full",
+  "plantado": null,
+  "visto": {
+   "full": {
+    "amarelo": true,
+    "azul": true,
+    "rosa": true,
+    "verde": true
+   },
+   "heavy": {
+    "amarelo": true,
+    "azul": true,
+    "rosa": false,
+    "verde": false
+   }
+  }
+ },
+ "8": {
+  "q": 77,
+  "t": 400.57,
+  "origem": "espalhado",
+  "A": "heavy",
+  "B": "full",
+  "plantado": null,
+  "visto": {
+   "full": {
+    "amarelo": true,
+    "azul": true,
+    "rosa": true,
+    "verde": true
+   },
+   "heavy": {
+    "amarelo": true,
+    "azul": true,
+    "rosa": true,
+    "verde": true
+   }
+  }
+ },
+ "9": {
+  "q": 85,
+  "t": 400.84,
+  "origem": "espalhado",
+  "A": "full",
+  "B": "heavy",
+  "plantado": null,
+  "visto": {
+   "full": {
+    "amarelo": true,
+    "azul": true,
+    "rosa": true,
+    "verde": true
+   },
+   "heavy": {
+    "amarelo": true,
+    "azul": true,
+    "rosa": true,
+    "verde": false
+   }
+  }
+ },
+ "10": {
+  "q": 100,
+  "t": 401.34,
+  "origem": "espalhado",
+  "A": "full",
+  "B": "heavy",
+  "plantado": null,
+  "visto": {
+   "full": {
+    "amarelo": true,
+    "azul": true,
+    "rosa": true,
+    "verde": true
+   },
+   "heavy": {
+    "amarelo": true,
+    "azul": true,
+    "rosa": true,
+    "verde": true
+   }
+  }
+ },
+ "11": {
+  "q": 108,
+  "t": 401.6,
+  "origem": "espalhado",
+  "A": "heavy",
+  "B": "full",
+  "plantado": null,
+  "visto": {
+   "full": {
+    "amarelo": true,
+    "azul": true,
+    "rosa": true,
+    "verde": true
+   },
+   "heavy": {
+    "amarelo": true,
+    "azul": true,
+    "rosa": true,
+    "verde": true
+   }
+  }
+ },
+ "12": {
+  "q": 116,
+  "t": 401.87,
+  "origem": "espalhado",
+  "A": "full",
+  "B": "heavy",
+  "plantado": null,
+  "visto": {
+   "full": {
+    "amarelo": true,
+    "azul": true,
+    "rosa": true,
+    "verde": true
+   },
+   "heavy": {
+    "amarelo": true,
+    "azul": true,
+    "rosa": true,
+    "verde": true
+   }
+  }
+ },
+ "13": {
+  "q": 131,
+  "t": 402.37,
+  "origem": "espalhado",
+  "A": "full",
+  "B": "heavy",
+  "plantado": [
+   "A",
+   "verde"
+  ],
+  "visto": {
+   "full": {
+    "amarelo": true,
+    "azul": true,
+    "rosa": true,
+    "verde": true
+   },
+   "heavy": {
+    "amarelo": true,
+    "azul": true,
+    "rosa": true,
+    "verde": true
+   }
+  }
+ },
+ "14": {
+  "q": 146,
+  "t": 402.87,
+  "origem": "discordam",
+  "A": "full",
+  "B": "heavy",
+  "plantado": [
+   "B",
+   "verde"
+  ],
+  "visto": {
+   "full": {
+    "amarelo": true,
+    "azul": false,
+    "rosa": true,
+    "verde": false
+   },
+   "heavy": {
+    "amarelo": true,
+    "azul": false,
+    "rosa": true,
+    "verde": false
+   }
+  }
+ },
+ "15": {
+  "q": 390,
+  "t": 411.01,
+  "origem": "discordam",
+  "A": "heavy",
+  "B": "full",
+  "plantado": [
+   "A",
+   "azul"
+  ],
+  "visto": {
+   "full": {
+    "amarelo": true,
+    "azul": false,
+    "rosa": false,
+    "verde": false
+   },
+   "heavy": {
+    "amarelo": false,
+    "azul": false,
+    "rosa": false,
+    "verde": false
+   }
+  }
+ },
+ "16": {
+  "q": 402,
+  "t": 411.41,
+  "origem": "discordam",
+  "A": "full",
+  "B": "heavy",
+  "plantado": null,
+  "visto": {
+   "full": {
+    "amarelo": false,
+    "azul": false,
+    "rosa": false,
+    "verde": false
+   },
+   "heavy": {
+    "amarelo": false,
+    "azul": false,
+    "rosa": false,
+    "verde": false
+   }
+  }
+ },
+ "17": {
+  "q": 411,
+  "t": 411.71,
+  "origem": "discordam",
+  "A": "full",
+  "B": "heavy",
+  "plantado": null,
+  "visto": {
+   "full": {
+    "amarelo": false,
+    "azul": false,
+    "rosa": false,
+    "verde": false
+   },
+   "heavy": {
+    "amarelo": false,
+    "azul": false,
+    "rosa": false,
+    "verde": false
+   }
+  }
+ },
+ "18": {
+  "q": 434,
+  "t": 412.48,
+  "origem": "discordam",
+  "A": "full",
+  "B": "heavy",
+  "plantado": [
+   "B",
+   "amarelo"
+  ],
+  "visto": {
+   "full": {
+    "amarelo": false,
+    "azul": false,
+    "rosa": false,
+    "verde": false
+   },
+   "heavy": {
+    "amarelo": false,
+    "azul": false,
+    "rosa": false,
+    "verde": false
+   }
+  }
+ },
+ "19": {
+  "q": 442,
+  "t": 412.75,
+  "origem": "discordam",
+  "A": "heavy",
+  "B": "full",
+  "plantado": [
+   "A",
+   "azul"
+  ],
+  "visto": {
+   "full": {
+    "amarelo": false,
+    "azul": false,
+    "rosa": false,
+    "verde": false
+   },
+   "heavy": {
+    "amarelo": false,
+    "azul": false,
+    "rosa": false,
+    "verde": false
+   }
+  }
+ },
+ "20": {
+  "q": 450,
+  "t": 413.02,
+  "origem": "discordam",
+  "A": "full",
+  "B": "heavy",
+  "plantado": [
+   "B",
+   "amarelo"
+  ],
+  "visto": {
+   "full": {
+    "amarelo": true,
+    "azul": false,
+    "rosa": false,
+    "verde": false
+   },
+   "heavy": {
+    "amarelo": false,
+    "azul": false,
+    "rosa": false,
+    "verde": false
+   }
+  }
+ },
+ "21": {
+  "q": 458,
+  "t": 413.28,
+  "origem": "discordam",
+  "A": "heavy",
+  "B": "full",
+  "plantado": null,
+  "visto": {
+   "full": {
+    "amarelo": true,
+    "azul": true,
+    "rosa": true,
+    "verde": true
+   },
+   "heavy": {
+    "amarelo": false,
+    "azul": false,
+    "rosa": false,
+    "verde": false
+   }
+  }
+ },
+ "22": {
+  "q": 466,
+  "t": 413.55,
+  "origem": "discordam",
+  "A": "full",
+  "B": "heavy",
+  "plantado": null,
+  "visto": {
+   "full": {
+    "amarelo": false,
+    "azul": false,
+    "rosa": false,
+    "verde": false
+   },
+   "heavy": {
+    "amarelo": false,
+    "azul": false,
+    "rosa": false,
+    "verde": false
+   }
+  }
+ },
+ "23": {
+  "q": 474,
+  "t": 413.82,
+  "origem": "discordam",
+  "A": "full",
+  "B": "heavy",
+  "plantado": null,
+  "visto": {
+   "full": {
+    "amarelo": false,
+    "azul": false,
+    "rosa": false,
+    "verde": false
+   },
+   "heavy": {
+    "amarelo": false,
+    "azul": false,
+    "rosa": false,
+    "verde": false
+   }
+  }
+ },
+ "24": {
+  "q": 532,
+  "t": 415.75,
+  "origem": "discordam",
+  "A": "heavy",
+  "B": "full",
+  "plantado": null,
+  "visto": {
+   "full": {
+    "amarelo": false,
+    "azul": true,
+    "rosa": false,
+    "verde": false
+   },
+   "heavy": {
+    "amarelo": false,
+    "azul": true,
+    "rosa": true,
+    "verde": true
+   }
+  }
+ }
+}
