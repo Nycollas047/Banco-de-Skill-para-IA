@@ -432,10 +432,18 @@ def desenhista_volumes(quadros, trilhas, recusas, cada, medicao=None, montar=vol
             onde = (max(4, p[:, 0].min()), max(40, p[:, 1].min() - 30))
             d.text(onde, f"P{i + 1} · {nome_plano}", fill=cor(i), font=fonte,
                    stroke_width=2, stroke_fill=(0, 0, 0))
-        chao_y = None
+        apoio_vista = {}                                 # o que a vista de lado e de cima precisa do chão
         if presentes and (presentes[-1][1], k) in medidas:
             z, partes = medidas[presentes[-1][1], k]
             escolhidas = [("quadril", partes.get("quadril")), ("pé", pe_mais_baixo(partes))]
+            i = presentes[-1][1]
+            camera, matriz = grades[k]
+            visto = volumes.vistos(trilhas[i][k], w, h)
+            pes = tridimensional[i][k][[j for j in volumes.PES_INDICES if visto[j]]] * escala
+            baixo = pe_mais_baixo(partes)
+            apoio_vista = {"no_piso": chao.para_o_piso(camera, matriz, z, trilhas[i][k]["pontos"][[23, 24], :2].mean(0),
+                                                       escala),
+                           "pes": pes, "pe_m": baixo[0] if baixo else None}
             for nome, valor in escolhidas:
                 if valor is None:
                     continue
@@ -449,8 +457,6 @@ def desenhista_volumes(quadros, trilhas, recusas, cada, medicao=None, montar=vol
                 d.text((meio_[0] + 8, meio_[1] - 10 + (20 if nome == "pé" else -20)),
                        f"{nome} {chao.metros(altura_m)}", fill=(255, 255, 255), font=fonte,
                        stroke_width=3, stroke_fill=(0, 0, 0))
-                if nome == "quadril":
-                    chao_y = float(b_[1])
         trecho = next((x["camera"] for x in camera_trechos if x["de_q"] <= k <= x["ate_q"]), None)
         d.text((10, 8), f"quadro {k}   seguidas {len(presentes)}" + (f"   câmera {trecho}" if trecho else ""),
                fill=(255, 255, 255), font=fonte,
@@ -467,9 +473,9 @@ def desenhista_volumes(quadros, trilhas, recusas, cada, medicao=None, montar=vol
             tela.paste(contato.faixa(apoios, k, largura_tela, 94, pequena), (0, base_y + graf_h + 106))
         maior = presentes[-1][2] if presentes else None
         quem = f"P{presentes[-1][1] + 1} ({presentes[-1][3]})" if presentes else ""
-        for (onde, (larg_v, alt_v)), tipo, titulo, chao_ in zip(
-                vistas, ("lado", "cima"), ("de lado · câmera à esquerda", "de cima · câmera embaixo"), (chao_y, None)):
-            tela.paste(volumes.vista(maior, tipo, larg_v, alt_v, f"{quem} {titulo}", chao_), onde)
+        for (onde, (larg_v, alt_v)), tipo, titulo in zip(
+                vistas, ("lado", "cima"), ("de lado · câmera à esquerda", "de cima · câmera embaixo")):
+            tela.paste(volumes.vista(maior, tipo, larg_v, alt_v, f"{quem} {titulo}", **apoio_vista), onde)
         ImageDraw.Draw(tela).text((10, base_y + graf_h + faixa_h + 12),
                                   "amarelo: tronco · azul: esquerda · rosa: direita · cinza: não visto"
                                   + (" · !: baixa confiança" if estados else "") + (" · anel: parado" if contatos else "")
@@ -614,7 +620,9 @@ def main(argv=None):
         print("  chão:", relato)
     sem = [k for k, e in enumerate(cobertura) if e == "grade" and k not in medicao[0]]
     if sem:
-        raise SystemExit(f"A grade não saiu em {len(sem)} quadros (de {sem[0]} a {sem[-1]}): {medicao[1]}")
+        raise SystemExit(f"A grade não saiu em {len(sem)} quadros (do quadro {sem[0]} ao {sem[-1]}, "
+                         f"{a.de + sem[0] / fps:.2f} a {a.de + sem[-1] / fps:.2f} s). Sem junta do piso à vista o "
+                         f"acompanhamento para: declare o trecho em 'sem_chao', com o motivo. Relato: {medicao[1]}")
     contatos = contato.estados(quadros, trilhas, estados, medicao, superficies)
     medicao = (medicao[0], medicao[1], so_o_confiavel(medicao[2], estados))
     for pessoa, por_quadro in zip(pessoas, contatos):

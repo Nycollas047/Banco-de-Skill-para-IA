@@ -270,8 +270,18 @@ def girar_para(pontos, tipo):
     return np.column_stack((x, -z, y))                   # câmera em cima: topo da tela = mais longe
 
 
-def vista(pessoa, tipo, largura, altura, titulo, chao_y=None):
-    """Painel com o corpo visto de lado (câmera à direita) ou de cima, sem perspectiva."""
+PES_INDICES = (27, 28, 29, 30, 31, 32)
+ALTURA_DO_PAINEL_M = 2.3         # escala fixa da vista de lado: a pessoa não muda de tamanho entre quadros
+
+
+def vista(pessoa, tipo, largura, altura, titulo, no_piso=None, pes=None, pe_m=None):
+    """Painel com o corpo visto de lado (câmera à direita) ou de cima, sem perspectiva.
+
+    Com `no_piso` (ver `chao.para_o_piso`) a vista é alinhada ao piso e em metros: linha do chão e escala fixas, a
+    inclinação da câmera descontada, centrada na pessoa só na horizontal. `pes` são os pontos dos pés vistos (tela)
+    e `pe_m` a altura medida do pé mais baixo: o desenho é assentado por ela, para bater com o número do vídeo.
+    Sem `no_piso` não há chão: o corpo é só enquadrado, na vertical da tela.
+    """
     img = Image.new("RGB", (largura, altura), saida.FUNDO)
     d = ImageDraw.Draw(img, "RGBA")
     for x in range(0, largura, 40):
@@ -287,22 +297,38 @@ def vista(pessoa, tipo, largura, altura, titulo, chao_y=None):
         d.text((14, 36), "ninguém neste quadro", fill=(150, 155, 170, 255), font=saida.fonte(18))
         return img
     partes, (centro, matriz, tronco) = pessoa
-    meio = np.concatenate([np.array(q).reshape(-1, 3) for _, visto, q, _ in partes if visto] or [centro[None]])
-    if chao_y is not None and tipo == "lado":
-        meio = np.concatenate((meio, [[meio[:, 0].mean(), chao_y, meio[:, 2].mean()]]))   # o chão cabe no painel
-    topo_, fundo_ = meio[:, 1].min(), meio[:, 1].max()
-    meio = (meio.min(0) + meio.max(0)) / 2
-    escala = min(altura * .27 / max(tronco, 1e-6), (altura - 80) / max(fundo_ - topo_, 1e-6))
+    if no_piso is None:
+        meio = np.concatenate([np.array(q).reshape(-1, 3) for _, visto, q, _ in partes if visto] or [centro[None]])
+        topo_, fundo_ = meio[:, 1].min(), meio[:, 1].max()
+        meio = (meio.min(0) + meio.max(0)) / 2
+        escala = min(altura * .27 / max(tronco, 1e-6), (altura - 80) / max(fundo_ - topo_, 1e-6))
 
-    def projetar(pontos):
-        tela = girar_para((pontos - meio) * escala, tipo)
-        tela[:, :2] += (largura / 2, altura / 2 + 12)
-        return tela
+        def projetar(pontos):
+            tela = girar_para((pontos - meio) * escala, tipo)
+            tela[:, :2] += (largura / 2, altura / 2 + 12)
+            return tela
+    else:
+        base = no_piso(centro[None])[0]
+        sobe = 0.0
+        if pe_m is not None and pes is not None and len(pes):
+            sobe = pe_m + no_piso(pes)[:, 1].max()           # y é para baixo: o maior y é o pé mais baixo
+        linha_chao = altura - 34
+        escala = (linha_chao - 46) / ALTURA_DO_PAINEL_M
 
-    if chao_y is not None and tipo == "lado":
-        y = (chao_y - meio[1]) * escala + altura / 2 + 12
-        d.line([(0, y), (largura, y)], fill=(90, 235, 255, 255), width=3)
-        d.text((14, y - 24), "chão", fill=(90, 235, 255, 255), font=saida.fonte(18, True))
+        def projetar(pontos):
+            m = no_piso(pontos) - (base[0], sobe, base[2])
+            tela = girar_para(m * escala, tipo)
+            tela[:, :2] += (largura / 2, linha_chao if tipo == "lado" else altura / 2 + 12)
+            return tela
+
+        if tipo == "lado":
+            for metro in (0.5, 1.0, 1.5, 2.0):
+                y = linha_chao - metro * escala
+                d.line([(0, y), (largura, y)], fill=(255, 255, 255, 40))
+                d.text((largura - 8, y), f"{metro:.1f}".replace(".", ",") + " m", fill=(150, 155, 170, 255),
+                       font=saida.fonte(14), anchor="rb")
+            d.line([(0, linha_chao), (largura, linha_chao)], fill=(90, 235, 255, 255), width=3)
+            d.text((14, linha_chao + 6), "chão", fill=(90, 235, 255, 255), font=saida.fonte(18, True))
     pintar(d, [pessoa], projetar, opaco=True)
     rotular()                                            # o título fica por cima do que passar da borda
     return img

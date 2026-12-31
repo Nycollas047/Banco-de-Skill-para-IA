@@ -64,6 +64,11 @@ class Camera:
     def de_profundidade(self, ponto, z):
         return float(z)                                       # câmera nivelada: distância e profundidade coincidem
 
+    def no_espaco(self, pontos, profundidade):
+        """(direita, acima do piso, para longe) em metros de pontos da tela vistos a essa profundidade."""
+        p, z = self.nivelar(pontos), np.asarray(profundidade, float)
+        return np.stack(((p[..., 0] - self.cx) * z / self.f, self.h - (p[..., 1] - self.hy) * z / self.f, z), -1)
+
     def abaixo(self, ponto, z):
         """(altura acima do piso, pixel do chão na vertical abaixo) de um ponto visto à distância `z`."""
         chao = self.inclinar((self.nivelar(ponto)[0], self.hy + self.f * self.h / z))
@@ -368,6 +373,23 @@ def preparar(quadros, especificacao, inicio_s, fps, trilhas):
                       quadros_sem_grade=(ate - de + 1) - len(matrizes))
         relatos.append(relato)
     return saida, relatos
+
+
+def para_o_piso(camera, matriz, z, centro, escala=1.0):
+    """Função que leva o corpo desenhado na tela (x, y e fundo estimado) a metros alinhados ao piso.
+
+    Saída (direita, para BAIXO com o piso em 0, para longe), a mesma orientação da tela. `z` é a distância
+    horizontal da pessoa, `centro` um ponto dela na tela do vídeo, `escala` o quanto a tela ampliou o vídeo.
+    """
+    volta = np.linalg.inv(matriz)
+    profundidade = z / camera.de_profundidade(transferir(volta, centro), 1.0)
+
+    def converter(pontos):
+        p = np.asarray(pontos, float)
+        ref = transferir(volta, p[..., :2] / escala)
+        metros_ = camera.no_espaco(ref, profundidade * (1 + p[..., 2] / escala / camera.f))
+        return metros_ * (1, -1, 1)
+    return converter
 
 
 def distancias(trilha, pontos3d, visto, camera_por_quadro, altura_pessoa, janela=4, tronco=TRONCO_POR_ALTURA):

@@ -142,8 +142,12 @@ marcas num quadro (retas paralelas + 1 ou 2 alturas conhecidas)
   → calibrar: horizonte, rumo da grade, altura da câmera
   → acompanhar: o mesmo chão nos outros quadros (fluxo óptico da VIA; com juntas à vista, preso a elas)
   → tamanho do tronco: distância da pessoa, também no ar
-  → grade, prumo até o piso, alturas, linha do chão na vista de lado e gráfico
+  → grade, prumo até o piso, alturas, vistas de lado e de cima e gráfico
 ```
+
+Com chão calibrado, as vistas de lado e de cima saem em metros e alinhadas ao piso (a inclinação da câmera é
+descontada), com linha do chão e escala fixas, centradas na pessoa. O desenho é assentado pela altura medida do pé mais
+baixo. A profundidade continua sendo estimativa de uma câmera só. Sem chão, a vista só enquadra o corpo.
 
 **Grade presa nas juntas** (`juntas.py`): somar o movimento quadro a quadro faz a grade escorregar do piso em
 segundos. Onde há juntas visíveis, cada quadro é reajustado a elas; no vídeo da sala isso levou de 0 para 30–60 % das

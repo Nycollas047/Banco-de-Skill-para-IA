@@ -876,3 +876,20 @@ def test_grade_nao_escorrega_e_para_quando_o_piso_some():
     assert set(matrizes) == set(range(10))
     ponto = np.array([[cinza.shape[1] / 2, cinza.shape[0] * 0.8]])
     assert np.linalg.norm(chao.transferir(matrizes[9], ponto) - chao.transferir(mov(9), ponto)) < 1.5
+
+
+@pytest.mark.parametrize("escala", [1.0, 1.5])
+def test_vista_de_lado_desconta_a_inclinacao_da_camera(escala):
+    cam, (direita, frente, n) = _camera_sintetica()
+    pe = -cam.h * n + 3.0 * frente
+    alturas_m = np.array([0.0, 0.9, 1.7])
+    tela = np.array([cam.projetar(pe + a * n) for a in alturas_m])
+    fundo = np.array([(pe + a * n)[2] for a in alturas_m])          # profundidade ao longo do eixo da câmera
+    base = (pe + 0.9 * n)[2]
+    pontos = np.column_stack((tela, (fundo - base) * cam.f)) * escala
+    pontos[:, 2] = (fundo / base - 1) * cam.f * escala              # mesma convenção do z do corpo: em pixels
+    converter = chao.para_o_piso(cam, np.eye(3), 3.0, tela[1], escala)
+    m = converter(pontos)
+    assert np.allclose(-m[:, 1], alturas_m, atol=0.01)              # em pé no piso, e y positivo é para baixo
+    assert np.ptp(m[:, 2]) < 0.01                                   # pessoa na vertical: mesma distância de cima a baixo
+    assert np.ptp(tela[:, 1]) > 0 and np.ptp(fundo) > 0.3           # na câmera ela estava inclinada
