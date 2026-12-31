@@ -111,6 +111,16 @@ quadro de referência da calibração). Sem `--chao`, só existe `parado`.
 "x1,y1,x2,y2"` mede a flecha de uma reta marcada a olho. `revisor.py` monta folhas para julgamento às cegas
 (`revisor/INSTRUCOES.md`). Com vídeo em pé, as vistas de lado e de cima ficam ao lado do vídeo.
 
+## Falhas do modelo retiradas antes de medir (`limpeza.py`)
+
+- **salto isolado**: o tronco muda de tamanho ou de direção por um ou poucos quadros e volta (comparado com os vizinhos
+  dos dois lados, para não apagar quem deita, gira ou dá mortal);
+- **trilha repetida**: duas com os ombros no mesmo lugar, fica a mais longa.
+
+O total retirado sai no terminal e em `varios_dados.json` (`retirado`). Troca de número entre duas pessoas e falha de
+muitos quadros seguidos continuam possíveis. O gráfico, as faixas e as vistas acompanham uma pessoa por tomada (a mais
+medida no chão).
+
 ## Chão, horizonte e alturas (`chao.py`, `piso.py`, `juntas.py`)
 
 **A grade de perspectiva é obrigatória.** `varios.py` e `revisor.py montar` se recusam a rodar sem `--chao`, para

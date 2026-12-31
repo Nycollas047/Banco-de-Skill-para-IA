@@ -21,6 +21,7 @@ import confianca
 import contato
 import curvas
 import enquadramento as enq
+import limpeza
 import malha
 import medidas as md
 import rastreio
@@ -346,9 +347,32 @@ def segunda_opiniao(quadros, trilhas, modelo):
             for t in trilhas]
 
 
+def principais(trilhas, corte, largura, altura, medidas=()):
+    """{quadro: índice da pessoa principal da tomada}, entre dois cortes: a com mais quadros medidos no chão e,
+    no empate (ou sem chão), a que mais aparece (soma das alturas).
+
+    O gráfico, as faixas e as vistas acompanham UMA pessoa; "a maior de cada quadro" pulava de uma para outra.
+    """
+    if not trilhas:
+        return {}
+    tomada = np.cumsum(np.asarray(corte, int))
+    peso = {}
+    for i, t in enumerate(trilhas):
+        for k, r in t.items():
+            chave = int(tomada[k]), i
+            medidos, soma = peso.get(chave, (0, 0.0))
+            peso[chave] = (medidos + ((i, k) in medidas),
+                           soma + enq.altura_vista(volumes.vistos(r, largura, altura), r["pontos"]))
+    dono = {}
+    for (n, i), valor in peso.items():
+        if n not in dono or valor > dono[n][0]:
+            dono[n] = valor, i
+    return {k: dono[int(n)][1] for k, n in enumerate(tomada) if int(n) in dono}
+
+
 def desenhista_volumes(quadros, trilhas, recusas, cada, medicao=None, montar=volumes.corpo, estados=None,
-                       contatos=None, camera_trechos=(), sem_grade=()):
-    """Vídeo com o corpo em blocos (ou a malha humana) por cima e, embaixo, a pessoa maior vista de lado e de cima."""
+                       contatos=None, camera_trechos=(), sem_grade=(), corte=None):
+    """Vídeo com o corpo em blocos (ou a malha humana) por cima e, embaixo, a pessoa principal da tomada vista de lado e de cima."""
     h, w = quadros[0].shape[:2]
     escala = 1280 / max(w, h)
     tamanho = (round(w * escala / 2) * 2, round(h * escala / 2) * 2)
@@ -374,25 +398,23 @@ def desenhista_volumes(quadros, trilhas, recusas, cada, medicao=None, montar=vol
     grades, relatos, medidas = medicao or ({}, [], {})
     intervalos = [r["quadros"] for r in relatos if "quadros" in r]
     linhas = {}                                          # as linhas da grade, por câmera
-    serie = {}                                           # da maior pessoa de cada quadro: (quadril, pé)
+    foco = principais(trilhas, corte if corte is not None else [False] * len(quadros), w, h, medidas)
+    serie = {}                                           # da pessoa principal: (quadril, pé)
     if medicao:
         for k in grades:
-            vivos = [(enq.altura_vista(volumes.vistos(t[k], w, h), t[k]["pontos"]), i)
-                     for i, t in enumerate(trilhas) if k in t and (i, k) in medidas]
-            if vivos:
-                partes = medidas[max(vivos)[1], k][1]
+            if (foco.get(k), k) in medidas:
+                partes = medidas[foco[k], k][1]
                 pe = pe_mais_baixo(partes)
                 serie[k] = (partes["quadril"][0] if "quadril" in partes else None, pe[0] if pe else None)
 
-    da_maior, apoios = {}, {}                            # da maior pessoa de cada quadro: membros e contatos
+    da_maior, apoios = {}, {}                            # da pessoa principal: membros e contatos
     if estados:
         for k in range(len(quadros)):
-            vivos = [(enq.altura_vista(volumes.vistos(t[k], w, h), t[k]["pontos"]), i)
-                     for i, t in enumerate(trilhas) if k in t]
-            if vivos:
-                da_maior[k] = estados[max(vivos)[1]][k]
+            i = foco.get(k)
+            if i is not None and k in trilhas[i]:
+                da_maior[k] = estados[i][k]
                 if contatos:
-                    apoios[k] = contatos[max(vivos)[1]][k]
+                    apoios[k] = contatos[i][k]
     faixa_h = (100 if estados else 0) + (100 if contatos else 0)
 
     def desenhar(k):
@@ -433,10 +455,11 @@ def desenhista_volumes(quadros, trilhas, recusas, cada, medicao=None, montar=vol
             d.text(onde, f"P{i + 1} · {nome_plano}", fill=cor(i), font=fonte,
                    stroke_width=2, stroke_fill=(0, 0, 0))
         apoio_vista = {}                                 # o que a vista de lado e de cima precisa do chão
-        if presentes and (presentes[-1][1], k) in medidas:
-            z, partes = medidas[presentes[-1][1], k]
+        principal = next((p for p in presentes if p[1] == foco.get(k)), None)
+        if principal and (principal[1], k) in medidas:
+            z, partes = medidas[principal[1], k]
             escolhidas = [("quadril", partes.get("quadril")), ("pé", pe_mais_baixo(partes))]
-            i = presentes[-1][1]
+            i = principal[1]
             camera, matriz = grades[k]
             visto = volumes.vistos(trilhas[i][k], w, h)
             pes = tridimensional[i][k][[j for j in volumes.PES_INDICES if visto[j]]] * escala
@@ -465,14 +488,15 @@ def desenhista_volumes(quadros, trilhas, recusas, cada, medicao=None, montar=vol
         tela = Image.new("RGB", (largura_tela, base_y + graf_h + faixa_h + 40), saida.FUNDO)
         if medicao:
             tomada = next((x for x in intervalos if x[0] <= k <= x[1]), None)
-            tela.paste(chao.grafico(serie, k, largura_tela, graf_h, tomada=tomada), (0, base_y + 6))
+            quem_graf = f"P{foco[k] + 1}" if k in foco and len(trilhas) > 1 else ""
+            tela.paste(chao.grafico(serie, k, largura_tela, graf_h, tomada=tomada, quem=quem_graf), (0, base_y + 6))
         tela.paste(base, (0, 0))
         if estados:
             tela.paste(confianca.faixa(da_maior, k, largura_tela, 94, pequena), (0, base_y + graf_h + 6))
         if contatos:
             tela.paste(contato.faixa(apoios, k, largura_tela, 94, pequena), (0, base_y + graf_h + 106))
-        maior = presentes[-1][2] if presentes else None
-        quem = f"P{presentes[-1][1] + 1} ({presentes[-1][3]})" if presentes else ""
+        maior = principal[2] if principal else None
+        quem = f"P{principal[1] + 1} ({principal[3]})" if principal else (f"P{foco[k] + 1}" if k in foco else "")
         for (onde, (larg_v, alt_v)), tipo, titulo in zip(
                 vistas, ("lado", "cima"), ("de lado · câmera à esquerda", "de cima · câmera embaixo")):
             tela.paste(volumes.vista(maior, tipo, larg_v, alt_v, f"{quem} {titulo}", **apoio_vista), onde)
@@ -581,6 +605,9 @@ def main(argv=None):
     else:
         trilhas, recusas, corte = seguir(quadros, Detector(a.modelos), modelo, a.cada,
                                          a.altura_minima, a.inclinacao_maxima)
+    trilhas, limpos = limpeza.limpar(trilhas, VIDA_MINIMA)
+    if any(limpos.values()):
+        print("  retirado antes de medir:", limpos)
     camera_trechos = camera.trechos(camera.deslocamentos(quadros, trilhas, corte), fps, corte)
     segundas = [None] * len(trilhas)
     if not a.sem_segunda_opiniao:
@@ -612,7 +639,7 @@ def main(argv=None):
         (destino / "varios_dados.json").write_text(json.dumps(
             {"quadros": len(quadros), "fps": round(fps, 3), "inicio_s": a.de, "tamanho_lido": [w, h],
              "cortes": [k for k, c in enumerate(corte) if c], "recusas_na_deteccao": motivos,
-             "camera": camera_trechos,
+             "camera": camera_trechos, "retirado": limpos,
              "pessoas": pessoas}, ensure_ascii=False), encoding="utf-8")
     medicao = medir_chao(quadros, trilhas, especificacao, a.de, fps)
     superficies = contato.superficies_marcadas(especificacao, w, h)
@@ -637,7 +664,7 @@ def main(argv=None):
     gravar_dados()
     if a.desenho in ("volumes", "malha"):
         montar = malha.Molde(a.modelos).corpo if a.desenho == "malha" else volumes.corpo
-        desenhar = desenhista_volumes(quadros, trilhas, recusas, a.cada, medicao, montar, estados, contatos, camera_trechos, cobertura)
+        desenhar = desenhista_volumes(quadros, trilhas, recusas, a.cada, medicao, montar, estados, contatos, camera_trechos, cobertura, corte)
     else:
         desenhar = desenhista(quadros, trilhas, recusas, a.cada)
     saida.gravar_video(destino / "varios_analise.mp4", desenhar, len(quadros), fps)

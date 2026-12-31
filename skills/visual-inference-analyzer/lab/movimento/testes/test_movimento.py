@@ -19,6 +19,7 @@ import contato  # noqa: E402
 import curvas  # noqa: E402
 import juntas  # noqa: E402
 import lente  # noqa: E402
+import limpeza  # noqa: E402
 import malha  # noqa: E402
 import medidas as md  # noqa: E402
 import movimento as mv  # noqa: E402
@@ -893,3 +894,54 @@ def test_vista_de_lado_desconta_a_inclinacao_da_camera(escala):
     assert np.allclose(-m[:, 1], alturas_m, atol=0.01)              # em pé no piso, e y positivo é para baixo
     assert np.ptp(m[:, 2]) < 0.01                                   # pessoa na vertical: mesma distância de cima a baixo
     assert np.ptp(tela[:, 1]) > 0 and np.ptp(fundo) > 0.3           # na câmera ela estava inclinada
+    pontos[:, 2] += 0.1 * cam.f * escala                            # erro de profundidade não mexe na altura
+    assert np.allclose(-converter(pontos)[:, 1], alturas_m, atol=0.01)
+
+
+def _tronco_em(x, y, tronco=100.0, graus=0.0):
+    r = {"pontos": np.zeros((39, 5))}
+    a = np.radians(graus)
+    r["pontos"][[23, 24], :2] = (x, y)
+    r["pontos"][[11, 12], :2] = (x + tronco * np.sin(a), y - tronco * np.cos(a))
+    return r
+
+
+def test_limpeza_tira_o_salto_isolado_e_nao_o_mortal():
+    parado = {k: _tronco_em(200, 500) for k in range(30)}
+    parado[10] = _tronco_em(200, 500, tronco=270)
+    parado[20] = _tronco_em(200, 500, graus=85)
+    assert limpeza.saltos_isolados(parado) == [10, 20]
+    mortal = {k: _tronco_em(200, 500, graus=24.0 * k) for k in range(30)}          # uma volta a cada meio segundo
+    assert limpeza.saltos_isolados(mortal) == []
+    deitando = {k: _tronco_em(200, 500, tronco=100 - 2 * k, graus=3.0 * k) for k in range(30)}
+    assert limpeza.saltos_isolados(deitando) == []
+
+
+def test_limpeza_tira_a_trilha_repetida_e_mantem_vizinho_de_verdade():
+    longa = {k: _tronco_em(200, 500) for k in range(20)}
+    repetida = {k: _tronco_em(205, 520, tronco=118) for k in range(9)}             # mesmos ombros, outro quadril
+    vizinha = {k: _tronco_em(260, 500) for k in range(20)}
+    ficam, relato = limpeza.limpar([repetida, longa, vizinha], vida_minima=8)
+    assert [len(t) for t in ficam] == [20, 20] and relato["repetido"] == 9 and relato["trilhas_descartadas"] == 1
+    assert len(repetida) == 9                                                      # a entrada não muda
+
+
+def test_a_pessoa_principal_nao_muda_dentro_da_tomada():
+    def pessoa(altura):
+        r = {"pontos": np.zeros((39, 5)), "visivel": np.ones(33)}
+        r["pontos"][:33, 0] = 200
+        r["pontos"][:33, 1] = np.linspace(100, 100 + altura, 33)
+        return r
+    perto = {k: pessoa(300 if k != 3 else 40) for k in range(6)}             # some de tamanho num quadro
+    longe = {k: pessoa(100) for k in range(12)}
+    corte = [k == 6 for k in range(12)]
+    foco = varios.principais([longe, perto], corte, 480, 850)
+    assert [foco[k] for k in range(12)] == [1] * 6 + [0] * 6
+    medidas = {(0, k): None for k in range(12)}                              # só a de longe tem os pés no chão
+    assert set(varios.principais([longe, perto], corte, 480, 850, medidas).values()) == {0}
+
+
+def test_limpeza_pega_o_salto_logo_depois_de_um_buraco():
+    t = {k: _tronco_em(200, 500) for k in (0, 1, 2, 8, 10, 11, 12, 13)}
+    t[8] = _tronco_em(200, 500, graus=80)
+    assert limpeza.saltos_isolados(t) == [8]

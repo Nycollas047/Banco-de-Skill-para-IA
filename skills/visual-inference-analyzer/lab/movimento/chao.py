@@ -64,10 +64,12 @@ class Camera:
     def de_profundidade(self, ponto, z):
         return float(z)                                       # câmera nivelada: distância e profundidade coincidem
 
-    def no_espaco(self, pontos, profundidade):
-        """(direita, acima do piso, para longe) em metros de pontos da tela vistos a essa profundidade."""
-        p, z = self.nivelar(pontos), np.asarray(profundidade, float)
-        return np.stack(((p[..., 0] - self.cx) * z / self.f, self.h - (p[..., 1] - self.hy) * z / self.f, z), -1)
+    def no_espaco(self, pontos, distancia, profundidade):
+        """(direita, acima do piso, para longe) em metros. Direita e altura saem do plano vertical à `distancia`
+        (como os números do vídeo); "para longe" sai da profundidade estimada de cada ponto."""
+        p, z = self.nivelar(pontos), float(distancia)
+        longe = np.broadcast_to(np.asarray(profundidade, float), p.shape[:-1])
+        return np.stack(((p[..., 0] - self.cx) * z / self.f, self.h - (p[..., 1] - self.hy) * z / self.f, longe), -1)
 
     def abaixo(self, ponto, z):
         """(altura acima do piso, pixel do chão na vertical abaixo) de um ponto visto à distância `z`."""
@@ -387,7 +389,7 @@ def para_o_piso(camera, matriz, z, centro, escala=1.0):
     def converter(pontos):
         p = np.asarray(pontos, float)
         ref = transferir(volta, p[..., :2] / escala)
-        metros_ = camera.no_espaco(ref, profundidade * (1 + p[..., 2] / escala / camera.f))
+        metros_ = camera.no_espaco(ref, z, profundidade * (1 + p[..., 2] / escala / camera.f))
         return metros_ * (1, -1, 1)
     return converter
 
@@ -440,7 +442,7 @@ def metros(v):
     return f"{v:.2f}".replace(".", ",") + " m"
 
 
-def grafico(serie, k, largura, altura=170, maximo=2.0, tomada=None):
+def grafico(serie, k, largura, altura=170, maximo=2.0, tomada=None, quem=""):
     """Altura do quadril e do pé mais baixo ao longo da tomada em que o quadro `k` está.
 
     `serie` = {quadro: (quadril, pé)}; `tomada` = (primeiro, último) quadro, para não emendar duas pessoas."""
@@ -449,9 +451,9 @@ def grafico(serie, k, largura, altura=170, maximo=2.0, tomada=None):
     img = Image.new("RGB", (largura, altura), saida.FUNDO)
     d = ImageDraw.Draw(img)
     fonte = saida.fonte(16)
-    d.text((14, 6), "altura acima do chão (estimada)", fill=(225, 228, 238), font=saida.fonte(18, True))
-    d.text((360, 8), "quadril", fill=(255, 196, 30), font=fonte)
-    d.text((440, 8), "pé mais baixo", fill=(90, 235, 255), font=fonte)
+    d.text((14, 6), "altura acima do chão (estimada)" + (f" · {quem}" if quem else ""), fill=(225, 228, 238), font=saida.fonte(18, True))
+    d.text((420, 8), "quadril", fill=(255, 196, 30), font=fonte)
+    d.text((500, 8), "pé mais baixo", fill=(90, 235, 255), font=fonte)
     if k not in serie:
         d.text((14, 70), "sem chão calibrado ou sem pessoa medida neste quadro", fill=(150, 155, 170), font=fonte)
         return img

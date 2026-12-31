@@ -294,7 +294,7 @@ def vista(pessoa, tipo, largura, altura, titulo, no_piso=None, pes=None, pe_m=No
 
     rotular()
     if pessoa is None:
-        d.text((14, 36), "ninguém neste quadro", fill=(150, 155, 170, 255), font=saida.fonte(18))
+        d.text((14, 36), "a pessoa acompanhada não está neste quadro", fill=(150, 155, 170, 255), font=saida.fonte(18))
         return img
     partes, (centro, matriz, tronco) = pessoa
     if no_piso is None:
