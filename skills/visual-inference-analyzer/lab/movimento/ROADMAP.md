@@ -67,6 +67,23 @@ Conferidos a olho em quadros de amostra. Não há gabarito, então nenhum deles 
 | mesmo vídeo, rolando no chão | partes erradas, inclusive em quadros marcados como `estimado` |
 | Dark Souls III, 4 s de costas | frente e costas trocadas em parte dos quadros; braços não servem |
 
+### Várias pessoas, esporte, primeira pessoa e animação
+
+`varios.py`, um trecho de cada vídeo. "Com alguém" é a fração de quadros com pelo menos um esqueleto aceito;
+não quer dizer que ele esteja certo, nem que todas as pessoas foram achadas.
+
+| Trecho | Com alguém | Com `estimado` | O que se viu |
+| --- | --- | --- | --- |
+| Parkour sobre mesa, 20 s | 75% | 40% | acompanha o salto com o tronco deitado; até 4 pessoas juntas; close do rosto fica sem esqueleto |
+| Cruzamento com multidão, 16 s | 39% | 13% | de dezenas de pessoas, no máximo 3 juntas; na vista aérea, nenhuma; altura abaixo de ~110 px quase sempre falha |
+| AMV de anime, 20 s | 24% | 8% | pega alguns momentos de corpo inteiro; há esqueletos grosseiramente errados |
+| Parkour em primeira pessoa, 10 s | 10% | 1% | tudo o que foi aceito era a sombra de quem grava |
+
+Modo `mao` na primeira pessoa (7 s): nenhum quadro `estimado`, 366 de 420 sem detecção, e um falso positivo numa
+câmera de segurança.
+
+Custo desses trechos: de 80 a 230 s cada, com pico de até 3,2 GB (720p a 60 quadros/s).
+
 Custo em 2 núcleos de CPU: 32 s de vídeo levaram cerca de 90 s, com pico de 2,7 GB de memória. Falta processar em
 janelas para baixar a memória.
 
@@ -74,4 +91,6 @@ janelas para baixar a memória.
 
 1. Regravar um trecho curto com a câmera parada e o corpo inteiro no quadro, pés incluídos, de frente e de lado.
 2. Definir os números de aprovação e fazer O-1 a O-3 nesse trecho.
-3. Compensar a câmera e processar em janelas.
+3. Compensar a câmera e processar em janelas. Em primeira pessoa, o movimento da câmera é o próprio sinal.
+4. Testar um detector de pessoas melhor (candidato: YOLOX, Apache-2.0, via ONNX Runtime), com OK do autor.
+5. Mãos: usar o detector de palma no lugar da busca em grade.

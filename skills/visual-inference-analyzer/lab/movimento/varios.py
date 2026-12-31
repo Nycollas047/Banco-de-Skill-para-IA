@@ -1,0 +1,212 @@
+"""Várias pessoas num vídeo: detecta, segue cada uma entre os cortes e diz o que recusou. EXPERIMENTAL.
+
+Uso: python varios.py VIDEO --saida DIR [--modelos DIR] [--de S --ate S] [--cada 8]
+                      [--altura-minima 60] [--inclinacao-maxima 60]
+
+A confiança do modelo não separa pessoa de invenção em multidão distante; por isso um esqueleto só é
+aceito se for alto o bastante e estiver quase em pé na primeira vez. Depois de aceito, pode inclinar.
+Quem já aparece deitado ou de ponta-cabeça fica de fora até se levantar.
+"""
+import argparse
+import colorsys
+import json
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageDraw
+
+import medidas as md
+import rastreio
+import saida
+from detector import Detector
+
+CORTE = 0.35            # diferença de histograma (0–1) que encerra todas as pessoas seguidas
+ALTURA_ESTIMADO = 120   # abaixo disso, em pixels do vídeo lido, os ângulos saem como baixa confiança
+VIDA_MINIMA = 8         # quadros; quem dura menos é descartado
+OSSOS = ([11, 13, 15], [12, 14, 16], [11, 12, 24, 23, 11], [23, 25, 27], [24, 26, 28])
+JUNTAS = {"cotovelo_e": (11, 13, 15), "cotovelo_d": (12, 14, 16),
+          "joelho_e": (23, 25, 27), "joelho_d": (24, 26, 28)}
+
+
+def cortes(quadros):
+    """True no quadro cujo histograma de cinza muda demais em relação ao anterior."""
+    anterior, fora = None, []
+    for q in quadros:
+        h = np.histogram(q[::8, ::8].mean(2), 32, (0, 256))[0].astype(float)
+        h /= h.sum()
+        fora.append(anterior is not None and np.abs(h - anterior).sum() / 2 > CORTE)
+        anterior = h
+    return fora
+
+
+def medida(r):
+    """Altura em pixels, centro do quadril e inclinação do tronco (0 = em pé) de um resultado."""
+    p = r["pontos"][:, :2]
+    quadril = p[23:25].mean(0)
+    v = p[11:13].mean(0) - quadril
+    return float(np.ptp(p[:33, 1])), quadril, float(np.degrees(np.arctan2(v[0], -v[1])))
+
+
+def motivo_recusa(r, largura, altura_quadro, altura_minima, inclinacao_maxima):
+    """None se o esqueleto é aceitável; senão, o motivo."""
+    if r["presenca"] < 0.5:
+        return "sem pessoa"
+    alt, quadril, incl = medida(r)
+    if alt < altura_minima:
+        return "pequena demais"
+    if abs(incl) > inclinacao_maxima:
+        return "deitada ou invertida"
+    if r["visivel"][[11, 12, 23, 24]].mean() < 0.5:
+        return "tronco encoberto"
+    if not (0 <= quadril[0] < largura and 0 <= quadril[1] < altura_quadro):
+        return "fora do quadro"
+    return None
+
+
+def mesma_pessoa(a, b):
+    """Dois esqueletos com quadris a menos de um quarto da altura do menor são a mesma pessoa."""
+    ha, ca, _ = medida(a)
+    hb, cb, _ = medida(b)
+    return float(np.linalg.norm(ca - cb)) < 0.25 * min(ha, hb)
+
+
+def seguir(quadros, detector, modelo, cada, altura_minima, inclinacao_maxima):
+    """Devolve as trilhas {quadro: resultado}, as recusas por quadro de detecção e os cortes."""
+    h, w = quadros[0].shape[:2]
+    limite = (w, h, altura_minima, inclinacao_maxima)
+    corte = cortes(quadros)
+    ativas, todas, recusas = [], [], {}
+    for k, q in enumerate(quadros):
+        imagem = Image.fromarray(q)
+        if corte[k]:
+            ativas = []
+        vivas = []
+        for trilha in ativas:
+            antes = trilha[k - 1]
+            r = modelo.rodar(imagem, *modelo.proxima_regiao(antes))
+            alt, centro, _ = medida(antes)
+            if motivo_recusa(r, w, h, altura_minima, 180) or np.linalg.norm(medida(r)[1] - centro) > 0.3 * alt:
+                continue
+            if any(mesma_pessoa(r, outra[k]) for outra in vivas):
+                continue
+            trilha[k] = r
+            vivas.append(trilha)
+        ativas = vivas
+        if k % cada == 0 or corte[k]:
+            recusas[k] = []
+            for p in detector.pessoas(imagem):
+                r = modelo.rodar(imagem, p["centro"], p["lado"], p["angulo"])
+                if r["presenca"] >= 0.5:
+                    r = modelo.rodar(imagem, *modelo.proxima_regiao(r))
+                motivo = motivo_recusa(r, *limite)
+                if motivo:
+                    recusas[k].append((p["centro"], motivo))
+                elif not any(mesma_pessoa(r, t[k]) for t in ativas):
+                    trilha = {k: r}
+                    ativas.append(trilha)
+                    todas.append(trilha)
+    return [t for t in todas if len(t) >= VIDA_MINIMA], recusas, corte
+
+
+def resumir(r, largura, altura_quadro):
+    """Altura, estado e ângulos das juntas de um esqueleto; junta não vista fica fora."""
+    p = r["pontos"]
+    def visto(i):
+        return r["visivel"][i] >= 0.5 and 0 <= p[i, 0] < largura and 0 <= p[i, 1] < altura_quadro
+    alt, quadril, _ = medida(r)
+    mundo = md.alinhar_no_plano(r["mundo"], p[:len(r["mundo"])])
+    juntas = {n: round(md.angulo(mundo[a], mundo[b], mundo[c]), 1)
+              for n, (a, b, c) in JUNTAS.items() if visto(a) and visto(b) and visto(c)}
+    pernas = all(visto(i) for i in (23, 24, 25, 26, 27, 28))
+    return {"altura_px": round(alt), "centro": [round(float(quadril[0])), round(float(quadril[1]))],
+            "estado": "estimado" if alt >= ALTURA_ESTIMADO and pernas else "baixa_confianca",
+            "juntas_graus": juntas}
+
+
+def cor(i):
+    return tuple(int(255 * c) for c in colorsys.hsv_to_rgb((i * 0.381966) % 1, 0.75, 1.0))
+
+
+def desenhista(quadros, trilhas, recusas, cada):
+    h, w = quadros[0].shape[:2]
+    escala = 1280 / max(w, h)
+    tamanho = (round(w * escala / 2) * 2, round(h * escala / 2) * 2)
+    fonte, pequena = saida.fonte(22, True), saida.fonte(16)
+
+    def desenhar(k):
+        base = Image.fromarray(quadros[k]).resize(tamanho, Image.BILINEAR)
+        d = ImageDraw.Draw(base)
+        deteccao = max((q for q in recusas if q <= k), default=None)
+        recusadas = recusas[deteccao] if deteccao is not None and k - deteccao < cada else []
+        for centro, _ in recusadas:
+            x, y = centro * escala
+            d.line([x - 6, y - 6, x + 6, y + 6], fill=(255, 60, 60), width=2)
+            d.line([x - 6, y + 6, x + 6, y - 6], fill=(255, 60, 60), width=2)
+        seguidas = 0
+        for i, t in enumerate(trilhas):
+            if k not in t:
+                continue
+            seguidas += 1
+            info = resumir(t[k], w, h)
+            p = t[k]["pontos"][:, :2] * escala
+            firme = info["estado"] == "estimado"
+            tinta = cor(i) if firme else (170, 170, 170)
+            for osso in OSSOS:
+                d.line([tuple(p[j]) for j in osso], fill=tinta, width=4 if firme else 2)
+            x, y = p[:33, 0].min(), p[:33, 1].min() - 24
+            d.text((x, y), f"P{i + 1} {info['altura_px']}px", fill=cor(i), font=pequena,
+                   stroke_width=2, stroke_fill=(0, 0, 0))
+        d.text((10, 8), f"quadro {k}   seguidas {seguidas}   recusadas {len(recusadas)}", fill=(255, 255, 255),
+               font=fonte, stroke_width=3, stroke_fill=(0, 0, 0))
+        return base
+
+    return desenhar
+
+
+def main(argv=None):
+    a = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    a.add_argument("video")
+    a.add_argument("--saida", required=True)
+    a.add_argument("--modelos", default=str(Path(__file__).parent / "modelos"))
+    a.add_argument("--de", type=float, default=0.0)
+    a.add_argument("--ate", type=float)
+    a.add_argument("--cada", type=int, default=8, help="quadros entre duas buscas por pessoas")
+    a.add_argument("--altura-minima", type=int, default=60)
+    a.add_argument("--inclinacao-maxima", type=float, default=60.0)
+    a = a.parse_args(argv)
+    if a.cada < 1:
+        raise SystemExit("--cada precisa ser 1 ou mais.")
+
+    quadros, fps, _ = rastreio.ler_video(a.video, a.de, a.ate)
+    h, w = quadros[0].shape[:2]
+    trilhas, recusas, corte = seguir(quadros, Detector(a.modelos), rastreio.Modelo("corpo", a.modelos),
+                                     a.cada, a.altura_minima, a.inclinacao_maxima)
+    pessoas, motivos = [], {}
+    for i, t in enumerate(trilhas):
+        linhas = [dict(q=k, t=round(k / fps, 3), **resumir(t[k], w, h)) for k in sorted(t)]
+        pessoas.append({"id": i + 1, "de_q": linhas[0]["q"], "ate_q": linhas[-1]["q"],
+                        "altura_px_mediana": int(np.median([x["altura_px"] for x in linhas])),
+                        "fracao_estimado": round(float(np.mean([x["estado"] == "estimado" for x in linhas])), 2),
+                        "quadros": linhas})
+    for lista in recusas.values():
+        for _, motivo in lista:
+            motivos[motivo] = motivos.get(motivo, 0) + 1
+
+    destino = Path(a.saida)
+    destino.mkdir(parents=True, exist_ok=True)
+    (destino / "varios_dados.json").write_text(json.dumps(
+        {"quadros": len(quadros), "fps": round(fps, 3), "tamanho_lido": [w, h],
+         "cortes": [k for k, c in enumerate(corte) if c], "recusas_na_deteccao": motivos,
+         "pessoas": pessoas}, ensure_ascii=False), encoding="utf-8")
+    desenhar = desenhista(quadros, trilhas, recusas, a.cada)
+    saida.gravar_video(destino / "varios_analise.mp4", desenhar, len(quadros), fps)
+    saida.folha(destino / "varios_folha.png", desenhar,
+                [int(x) for x in np.linspace(0, len(quadros) - 1, 16)])
+    print(f"{len(pessoas)} trilhas, {sum(corte)} quadros de corte, recusas: {motivos}")
+    for p in pessoas:
+        print(f"  P{p['id']}: q{p['de_q']}-{p['ate_q']} altura {p['altura_px_mediana']} px "
+              f"estimado {p['fracao_estimado']:.0%}")
+
+
+if __name__ == "__main__":
+    main()

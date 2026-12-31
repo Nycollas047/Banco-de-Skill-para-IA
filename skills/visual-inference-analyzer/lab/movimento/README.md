@@ -10,6 +10,11 @@ movimento.py (comando)
   ├─ rastreio.py   FFmpeg lê o vídeo → modelo TFLite acha os pontos
   ├─ medidas.py    pontos → eixos, giro, juntas, confiança (só NumPy, testável sozinho)
   └─ saida.py      vídeo de análise + folha de quadros + JSON
+
+varios.py (comando, várias pessoas e vídeo com cortes)
+  ├─ detector.py   acha pessoas varrendo o quadro em blocos
+  ├─ rastreio.py   segue cada uma com o modelo de corpo
+  └─ saida.py      vídeo de análise + folha; JSON por pessoa
 ```
 
 ## Usar
@@ -19,6 +24,7 @@ pip install numpy Pillow ai-edge-litert       # e FFmpeg instalado
 python obter_modelos.py                        # baixa os modelos (precisa de npm)
 python movimento.py mao   VIDEO --saida saida
 python movimento.py corpo VIDEO --saida saida --de 8.2 --ate 12.2 --inicio 340,880,850 --vista costas
+python varios.py  VIDEO --saida saida --de 398 --ate 418     # várias pessoas, cortes
 python -m pytest -q testes                     # testes sintéticos, sem modelo
 ```
 
@@ -40,8 +46,17 @@ python -m pytest -q testes                     # testes sintéticos, sem modelo
 **Para devolver um erro:** número do quadro e o que está errado. Em conversa nova, anexe a folha e o JSON junto,
 porque o modelo lê imagens e dados, não assiste ao vídeo.
 
+`varios.py` grava `varios_analise.mp4`, `varios_folha.png` e `varios_dados.json`. No vídeo, `P3 210px` é a
+pessoa 3 com 210 pixels de altura; cinza fino é baixa confiança; o X vermelho é uma detecção recusada.
+O número da pessoa muda depois de corte ou perda: ele não reconhece quem é.
+
 ## Limites conhecidos
 
+- Várias pessoas: o detector espera alguém perto e de frente. Em multidão distante ele perde quase todos, e a
+  confiança do modelo não separa pessoa de invenção; por isso há filtro de altura e de inclinação.
+- Primeira pessoa: o corpo de quem grava não é lido, e a **sombra** dele é aceita como pessoa. O modo `mao`
+  perdeu as mãos e confundiu uma câmera de segurança com uma mão.
+- Desenho animado: o modelo foi feito para gente; acerta poucos momentos e também erra feio.
 - A profundidade vem de uma câmera só: é sempre estimativa.
 - `estimado` quer dizer que nenhum aviso disparou, não que o valor foi conferido.
 - Quadros repetidos saem da conta pela diferença média da imagem. Movimento muito pequeno pode ser lido como repetição.

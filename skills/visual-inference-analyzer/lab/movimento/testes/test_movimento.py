@@ -185,3 +185,60 @@ def test_junta_fora_do_quadro_nao_conta_como_vista():
     assert mv.visto(r, 25)
     r["dentro"][25] = False
     assert not mv.visto(r, 25)
+
+
+def _esqueleto(cx, cy, altura, incl=0.0, presenca=1.0, visivel=1.0):
+    """Resultado falso com o tronco e a altura pedidos; incl em graus (0 = em pé)."""
+    p = np.zeros((39, 3))
+    a = np.radians(incl)
+    cima = np.array([np.sin(a), -np.cos(a)])
+    for i in range(33):
+        p[i, :2] = (cx, cy)
+    p[0, :2] = (cx, cy) + cima * altura / 2
+    p[[11, 12], :2] = (cx, cy) + cima * altura * 0.3
+    p[[27, 28], :2] = (cx, cy) - cima * altura / 2
+    return {"pontos": p, "presenca": presenca, "visivel": np.full(33, visivel)}
+
+
+def test_corte_so_quando_a_imagem_muda_de_vez():
+    import varios
+    escuro = np.full((64, 64, 3), 30, np.uint8)
+    claro = np.full((64, 64, 3), 220, np.uint8)
+    assert varios.cortes([escuro, escuro + 1, claro, claro]) == [False, False, True, False]
+
+
+@pytest.mark.parametrize("args,motivo", [
+    (dict(altura=200), None),
+    (dict(altura=30), "pequena demais"),
+    (dict(altura=200, incl=170), "deitada ou invertida"),
+    (dict(altura=200, presenca=0.2), "sem pessoa"),
+    (dict(altura=200, visivel=0.1), "tronco encoberto"),
+])
+def test_motivo_de_recusa(args, motivo):
+    import varios
+    r = _esqueleto(100, 200, **args)
+    assert varios.motivo_recusa(r, 480, 854, 60, 60) == motivo
+
+
+def test_mesma_pessoa_depende_da_distancia_entre_quadris():
+    import varios
+    a = _esqueleto(100, 200, 200)
+    assert varios.mesma_pessoa(a, _esqueleto(120, 200, 200))
+    assert not varios.mesma_pessoa(a, _esqueleto(200, 200, 200))
+
+
+def test_curva_parte_onde_nao_houve_deteccao():
+    import movimento
+    partes = list(movimento.trechos(np.arange(6.0), np.arange(6), [False, False, True, True, False, False],
+                                    0, 0, 1.0, 10, 5.0))
+    assert [len(x) for x in partes] == [2, 2]
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="sem FFmpeg")
+def test_video_e_folha_seguem_o_formato_do_desenho(tmp_path):
+    import saida
+    desenhar = lambda k: Image.new("RGB", (1280, 720))
+    saida.gravar_video(tmp_path / "v.mp4", desenhar, 2, 30)
+    saida.folha(tmp_path / "f.png", desenhar, [0, 1, 0])
+    assert (tmp_path / "v.mp4").stat().st_size > 0
+    assert Image.open(tmp_path / "f.png").size == (640 * 3, 360)

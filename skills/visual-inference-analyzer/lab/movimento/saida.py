@@ -101,18 +101,25 @@ def original(quadro, resultado, ligacoes, caixa, tamanho=(720, 520)):
 
 
 def gravar_video(caminho, desenhar, total, fps):
+    """Grava no tamanho do primeiro quadro desenhado (em pé ou deitado; lados pares)."""
+    primeiro = desenhar(0)
     proc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
-                             "-s", f"{LARGURA}x{ALTURA}", "-r", f"{fps:.6f}", "-i", "-", "-c:v", "libx264",
-                             "-pix_fmt", "yuv420p", "-crf", "23", str(caminho)], stdin=subprocess.PIPE)
+                             "-s", f"{primeiro.width}x{primeiro.height}", "-r", f"{fps:.6f}", "-i", "-",
+                             "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "23", str(caminho)],
+                            stdin=subprocess.PIPE)
     for k in range(total):
-        proc.stdin.write(desenhar(k).tobytes())
+        proc.stdin.write((primeiro if k == 0 else desenhar(k)).tobytes())
     proc.stdin.close()
     if proc.wait():
         raise SystemExit("FFmpeg não conseguiu gravar o vídeo.")
 
 
 def folha(caminho, desenhar, indices):
-    w, h, colunas = 360, 640, 4
+    """Grade de 16 quadros que mantém a proporção do desenho."""
+    primeiro = desenhar(indices[0])
+    w = 640 if primeiro.width > primeiro.height else 360
+    h = round(w * primeiro.height / primeiro.width)
+    colunas = 3 if w == 640 else 4
     linhas = (len(indices) + colunas - 1) // colunas
     imagem = Image.new("RGB", (w * colunas, h * linhas), FUNDO)
     for i, k in enumerate(indices):

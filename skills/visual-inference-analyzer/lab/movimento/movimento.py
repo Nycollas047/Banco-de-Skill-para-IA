@@ -99,7 +99,22 @@ def avisos(tipo, m):
 CORES_CURVA = [(120, 200, 255), (255, 120, 200)]
 
 
-def grafico(d, curvas, cores, estados, indice, k, caixa):
+def trechos(curva, indice, sem_dado, x0, y0, passo, h, topo):
+    """Pontos da curva partidos onde não houve detecção: ali não se desenha número nenhum."""
+    atual = []
+    for j in range(len(indice)):
+        i = int(indice[j])
+        if sem_dado[i]:
+            if len(atual) > 1:
+                yield atual
+            atual = []
+        else:
+            atual.append((x0 + j * passo, y0 + h - curva[i] / topo * h))
+    if len(atual) > 1:
+        yield atual
+
+
+def grafico(d, curvas, cores, estados, indice, k, caixa, sem_dado):
     """Curvas do vídeo inteiro com marcas de baixa confiança e o cursor no quadro k."""
     x0, y0, largura, h = caixa
     total = len(indice)
@@ -109,7 +124,8 @@ def grafico(d, curvas, cores, estados, indice, k, caixa):
             d.rectangle([x0 + j * passo, y0, x0 + (j + 1) * passo, y0 + h], fill=(60, 45, 25))
     topo = max(max(float(np.max(c)) for c in curvas), 1e-6)
     for c, cor in zip(curvas, cores):
-        d.line([(x0 + j * passo, y0 + h - c[int(indice[j])] / topo * h) for j in range(total)], fill=cor, width=2)
+        for pontos in trechos(c, indice, sem_dado, x0, y0, passo, h, topo):
+            d.line(pontos, fill=cor, width=2)
     d.line([(x0 + k * passo, y0), (x0 + k * passo, y0 + h)], fill="white", width=2)
 
 
@@ -120,6 +136,7 @@ def montar_desenho(tipo, quadros, resultados, unicos, m, fps):
     caixa = sd.recorte_fixo(resultados, largura, altura, painel[0] / painel[1])
     indice = np.searchsorted(unicos, np.arange(len(quadros)), side="right") - 1
     total = len(quadros)
+    sem_dado = [e == "nao_sei" for e in m["estado"]]
 
     def base(k):
         i = int(indice[k])
@@ -138,8 +155,9 @@ def montar_desenho(tipo, quadros, resultados, unicos, m, fps):
         if m["motivo"][i]:
             texto += f": {m['motivo'][i]}"
         d.text((360, y), texto, font=sd.fonte(23, True), fill=cor, anchor="ma")
-        rotulo = "velocidade de giro" if estado == "estimado" else "giro (não confiável)"
-        d.text((360, y + 32), f"{rotulo}: {m['vel'][i]:.0f}°/s", font=sd.fonte(21), fill="white", anchor="ma")
+        if estado != "nao_sei":
+            rotulo = "velocidade de giro" if estado == "estimado" else "giro (não confiável)"
+            d.text((360, y + 32), f"{rotulo}: {m['vel'][i]:.0f}°/s", font=sd.fonte(21), fill="white", anchor="ma")
 
     def esfera(d, i, x, y, raio, vista):
         if m["estado"][i] != "nao_sei":
@@ -155,7 +173,7 @@ def montar_desenho(tipo, quadros, resultados, unicos, m, fps):
         d.text((360, 954), "X polegar · Y dedos · Z sai da palma · rastro: ponta do Y", font=sd.fonte(16),
                fill=(170, 175, 190), anchor="ma")
         curvas = [m["vel"], np.mean([m["juntas"][n] for n in list(DEDOS)[1:]], 0)]
-        grafico(d, curvas[:1], [(255, 235, 90)], m["estado"], indice, k, (20, 990, 680, 254))
+        grafico(d, curvas[:1], [(255, 235, 90)], m["estado"], indice, k, (20, 990, 680, 254), sem_dado)
         grafico_sobre(d, curvas[1], (120, 200, 255), k, (20, 990, 680, 254))
         d.text((20, 1250), "amarelo: giro · azul: dedos dobrados · marrom: baixa confiança", font=sd.fonte(16),
                fill=(170, 175, 190))
@@ -164,8 +182,8 @@ def montar_desenho(tipo, quadros, resultados, unicos, m, fps):
     def grafico_sobre(d, curva, cor, k, caixa_g):
         x0, y0, larg, h = caixa_g
         topo = max(float(np.max(curva)), 1e-6)
-        passo = larg / total
-        d.line([(x0 + j * passo, y0 + h - curva[int(indice[j])] / topo * h) for j in range(total)], fill=cor, width=2)
+        for pontos in trechos(curva, indice, sem_dado, x0, y0, larg / total, h, topo):
+            d.line(pontos, fill=cor, width=2)
 
     def corpo(k):
         i, img, d = base(k)
@@ -183,7 +201,7 @@ def montar_desenho(tipo, quadros, resultados, unicos, m, fps):
             # a faixa marrom é a confiança destas juntas, não a do tronco
             fraco = ["estimado" if all(m["conf"][n][j] == "estimado" for n in nomes) else "baixa_confianca"
                      for j in range(len(unicos))]
-            grafico(d, [m["juntas"][n] for n in nomes], CORES_CURVA, fraco, indice, k, (20, y + 28, 680, 184))
+            grafico(d, [m["juntas"][n] for n in nomes], CORES_CURVA, fraco, indice, k, (20, y + 28, 680, 184), sem_dado)
         return img
 
     return mao if tipo == "mao" else corpo
