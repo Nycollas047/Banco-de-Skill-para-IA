@@ -189,7 +189,7 @@ def faixa(serie, k, largura, altura, fonte):
                         fill=CORES[pontas[nome][0]])
         if k in serie:
             estado, onde = serie[k][nome]
-            texto = {"apoiado": f"apoiado: {onde}", "parado": "parado (apoio?)", "solto": "solto",
+            texto = {"apoiado": f"apoiado: {onde}", "parado": "parado (só possível)", "solto": "solto",
                      "nao_sei": "não sei"}[estado]
             d.text((direita + 12, y0), texto, fill=CORES[estado] if estado != "solto" else (150, 155, 170), font=fonte)
     x = esquerda + (direita - esquerda) * (k + .5) / total

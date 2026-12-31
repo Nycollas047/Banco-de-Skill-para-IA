@@ -184,6 +184,19 @@ mãos apoiadas achadas em 19 de 19 quadros, alarme falso em 5 de 17; pés em 6 d
 subido 1,5% depois de ver os nós dos dedos caírem acima dele, então os nomes "mesa" não são teste independente.
 Um vídeo só; sem conferência do usuário.
 
+## Revisor (`revisor.py`, instruções em `revisor/INSTRUCOES.md`)
+
+Um agente sem contexto julgou 24 quadros do parkour 398-418 (`gabaritos/parkour_398-418/revisor_*.json`), sem ver o
+que o programa marcou. Pegou 6 de 6 erros plantados e concordou com a anotação de apoio do assistente em 36 de 36
+casos comparáveis (22 de mãos, 14 de pés, por quadro). Contra o programa, ponta a ponta:
+
+- `apoiado`: 9 de 9 confirmados; `solto`: 35 de 35 confirmados.
+- `parado`: 12 apoios reais e 17 alarmes falsos. O anel amarelo sozinho não vale como apoio.
+- Membros `estimado`: 63 certos, 1 errado. `baixa_confianca`: 2 errados, 5 certos.
+
+Depois dessa rodada as folhas mudaram (limpo e com linhas no mesmo tamanho, sombras clareadas, lupas fixas em cinco
+momentos, regra para junta no lugar errado). A versão nova ainda não foi usada por um revisor.
+
 ## Próximas etapas
 
 ```

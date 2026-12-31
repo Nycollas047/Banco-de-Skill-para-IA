@@ -339,7 +339,8 @@ def desenhista_volumes(quadros, trilhas, recusas, cada, medicao=None, montar=vol
                 if contatos and contatos[i][k][nome][0] in ("apoiado", "parado"):
                     x, y = contato._ponto(p, indices[-1])
                     tinta = contato.CORES[contatos[i][k][nome][0]] + (255,)
-                    d.ellipse([x - 15, y - 6, x + 15, y + 6], outline=tinta, width=4)
+                    d.ellipse([x - 15, y - 6, x + 15, y + 6], outline=tinta,
+                              width=4 if contatos[i][k][nome][0] == "apoiado" else 1)
             onde = (max(4, p[:, 0].min()), max(40, p[:, 1].min() - 30))
             d.text(onde, f"P{i + 1} · {nome_plano}", fill=cor(i), font=fonte,
                    stroke_width=2, stroke_fill=(0, 0, 0))
