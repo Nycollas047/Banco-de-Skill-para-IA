@@ -13,6 +13,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import chao  # noqa: E402
+import confianca  # noqa: E402
 import malha  # noqa: E402
 import medidas as md  # noqa: E402
 import movimento as mv  # noqa: E402
@@ -507,3 +508,63 @@ def test_malha_nao_espelha_e_tem_as_partes(molde):
     assert meio["cabeca"][1] < meio["peito"][1] < meio["coxa_e"][1] < meio["canela_e"][1]
     assert eixos[2, 2] < 0                                 # peito virado para a câmera
     assert len(molde.quads) == 13378 + 140
+
+
+def _andando(n=8):
+    """Pessoa sintética de frente, deslocando 2 px por quadro, com pernas e braços separados."""
+    base = np.zeros((33, 2))
+    base[:, :] = (100, 100)
+    for i, xy in {11: (120, 100), 12: (80, 100), 13: (135, 140), 14: (65, 140), 15: (140, 180), 16: (60, 180),
+                  23: (115, 180), 24: (85, 180), 25: (130, 240), 26: (70, 240), 27: (140, 300), 28: (60, 300)}.items():
+        base[i] = xy
+    mundo = np.c_[base - 100, np.zeros(33)] / 200
+    return {k: {"pontos": base + (2 * k, 0), "mundo": mundo.copy(), "visivel": np.ones(33)} for k in range(n)}
+
+
+def _estados(t, **kw):
+    return confianca.estados(t, 640, 480, **kw)
+
+
+def test_movimento_limpo_fica_todo_estimado():
+    est = _estados(_andando())
+    assert {e for q in est.values() for e, _ in q.values()} == {"estimado"}
+    assert confianca.para_velocidade(est, 3, "perna_esq")
+    assert not confianca.para_velocidade(est, 0, "perna_esq")          # sem vizinho anterior
+
+
+def test_membro_encoberto_ou_fora_do_quadro_e_nao_sei():
+    t = _andando()
+    t[3]["visivel"][27] = 0.1
+    t[4]["pontos"][15] = (900, 180)
+    est = _estados(t)
+    assert est[3]["perna_esq"] == ("nao_sei", ["encoberto"])
+    assert est[4]["braco_esq"] == ("nao_sei", ["fora do quadro"])
+
+
+def test_pulo_de_um_tornozelo_marca_so_o_membro_e_bloqueia_a_velocidade_vizinha():
+    t = _andando()
+    t[4]["pontos"][27] += (60, -40)
+    est = _estados(t)
+    assert est[4]["perna_esq"][0] == "baixa_confianca" and "pulo" in est[4]["perna_esq"][1]
+    assert est[4]["perna_dir"][0] == "estimado" and est[4]["braco_esq"][0] == "estimado"
+    assert not confianca.para_velocidade(est, 5, "perna_esq")
+
+
+def test_troca_de_lados_marca_as_duas_pernas():
+    t = _andando()
+    for k in range(4, 8):
+        p = t[k]["pontos"]
+        p[[25, 26, 27, 28]] = p[[26, 25, 28, 27]]
+    lados = confianca.trocas(t)
+    assert lados == {3: {"perna_esq", "perna_dir"}, 4: {"perna_esq", "perna_dir"}}
+    assert "troca de lados" in _estados(t)[4]["perna_dir"][1]
+
+
+def test_osso_que_muda_de_tamanho_e_modelos_que_discordam():
+    t = _andando()
+    t[2]["mundo"][15] += (0.3, 0.3, 0)
+    outro = {k: r["pontos"].copy() for k, r in t.items()}
+    outro[5][16] += (0, 50)
+    est = _estados(t, segunda=outro)
+    assert est[2]["braco_esq"][1] == ["comprimento"]
+    assert est[5]["braco_dir"][1] == ["modelos discordam"]

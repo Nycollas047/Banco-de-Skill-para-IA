@@ -16,6 +16,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 import chao
+import confianca
 import enquadramento as enq
 import malha
 import medidas as md
@@ -254,7 +255,20 @@ def pe_mais_baixo(alturas):
     return min(pes, key=lambda v: v[0]) if pes else None
 
 
-def desenhista_volumes(quadros, trilhas, recusas, cada, medicao=None, montar=volumes.corpo):
+def segunda_opiniao(quadros, trilhas, modelo):
+    """Para cada pessoa e quadro, os pontos de outro modelo no recorte derivado do primeiro."""
+    imagens = {}
+
+    def imagem(k):
+        if k not in imagens:
+            imagens[k] = Image.fromarray(quadros[k])
+        return imagens[k]
+
+    return [{k: modelo.rodar(imagem(k), *modelo.proxima_regiao(r))["pontos"] for k, r in t.items()}
+            for t in trilhas]
+
+
+def desenhista_volumes(quadros, trilhas, recusas, cada, medicao=None, montar=volumes.corpo, estados=None):
     """Vídeo com o corpo em blocos (ou a malha humana) por cima e, embaixo, a pessoa maior vista de lado e de cima."""
     h, w = quadros[0].shape[:2]
     escala = 1280 / max(w, h)
@@ -283,6 +297,15 @@ def desenhista_volumes(quadros, trilhas, recusas, cada, medicao=None, montar=vol
                 pe = pe_mais_baixo(partes)
                 serie[k] = (partes["quadril"][0] if "quadril" in partes else None, pe[0] if pe else None)
 
+    da_maior = {}                                        # estado dos membros da maior pessoa de cada quadro
+    if estados:
+        for k in range(len(quadros)):
+            vivos = [(enq.altura_vista(volumes.vistos(t[k], w, h), t[k]["pontos"]), i)
+                     for i, t in enumerate(trilhas) if k in t]
+            if vivos:
+                da_maior[k] = estados[max(vivos)[1]][k]
+    faixa_h = 100 if estados else 0
+
     def desenhar(k):
         base = Image.fromarray(quadros[k]).resize(tamanho, Image.BILINEAR)
         d = ImageDraw.Draw(base, "RGBA")
@@ -303,6 +326,11 @@ def desenhista_volumes(quadros, trilhas, recusas, cada, medicao=None, montar=vol
         volumes.pintar(d, [p for _, _, p, _ in presentes], lambda pontos: pontos.copy())
         for _, i, _, nome_plano in presentes:
             p = trilhas[i][k]["pontos"][:33, :2] * escala
+            for nome, (_, meio_, _) in confianca.MEMBROS.items():
+                if estados and estados[i][k][nome][0] == "baixa_confianca":
+                    x, y = p[meio_]
+                    d.ellipse([x - 11, y - 11, x + 11, y + 11], fill=(240, 150, 40, 255), outline=(0, 0, 0, 255))
+                    d.text((x, y), "!", fill=(0, 0, 0), font=fonte, anchor="mm")
             onde = (max(4, p[:, 0].min()), max(40, p[:, 1].min() - 30))
             d.text(onde, f"P{i + 1} · {nome_plano}", fill=cor(i), font=fonte,
                    stroke_width=2, stroke_fill=(0, 0, 0))
@@ -328,11 +356,14 @@ def desenhista_volumes(quadros, trilhas, recusas, cada, medicao=None, montar=vol
         d.text((10, 8), f"quadro {k}   seguidas {len(presentes)}", fill=(255, 255, 255), font=fonte,
                stroke_width=3, stroke_fill=(0, 0, 0))
         graf_h = 170 if medicao else 0
-        tela = Image.new("RGB", (tamanho[0], tamanho[1] + painel_h + graf_h + 40), saida.FUNDO)
+        tela = Image.new("RGB", (tamanho[0], tamanho[1] + painel_h + graf_h + faixa_h + 40), saida.FUNDO)
         if medicao:
             tomada = next((x for x in intervalos if x[0] <= k <= x[1]), None)
             tela.paste(chao.grafico(serie, k, tamanho[0], graf_h, tomada=tomada), (0, tamanho[1] + painel_h + 6))
         tela.paste(base, (0, 0))
+        if estados:
+            tela.paste(confianca.faixa(da_maior, k, tamanho[0], faixa_h - 6, pequena),
+                       (0, tamanho[1] + painel_h + graf_h + 6))
         maior = presentes[-1][2] if presentes else None
         quem = f"P{presentes[-1][1] + 1} ({presentes[-1][3]})" if presentes else ""
         tela.paste(volumes.vista(maior, "lado", meio_w - 3, painel_h, f"{quem} de lado · câmera à esquerda",
@@ -340,9 +371,10 @@ def desenhista_volumes(quadros, trilhas, recusas, cada, medicao=None, montar=vol
                    (0, tamanho[1] + 6))
         tela.paste(volumes.vista(maior, "cima", meio_w - 3, painel_h, f"{quem} de cima · câmera embaixo"),
                    (meio_w + 3, tamanho[1] + 6))
-        ImageDraw.Draw(tela).text((10, tamanho[1] + painel_h + graf_h + 12),
+        ImageDraw.Draw(tela).text((10, tamanho[1] + painel_h + graf_h + faixa_h + 12),
                                   "amarelo: tronco e cabeça · azul: lado esquerdo · rosa: lado direito · "
-                                  "arame cinza: não visto · profundidade estimada", fill=(190, 195, 210), font=pequena)
+                                  "arame cinza: não visto" + (" · laranja: baixa confiança" if estados else "") +
+                                  " · profundidade estimada", fill=(190, 195, 210), font=pequena)
         return tela
 
     return desenhar
@@ -399,6 +431,8 @@ def main(argv=None):
     a.add_argument("--inclinacao-maxima", type=float, default=60.0)
     a.add_argument("--desenho", choices=("volumes", "malha", "palitos"), default="volumes",
                    help="malha = corpo humano base do MPFB (arquivos baixados por obter_modelos.py)")
+    a.add_argument("--sem-segunda-opiniao", action="store_true",
+                   help="não rodar o outro modelo de pontos (mais rápido, sem o sinal 'modelos discordam')")
     a.add_argument("--chao", help="JSON com as tomadas marcadas (ver tomadas/parkour_mesa.json): grade e alturas")
     a = a.parse_args(argv)
     if a.cada < 1:
@@ -413,9 +447,21 @@ def main(argv=None):
     else:
         trilhas, recusas, corte = seguir(quadros, Detector(a.modelos), modelo, a.cada,
                                          a.altura_minima, a.inclinacao_maxima)
+    segundas = [None] * len(trilhas)
+    if not a.sem_segunda_opiniao:
+        outro = "full" if a.pontos == "heavy" else "heavy"
+        if (Path(a.modelos) / f"pose_landmark_{outro}.tflite").is_file():
+            segundas = segunda_opiniao(quadros, trilhas, rastreio.Modelo("corpo", a.modelos, outro))
+        else:
+            print(f"  sem o modelo {outro}: a discordância entre modelos não será medida")
+    estados = [confianca.estados(t, w, h, s) for t, s in zip(trilhas, segundas)]
     pessoas, motivos = [], {}
     for i, t in enumerate(trilhas):
-        linhas = [dict(q=k, t=round(k / fps, 3), **resumir(t[k], w, h)) for k in sorted(t)]
+        linhas = [dict(q=k, t=round(k / fps, 3), **resumir(t[k], w, h),
+                       membros={n: {"estado": e, "motivos": m,
+                                    "serve_para_velocidade": confianca.para_velocidade(estados[i], k, n)}
+                                for n, (e, m) in estados[i][k].items()})
+                  for k in sorted(t)]
         pessoas.append({"id": i + 1, "de_q": linhas[0]["q"], "ate_q": linhas[-1]["q"],
                         "altura_px_mediana": int(np.median([x["altura_px"] for x in linhas])),
                         "fracao_estimado": round(float(np.mean([x["estado"] == "estimado" for x in linhas])), 2),
@@ -438,7 +484,7 @@ def main(argv=None):
             print("  chão:", relato)
     if a.desenho in ("volumes", "malha"):
         montar = malha.Molde(a.modelos).corpo if a.desenho == "malha" else volumes.corpo
-        desenhar = desenhista_volumes(quadros, trilhas, recusas, a.cada, medicao, montar)
+        desenhar = desenhista_volumes(quadros, trilhas, recusas, a.cada, medicao, montar, estados)
     else:
         desenhar = desenhista(quadros, trilhas, recusas, a.cada)
     saida.gravar_video(destino / "varios_analise.mp4", desenhar, len(quadros), fps)

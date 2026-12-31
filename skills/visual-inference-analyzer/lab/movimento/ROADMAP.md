@@ -161,6 +161,17 @@ refazem a malha de um modelo 3D que já existe, e aqui só há pontos de vídeo;
 Conferido: poses sintéticas (cotovelo, ombro, quadril, joelho, tronco) e quadros do parkour, a olho. Não conferido:
 outras roupas, outras pessoas e vídeos, poses extremas. Falta o usuário escolher qual manequim fica como padrão.
 
+## Confiança por membro (etapa 2, primeira versão)
+
+Cada braço e perna recebe `estimado`, `baixa_confianca` (com motivo: pulo, comprimento, modelos discordam, troca de
+lados) ou `nao_sei` (encoberto, fora do quadro). Os pontos crus não mudam.
+
+No parkour 398-418 (3088 membro-quadro): 49% estimado, 7% baixa confiança, 44% não sei; 39% servem para velocidade.
+Contra os 68 membros já julgados por um agente (não pelo usuário): 6 dos 7 errados foram marcados (5 como não sei,
+1 como baixa confiança) e 1 passou; 21 dos 61 certos também foram marcados (17 não sei, 4 baixa). A marcação é
+cautelosa: cerca de um terço dos acertos fica de fora. Amostra pequena, um vídeo; os limites não foram validados em outro.
+As trocas de perna da mulher andando (q586-593) foram conferidas a olho.
+
 ## Próximas etapas
 
 ```
@@ -170,7 +181,8 @@ detectar → corpo → chão → confiança → contato → curvas → Minecraft
 Feito, em teste: várias pessoas e cortes, modelo de pontos comparado às cegas, manequim em volumes, close e meio corpo, chão no salto na mesa.
 
 1. **Chão e horizonte**: grade e altura de pés e quadril. Primeira versão feita; falta o usuário avaliar.
-2. **Confiança por braço e perna**: troca de lados e pulos estranhos.
+2. **Confiança por braço e perna**: troca de lados e pulos estranhos. Primeira versão feita (`confianca.py`);
+   falta o usuário avaliar.
 3. **Contato**: pé ou mão apoiado no chão ou na mesa.
 4. **Câmera e tomadas**: demais cenas e lente ultra-angular.
 5. **Roupa e acessórios** (prioridade alta).

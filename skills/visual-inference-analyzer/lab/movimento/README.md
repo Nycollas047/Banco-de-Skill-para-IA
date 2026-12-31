@@ -91,6 +91,13 @@ e de cima (`--desenho palitos` volta ao desenho antigo).
 - É um desenho: as espessuras são proporções fixas e não medem o corpo; a profundidade é de uma câmera só; o giro
   de braço e perna sobre o próprio eixo não aparece. Ele NÃO corrige um rastreio errado, só o deixa mais fácil de ver.
 
+## Confiança por membro (`confianca.py`)
+
+No vídeo, `!` laranja no cotovelo ou joelho = baixa confiança; a faixa embaixo mostra, para a maior pessoa, verde
+(estimado), laranja (baixa confiança) e cinza (não sei), com o motivo. No JSON, cada quadro traz `membros` com
+`estado`, `motivos` e `serve_para_velocidade` (o quadro e os dois vizinhos estimados). O outro modelo de pontos roda
+junto para o sinal "modelos discordam"; `--sem-segunda-opiniao` desliga.
+
 ## Chão, horizonte e alturas (`chao.py`)
 
 Como as partes se encaixam:
