@@ -18,7 +18,7 @@ from PIL import Image, ImageDraw
 import medidas as md
 import rastreio
 import saida
-from detector import Detector
+from detector import Detector, DetectorYolox, iou
 
 CORTE = 0.35            # diferença de histograma (0–1) que encerra todas as pessoas seguidas
 ALTURA_ESTIMADO = 120   # abaixo disso, em pixels do vídeo lido, os ângulos saem como baixa confiança
@@ -29,13 +29,19 @@ JUNTAS = {"cotovelo_e": (11, 13, 15), "cotovelo_d": (12, 14, 16),
 
 
 def cortes(quadros):
-    """True no quadro cujo histograma de cinza muda demais em relação ao anterior."""
-    anterior, fora = None, []
-    for q in quadros:
-        h = np.histogram(q[::8, ::8].mean(2), 32, (0, 256))[0].astype(float)
-        h /= h.sum()
-        fora.append(anterior is not None and np.abs(h - anterior).sum() / 2 > CORTE)
-        anterior = h
+    """True no primeiro quadro de cada tomada nova.
+
+    Vale qualquer um dos dois sinais: o histograma de cinza muda muito, ou a imagem muda num pico isolado
+    (corte entre tomadas no mesmo lugar, em que o histograma quase não muda).
+    """
+    pequenos = [np.asarray(Image.fromarray(q).convert("L").resize((64, 36), Image.BOX), float) for q in quadros]
+    hist = [np.histogram(p, 32, (0, 256))[0] / p.size for p in pequenos]
+    mudanca = np.array([np.abs(b - a).mean() for a, b in zip(pequenos, pequenos[1:])])
+    fora = [False]
+    for i, d in enumerate(mudanca):
+        vizinhos = np.r_[mudanca[max(0, i - 8):i], mudanca[i + 1:i + 9]]
+        pico = d > 25 and (not len(vizinhos) or d > 1.8 * np.percentile(vizinhos, 80))
+        fora.append(bool(pico or np.abs(hist[i + 1] - hist[i]).sum() / 2 > CORTE))
     return fora
 
 
@@ -108,6 +114,85 @@ def seguir(quadros, detector, modelo, cada, altura_minima, inclinacao_maxima):
     return [t for t in todas if len(t) >= VIDA_MINIMA], recusas, corte
 
 
+def coerente(r, caixa):
+    """O esqueleto pertence à caixa: quadril dentro dela e quase todos os pontos vistos também."""
+    x0, y0, x1, y1 = caixa
+    fx, fy = 0.15 * (x1 - x0), 0.15 * (y1 - y0)
+    p = r["pontos"][:33, :2]
+    dentro = (p[:, 0] >= x0 - fx) & (p[:, 0] <= x1 + fx) & (p[:, 1] >= y0 - fy) & (p[:, 1] <= y1 + fy)
+    vistos = r["visivel"] >= 0.5
+    if not vistos.any() or dentro[vistos].mean() < 0.7:
+        return False
+    quadril = p[23:25].mean(0)
+    grande = max(np.ptp(p[:, 0]), np.ptp(p[:, 1])) >= 0.4 * max(x1 - x0, y1 - y0)
+    return bool(x0 <= quadril[0] <= x1 and y0 <= quadril[1] <= y1 and grande)
+
+
+def na_caixa(modelo, imagem, caixa, angulo=0.0):
+    """Roda o modelo de corpo a partir de uma caixa de pessoa e refina uma vez."""
+    x0, y0, x1, y1 = caixa
+    r = modelo.rodar(imagem, np.array([(x0 + x1) / 2, (y0 + y1) / 2]), float(1.25 * max(x1 - x0, y1 - y0)), angulo)
+    if r["presenca"] >= 0.5:
+        r2 = modelo.rodar(imagem, *modelo.proxima_regiao(r))
+        if coerente(r2, caixa):
+            return r2
+    return r
+
+
+def seguir_caixas(quadros, detector, modelo, cada, altura_minima, espera=12):
+    """Como `seguir`, mas guiado pelas caixas de pessoa: aceita corpo deitado e mantém o número por mais tempo.
+
+    Uma pessoa sem esqueleto continua reservada por `espera` quadros, para voltar com o mesmo número.
+    """
+    h, w = quadros[0].shape[:2]
+    corte = cortes(quadros)
+    ativas, todas, recusas = [], [], {}
+    for k, q in enumerate(quadros):
+        imagem = Image.fromarray(q)
+        if corte[k]:
+            ativas = []
+        busca = k % cada == 0 or corte[k]
+        livres = [c for _, c in detector.caixas(imagem)] if busca else []
+        if busca:
+            recusas[k] = []
+        usadas = []
+        for t in ativas:
+            caixa = t["caixa"]
+            if livres:
+                melhor = max(range(len(livres)), key=lambda i: iou(livres[i], caixa))
+                if iou(livres[melhor], caixa) >= 0.2:
+                    caixa = t["caixa"] = livres.pop(melhor)
+            r = None
+            if t["ultimo"] is not None:
+                r = modelo.rodar(imagem, *modelo.proxima_regiao(t["ultimo"]))
+            if r is None or not coerente(r, caixa) or motivo_recusa(r, w, h, altura_minima, 180):
+                r = na_caixa(modelo, imagem, caixa) if busca else None
+            if (r is not None and coerente(r, caixa) and not motivo_recusa(r, w, h, altura_minima, 180)
+                    and not any(mesma_pessoa(r, outro) for outro in usadas)):
+                t["quadros"][k] = t["ultimo"] = r
+                t["perdida"] = 0
+                usadas.append(r)
+            else:
+                t["ultimo"] = None
+                t["perdida"] += 1
+        ativas = [t for t in ativas if t["perdida"] <= espera]
+        for caixa in livres:
+            if any(iou(caixa, t["caixa"]) >= 0.45 for t in ativas):
+                continue
+            r = na_caixa(modelo, imagem, caixa)
+            motivo = motivo_recusa(r, w, h, altura_minima, 180)
+            if not motivo and not coerente(r, caixa):
+                motivo = "esqueleto não bate com a caixa"
+            if motivo:
+                recusas[k].append((np.array([(caixa[0] + caixa[2]) / 2, (caixa[1] + caixa[3]) / 2]), motivo))
+            elif not any(mesma_pessoa(r, outro) for outro in usadas):
+                t = {"quadros": {k: r}, "ultimo": r, "caixa": caixa, "perdida": 0}
+                ativas.append(t)
+                todas.append(t)
+                usadas.append(r)
+    return [t["quadros"] for t in todas if len(t["quadros"]) >= VIDA_MINIMA], recusas, corte
+
+
 def resumir(r, largura, altura_quadro):
     """Altura, estado e ângulos das juntas de um esqueleto; junta não vista fica fora."""
     p = r["pontos"]
@@ -170,7 +255,8 @@ def main(argv=None):
     a.add_argument("--modelos", default=str(Path(__file__).parent / "modelos"))
     a.add_argument("--de", type=float, default=0.0)
     a.add_argument("--ate", type=float)
-    a.add_argument("--cada", type=int, default=8, help="quadros entre duas buscas por pessoas")
+    a.add_argument("--cada", type=int, default=2, help="quadros entre duas buscas por pessoas")
+    a.add_argument("--detector", choices=("yolox", "mediapipe"), default="yolox")
     a.add_argument("--altura-minima", type=int, default=60)
     a.add_argument("--inclinacao-maxima", type=float, default=60.0)
     a = a.parse_args(argv)
@@ -179,8 +265,12 @@ def main(argv=None):
 
     quadros, fps, _ = rastreio.ler_video(a.video, a.de, a.ate)
     h, w = quadros[0].shape[:2]
-    trilhas, recusas, corte = seguir(quadros, Detector(a.modelos), rastreio.Modelo("corpo", a.modelos),
-                                     a.cada, a.altura_minima, a.inclinacao_maxima)
+    modelo = rastreio.Modelo("corpo", a.modelos)
+    if a.detector == "yolox":
+        trilhas, recusas, corte = seguir_caixas(quadros, DetectorYolox(a.modelos), modelo, a.cada, a.altura_minima)
+    else:
+        trilhas, recusas, corte = seguir(quadros, Detector(a.modelos), modelo, a.cada,
+                                         a.altura_minima, a.inclinacao_maxima)
     pessoas, motivos = [], {}
     for i, t in enumerate(trilhas):
         linhas = [dict(q=k, t=round(k / fps, 3), **resumir(t[k], w, h)) for k in sorted(t)]

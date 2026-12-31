@@ -87,10 +87,26 @@ Custo desses trechos: de 80 a 230 s cada, com pico de até 3,2 GB (720p a 60 qua
 Custo em 2 núcleos de CPU: 32 s de vídeo levaram cerca de 90 s, com pico de 2,7 GB de memória. Falta processar em
 janelas para baixar a memória.
 
+## Um estilo de vídeo de cada vez
+
+Ordem atual: **parkour** primeiro; os outros estilos esperam.
+
+### Parkour, detector trocado (mesmo trecho de 20 s, 600 quadros)
+
+| Medida | MediaPipe | YOLOX-Tiny |
+| --- | --- | --- |
+| Quadros com algum esqueleto | 75% | 94% |
+| Quadros com `estimado` | 41% | 41% |
+| Cortes percebidos | 0 | 8 |
+
+Antes, o mesmo número passava de uma pessoa para outra entre tomadas no mesmo lugar; a regra de corte por pico
+resolveu neste trecho. A confiança não melhorou: `estimado` exige quadril, joelhos e tornozelos à vista, e no
+salto quase sempre uma perna se esconde.
+
 ## Próximos passos
 
 1. Regravar um trecho curto com a câmera parada e o corpo inteiro no quadro, pés incluídos, de frente e de lado.
 2. Definir os números de aprovação e fazer O-1 a O-3 nesse trecho.
 3. Compensar a câmera e processar em janelas. Em primeira pessoa, o movimento da câmera é o próprio sinal.
-4. Testar um detector de pessoas melhor (candidato: YOLOX, Apache-2.0, via ONNX Runtime), com OK do autor.
+4. Parkour: confiança por membro em vez de por pessoa; escolher um salto e tirar as curvas dele.
 5. Mãos: usar o detector de palma no lugar da busca em grade.

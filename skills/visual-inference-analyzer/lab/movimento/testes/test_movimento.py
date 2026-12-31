@@ -242,3 +242,25 @@ def test_video_e_folha_seguem_o_formato_do_desenho(tmp_path):
     saida.folha(tmp_path / "f.png", desenhar, [0, 1, 0])
     assert (tmp_path / "v.mp4").stat().st_size > 0
     assert Image.open(tmp_path / "f.png").size == (640 * 3, 360)
+
+
+def test_corte_entre_tomadas_parecidas_e_achado_pelo_pico():
+    import varios
+    rng = np.random.default_rng(1)
+    a, b = (rng.integers(0, 256, (36, 64, 3), dtype=np.uint8) for _ in range(2))   # mesmo histograma
+    assert varios.cortes([a] * 6 + [b] * 6) == [False] * 6 + [True] + [False] * 5
+
+
+def test_coerencia_entre_esqueleto_e_caixa():
+    import varios
+    r = _esqueleto(100, 200, 200)
+    assert varios.coerente(r, [50, 90, 150, 310])
+    assert not varios.coerente(r, [300, 90, 400, 310])      # caixa de outra pessoa
+    assert not varios.coerente(r, [0, 0, 800, 800])         # esqueleto minúsculo para a caixa
+
+
+def test_iou_de_caixas():
+    from detector import iou
+    assert iou([0, 0, 10, 10], [0, 0, 10, 10]) == 1.0
+    assert iou([0, 0, 10, 10], [20, 0, 30, 10]) == 0.0
+    assert round(iou([0, 0, 10, 10], [5, 0, 15, 10]), 3) == 0.333

@@ -1,4 +1,6 @@
-"""Baixa os modelos de rastreio (Apache-2.0, Google MediaPipe) pelo registro npm. Eles não vão para o repositório.
+"""Baixa os modelos do laboratório (todos Apache-2.0). Eles não vão para o repositório.
+
+MediaPipe (Google) vem pelo registro npm; o YOLOX-Tiny (Megvii) vem da publicação oficial no GitHub.
 
 Uso: python obter_modelos.py [PASTA]      (padrão: ./modelos)
 Precisa do npm instalado. Cada arquivo é conferido por SHA-256 antes de ser aceito.
@@ -9,6 +11,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import urllib.request
 from pathlib import Path
 
 MODELOS = {
@@ -21,6 +24,21 @@ MODELOS = {
                               "a63c614bef30d35947f13be361820b1e4e3bec9cfeebf4d11216a18373108e85",
                               "pose_solution_packed_assets.data"),
 }
+
+DIRETOS = {
+    "yolox_tiny.onnx": ("https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_tiny.onnx",
+                        "427cc366d34e27ff7a03e2899b5e3671425c262ea2291f88bb942bc1cc70b0f7"),
+}
+
+
+def conferir(alvo: Path, esperado: str) -> bool:
+    """True se o SHA-256 bate; senão, remove o arquivo."""
+    if hashlib.sha256(alvo.read_bytes()).hexdigest() == esperado:
+        print(f"ok {alvo}")
+        return True
+    alvo.unlink()
+    print(f"{alvo.name}: SHA-256 diferente do esperado; arquivo removido.", file=sys.stderr)
+    return False
 
 
 def obter(destino: Path) -> int:
@@ -36,12 +54,14 @@ def obter(destino: Path) -> int:
                 subprocess.run([npm, "pack", pacote, "--silent"], cwd=tmp, check=True, stdout=subprocess.DEVNULL)
                 with tarfile.open(next(Path(tmp).glob("*.tgz"))) as arquivo:
                     alvo.write_bytes(arquivo.extractfile(f"package/{no_pacote}").read())
-        achado = hashlib.sha256(alvo.read_bytes()).hexdigest()
-        if achado != esperado:
-            alvo.unlink()
-            print(f"{nome}: SHA-256 diferente do esperado; arquivo removido.", file=sys.stderr)
+        if not conferir(alvo, esperado):
             return 1
-        print(f"ok {alvo}")
+    for nome, (endereco, esperado) in DIRETOS.items():
+        alvo = destino / nome
+        if not alvo.is_file():
+            urllib.request.urlretrieve(endereco, alvo)
+        if not conferir(alvo, esperado):
+            return 1
     return 0
 
 

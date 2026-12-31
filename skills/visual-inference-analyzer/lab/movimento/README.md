@@ -12,7 +12,7 @@ movimento.py (comando)
   └─ saida.py      vídeo de análise + folha de quadros + JSON
 
 varios.py (comando, várias pessoas e vídeo com cortes)
-  ├─ detector.py   acha pessoas varrendo o quadro em blocos
+  ├─ detector.py   acha pessoas: YOLOX (padrão) ou o detector do MediaPipe (--detector mediapipe)
   ├─ rastreio.py   segue cada uma com o modelo de corpo
   └─ saida.py      vídeo de análise + folha; JSON por pessoa
 ```
@@ -20,7 +20,7 @@ varios.py (comando, várias pessoas e vídeo com cortes)
 ## Usar
 
 ```bash
-pip install numpy Pillow ai-edge-litert       # e FFmpeg instalado
+pip install numpy Pillow ai-edge-litert onnxruntime   # e FFmpeg instalado
 python obter_modelos.py                        # baixa os modelos (precisa de npm)
 python movimento.py mao   VIDEO --saida saida
 python movimento.py corpo VIDEO --saida saida --de 8.2 --ate 12.2 --inicio 340,880,850 --vista costas
@@ -52,8 +52,9 @@ O número da pessoa muda depois de corte ou perda: ele não reconhece quem é.
 
 ## Limites conhecidos
 
-- Várias pessoas: o detector espera alguém perto e de frente. Em multidão distante ele perde quase todos, e a
-  confiança do modelo não separa pessoa de invenção; por isso há filtro de altura e de inclinação.
+- Várias pessoas: em multidão distante quase todos se perdem, e a confiança do modelo de pontos não separa
+  pessoa de invenção. Há filtro de altura e, com `--detector mediapipe`, também de inclinação.
+- O número da pessoa recomeça a cada corte.
 - Primeira pessoa: o corpo de quem grava não é lido, e a **sombra** dele é aceita como pessoa. O modo `mao`
   perdeu as mãos e confundiu uma câmera de segurança com uma mão.
 - Desenho animado: o modelo foi feito para gente; acerta poucos momentos e também erra feio.

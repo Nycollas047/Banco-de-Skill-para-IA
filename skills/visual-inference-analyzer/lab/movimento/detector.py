@@ -76,3 +76,50 @@ def sem_repetidas(achados, fracao=0.35):
         if all(np.linalg.norm(a["centro"] - b["centro"]) > fracao * min(a["lado"], b["lado"]) for b in ficam):
             ficam.append(a)
     return ficam
+
+
+class DetectorYolox:
+    """YOLOX-Tiny (Apache-2.0, Megvii) em ONNX Runtime: devolve caixas de pessoas, em qualquer posição."""
+    ENTRADA = 416
+
+    def __init__(self, pasta):
+        import onnxruntime
+        caminho = Path(pasta) / "yolox_tiny.onnx"
+        if not caminho.is_file():
+            raise SystemExit(f"Falta {caminho}. Rode: python obter_modelos.py {pasta}")
+        self.sessao = onnxruntime.InferenceSession(str(caminho), providers=["CPUExecutionProvider"])
+        self.nome = self.sessao.get_inputs()[0].name
+        grades, passos = [], []
+        for passo in (8, 16, 32):
+            n = self.ENTRADA // passo
+            x, y = np.meshgrid(np.arange(n), np.arange(n))
+            grades.append(np.stack((x, y), 2).reshape(-1, 2))
+            passos.append(np.full((n * n, 1), passo))
+        self.grade, self.passo = np.concatenate(grades), np.concatenate(passos)
+
+    def caixas(self, imagem, limiar=0.45):
+        """Lista de (nota, [x0, y0, x1, y1]) em pixels da imagem, da maior nota para a menor."""
+        r = min(self.ENTRADA / imagem.width, self.ENTRADA / imagem.height)
+        menor = imagem.resize((round(imagem.width * r), round(imagem.height * r)), Image.BILINEAR)
+        tela = np.full((self.ENTRADA, self.ENTRADA, 3), 114, np.float32)
+        tela[:menor.height, :menor.width] = np.asarray(menor, np.float32)[:, :, ::-1]      # BGR, 0–255
+        saida = self.sessao.run(None, {self.nome: tela.transpose(2, 0, 1)[None]})[0][0]
+        nota = saida[:, 4] * saida[:, 5]                                                  # objeto × "pessoa"
+        fica = nota >= limiar
+        centro = (saida[fica, :2] + self.grade[fica]) * self.passo[fica]
+        tam = np.exp(saida[fica, 2:4]) * self.passo[fica]
+        caixas = np.concatenate((centro - tam / 2, centro + tam / 2), 1) / r
+        caixas = np.clip(caixas, 0, (imagem.width, imagem.height) * 2)
+        ficam = []
+        for i in np.argsort(-nota[fica]):
+            if all(iou(caixas[i], c) < 0.45 for _, c in ficam):
+                ficam.append((float(nota[fica][i]), caixas[i]))
+        return ficam
+
+
+def iou(a, b):
+    """Área comum dividida pela área unida de duas caixas [x0, y0, x1, y1]."""
+    w = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+    h = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    uniao = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - w * h
+    return float(w * h / uniao) if uniao > 0 else 0.0
