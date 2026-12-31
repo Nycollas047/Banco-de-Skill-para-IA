@@ -32,6 +32,13 @@ JUNTAS = {"ombro_e": (11, .15), "cotovelo_e": (13, .095), "punho_e": (15, .065),
           "quadril_d": (24, .15), "joelho_d": (26, .12), "tornozelo_d": (28, .08)}
 
 
+PONTOS_DA_PARTE = {"peito": (11, 12), "cintura": (23, 24), "bacia": (23, 24), "cabeca": (0, 7, 8), "nariz": (0,),
+                   "pescoco": (0, 11, 12)}
+PONTOS_DA_PARTE.update({n: (c[0], c[1]) for n, c in CILINDROS.items()})
+PONTOS_DA_PARTE.update({n: (i,) for n, (i, _) in JUNTAS.items()})
+PONTOS_DA_PARTE.update({**MAOS, **PES})
+
+
 def cor_de(nome):
     return AZUL if nome.endswith("_e") else ROSA if nome.endswith("_d") else AMARELO
 
@@ -44,6 +51,11 @@ def pontos_3d(r):
     a, b = xy[usar] - xy[usar].mean(0), mundo[usar, :2] - mundo[usar, :2].mean(0)
     escala = float(np.linalg.norm(a) / max(np.linalg.norm(b), 1e-6))
     return np.column_stack((xy, mundo[:, 2] * escala))
+
+
+def no_quadro(r, largura, altura):
+    p = r["pontos"]
+    return np.array([0 <= p[i, 0] < largura and 0 <= p[i, 1] < altura for i in range(33)])
 
 
 def vistos(r, largura, altura):
@@ -96,12 +108,15 @@ def linha(a, b, n=6):
     return [(q[i], q[i + 1]) for i in range(n)]
 
 
-def corpo(p, visto):
+def corpo(p, visto, dentro=None):
     """Partes do manequim e o referencial do peito (centro, eixos, tamanho).
 
     Cada parte é (nome, visto, quadradinhos, marcas). As marcas são linhas presas a uma face da frente:
     (segmentos, direção para fora). O peito segue a linha dos ombros e a bacia a dos quadris, para a
     torção do tronco aparecer.
+
+    Com `dentro` (pontos dentro do quadro), o que está inteiro fora do quadro não é desenhado: arame cinza fica só
+    para o que deveria aparecer e o modelo não viu.
     """
     ombros, quadril = (p[11] + p[12]) / 2, (p[23] + p[24]) / 2
     tronco = float(np.linalg.norm(ombros - quadril))
@@ -113,13 +128,14 @@ def corpo(p, visto):
     largo_o = max(float(np.linalg.norm(p[11] - p[12])) / 2 * .92, .3 * tronco)
     largo_q = max(float(np.linalg.norm(p[23] - p[24])) / 2 * 1.35, .22 * tronco)
     meio = quadril + subir * .42
-    torso_visto = bool(visto[[11, 12, 23, 24]].sum() >= 3)
+    torso_visto = bool(visto[[11, 12]].all() or visto[[11, 12, 23, 24]].sum() >= 3)
+    bacia_vista = bool(visto[[23, 24]].any())
     partes = [
         ("peito", torso_visto, bloco(tampa(ombros, x, z, largo_o, .22 * tronco),
                                      tampa(meio, x, z, largo_q * .95, .17 * tronco)),
          [(linha(ombros + z * .23 * tronco, meio + z * .18 * tronco), z)]),
-        ("cintura", torso_visto, esfera(quadril + subir * .32, .13 * tronco), []),
-        ("bacia", torso_visto, bloco(tampa(quadril + subir * .22, bx, bz, largo_q, .18 * tronco),
+        ("cintura", bacia_vista, esfera(quadril + subir * .32, .13 * tronco), []),
+        ("bacia", bacia_vista, bloco(tampa(quadril + subir * .22, bx, bz, largo_q, .18 * tronco),
                                      tampa(quadril - y * .1 * tronco, bx, bz, largo_q * .85, .19 * tronco), 4, 2),
          [(linha(quadril + subir * .22 + bz * .19 * tronco, quadril - y * .1 * tronco + bz * .2 * tronco, 3), bz)]),
     ]
@@ -168,6 +184,8 @@ def corpo(p, visto):
         partes.append((nome, bool(visto[tornozelo] and visto[ponta]),
                        bloco(tampa(p[calcanhar] - eixo * .03 * tronco, larg, acima, .08 * tronco, .07 * tronco),
                              tampa(p[ponta], larg, acima, .085 * tronco, .025 * tronco), 2, 2), []))
+    if dentro is not None:
+        partes = [parte for parte in partes if parte[1] or dentro[list(PONTOS_DA_PARTE[parte[0]])].any()]
     return partes, ((ombros + quadril) / 2, eixos, tronco)
 
 
@@ -220,8 +238,8 @@ def pintar(d, pessoas, projetar, eixos=True, opaco=False):
         return
     fonte = saida.fonte(18, True)
     for partes, (centro, matriz, tronco) in pessoas:
-        if not partes[0][1]:
-            continue
+        if sum(visto for nome, visto, _, _ in partes if nome in ("peito", "bacia")) < 2:
+            continue                                     # sem os quadris, a orientação do tronco é palpite
         o = projetar(centro[None])[0]
         for i, (cor, letra) in enumerate(EIXOS):
             ponta = projetar((centro + matriz[:, i] * tronco * .55)[None])[0]

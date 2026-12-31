@@ -15,6 +15,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
+import enquadramento as enq
 import medidas as md
 import rastreio
 import saida
@@ -140,10 +141,12 @@ def na_caixa(modelo, imagem, caixa, angulo=0.0):
     return r
 
 
-def seguir_caixas(quadros, detector, modelo, cada, altura_minima, espera=12):
+def seguir_caixas(quadros, detector, modelo, cada, altura_minima, espera=12, rosto=None):
     """Como `seguir`, mas guiado pelas caixas de pessoa: aceita corpo deitado e mantém o número por mais tempo.
 
     Uma pessoa sem esqueleto continua reservada por `espera` quadros, para voltar com o mesmo número.
+    Com `rosto` (um `Detector`), caixa cortada embaixo (close, meio corpo) usa o recorte calculado a partir do rosto
+    e do tronco, ver `enquadramento.py`.
     """
     h, w = quadros[0].shape[:2]
     corte = cortes(quadros)
@@ -157,6 +160,23 @@ def seguir_caixas(quadros, detector, modelo, cada, altura_minima, espera=12):
         if busca:
             recusas[k] = []
         usadas = []
+        candidatos = None                                   # detector de rosto: só roda se alguma caixa pedir
+
+        def serve(r, caixa):
+            if rosto is not None and enq.cortada_embaixo(caixa, h):
+                return caixa[3] - caixa[1] >= altura_minima and enq.aceita_cortada(r, caixa, w, h)
+            return coerente(r, caixa) and not motivo_recusa(r, w, h, altura_minima, 180)
+
+        def novo(caixa):
+            nonlocal candidatos
+            if rosto is not None and enq.cortada_embaixo(caixa, h) and caixa[3] - caixa[1] >= altura_minima:
+                if candidatos is None:
+                    candidatos = rosto.pessoas(imagem, niveis=(1, 2))
+                r = enq.pelo_rosto(modelo, imagem, caixa, candidatos)
+                if r is not None:
+                    return r
+            return na_caixa(modelo, imagem, caixa)
+
         for t in ativas:
             caixa = t["caixa"]
             if livres:
@@ -166,10 +186,9 @@ def seguir_caixas(quadros, detector, modelo, cada, altura_minima, espera=12):
             r = None
             if t["ultimo"] is not None:
                 r = modelo.rodar(imagem, *modelo.proxima_regiao(t["ultimo"]))
-            if r is None or not coerente(r, caixa) or motivo_recusa(r, w, h, altura_minima, 180):
-                r = na_caixa(modelo, imagem, caixa) if busca else None
-            if (r is not None and coerente(r, caixa) and not motivo_recusa(r, w, h, altura_minima, 180)
-                    and not any(mesma_pessoa(r, outro) for outro in usadas)):
+            if r is None or not serve(r, caixa):
+                r = novo(caixa) if busca else None
+            if r is not None and serve(r, caixa) and not any(mesma_pessoa(r, outro) for outro in usadas):
                 t["quadros"][k] = t["ultimo"] = r
                 t["perdida"] = 0
                 usadas.append(r)
@@ -180,10 +199,10 @@ def seguir_caixas(quadros, detector, modelo, cada, altura_minima, espera=12):
         for caixa in livres:
             if any(iou(caixa, t["caixa"]) >= 0.45 for t in ativas):
                 continue
-            r = na_caixa(modelo, imagem, caixa)
-            motivo = motivo_recusa(r, w, h, altura_minima, 180)
-            if not motivo and not coerente(r, caixa):
-                motivo = "esqueleto não bate com a caixa"
+            r = novo(caixa)
+            motivo = None
+            if not serve(r, caixa):
+                motivo = motivo_recusa(r, w, h, altura_minima, 180) or "esqueleto não bate com a caixa"
             if motivo:
                 recusas[k].append((np.array([(caixa[0] + caixa[2]) / 2, (caixa[1] + caixa[3]) / 2]), motivo))
             elif not any(mesma_pessoa(r, outro) for outro in usadas):
@@ -195,16 +214,17 @@ def seguir_caixas(quadros, detector, modelo, cada, altura_minima, espera=12):
 
 
 def resumir(r, largura, altura_quadro):
-    """Altura, estado e ângulos das juntas de um esqueleto; junta não vista fica fora."""
+    """Plano, altura do que aparece, estado e ângulos; junta não vista ou fora do quadro fica fora."""
     p = r["pontos"]
-    def visto(i):
-        return r["visivel"][i] >= 0.5 and 0 <= p[i, 0] < largura and 0 <= p[i, 1] < altura_quadro
-    alt, quadril, _ = medida(r)
+    visto = volumes.vistos(r, largura, altura_quadro)
+    alt = enq.altura_vista(visto, p)
+    _, quadril, _ = medida(r)
     mundo = md.alinhar_no_plano(r["mundo"], p[:len(r["mundo"])])
     juntas = {n: round(md.angulo(mundo[a], mundo[b], mundo[c]), 1)
-              for n, (a, b, c) in JUNTAS.items() if visto(a) and visto(b) and visto(c)}
-    pernas = all(visto(i) for i in (23, 24, 25, 26, 27, 28))
-    return {"altura_px": round(alt), "centro": [round(float(quadril[0])), round(float(quadril[1]))],
+              for n, (a, b, c) in JUNTAS.items() if visto[a] and visto[b] and visto[c]}
+    pernas = bool(visto[[23, 24, 25, 26, 27, 28]].all())
+    return {"plano": enq.plano(visto, alt, ALTURA_ESTIMADO), "altura_px": round(alt),
+            "centro": [round(float(quadril[0])), round(float(quadril[1]))],
             "estado": "estimado" if alt >= ALTURA_ESTIMADO and pernas else "baixa_confianca",
             "juntas_graus": juntas}
 
@@ -236,20 +256,23 @@ def desenhista_volumes(quadros, trilhas, recusas, cada):
         for i, t in enumerate(trilhas):
             if k not in t:
                 continue
-            visto = volumes.vistos(t[k], w, h)
-            presentes.append((altura_de(t[k]), i, volumes.corpo(tridimensional[i][k] * escala, visto)))
+            visto, dentro = volumes.vistos(t[k], w, h), volumes.no_quadro(t[k], w, h)
+            altura = enq.altura_vista(visto, t[k]["pontos"])
+            presentes.append((altura, i, volumes.corpo(tridimensional[i][k] * escala, visto, dentro),
+                              enq.plano(visto, altura, ALTURA_ESTIMADO)))
         presentes.sort(key=lambda x: x[0])
-        volumes.pintar(d, [p for _, _, p in presentes], lambda pontos: pontos.copy())
-        for _, i, _ in presentes:
+        volumes.pintar(d, [p for _, _, p, _ in presentes], lambda pontos: pontos.copy())
+        for _, i, _, nome_plano in presentes:
             p = trilhas[i][k]["pontos"][:33, :2] * escala
-            d.text((p[:, 0].min(), p[:, 1].min() - 30), f"P{i + 1}", fill=cor(i), font=fonte,
+            onde = (max(4, p[:, 0].min()), max(40, p[:, 1].min() - 30))
+            d.text(onde, f"P{i + 1} · {nome_plano}", fill=cor(i), font=fonte,
                    stroke_width=2, stroke_fill=(0, 0, 0))
         d.text((10, 8), f"quadro {k}   seguidas {len(presentes)}", fill=(255, 255, 255), font=fonte,
                stroke_width=3, stroke_fill=(0, 0, 0))
         tela = Image.new("RGB", (tamanho[0], tamanho[1] + painel_h + 40), saida.FUNDO)
         tela.paste(base, (0, 0))
         maior = presentes[-1][2] if presentes else None
-        quem = f"P{presentes[-1][1] + 1}" if presentes else ""
+        quem = f"P{presentes[-1][1] + 1} ({presentes[-1][3]})" if presentes else ""
         tela.paste(volumes.vista(maior, "lado", meio_w - 3, painel_h, f"{quem} de lado · câmera do vídeo à esquerda"),
                    (0, tamanho[1] + 6))
         tela.paste(volumes.vista(maior, "cima", meio_w - 3, painel_h, f"{quem} de cima · câmera do vídeo embaixo"),
@@ -260,10 +283,6 @@ def desenhista_volumes(quadros, trilhas, recusas, cada):
         return tela
 
     return desenhar
-
-
-def altura_de(r):
-    return medida(r)[0]
 
 
 def desenhista(quadros, trilhas, recusas, cada):
@@ -324,7 +343,8 @@ def main(argv=None):
     h, w = quadros[0].shape[:2]
     modelo = rastreio.Modelo("corpo", a.modelos, a.pontos)
     if a.detector == "yolox":
-        trilhas, recusas, corte = seguir_caixas(quadros, DetectorYolox(a.modelos), modelo, a.cada, a.altura_minima)
+        trilhas, recusas, corte = seguir_caixas(quadros, DetectorYolox(a.modelos), modelo, a.cada, a.altura_minima,
+                                                rosto=Detector(a.modelos))
     else:
         trilhas, recusas, corte = seguir(quadros, Detector(a.modelos), modelo, a.cada,
                                          a.altura_minima, a.inclinacao_maxima)

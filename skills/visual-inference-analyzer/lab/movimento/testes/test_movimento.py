@@ -342,3 +342,40 @@ def test_parte_nao_vista_fica_em_arame_e_o_manequim_desenha():
     assert np.asarray(img).any()
     assert volumes.vista(pessoa, "lado", 300, 240, "lado").size == (300, 240)
     assert volumes.vista(None, "cima", 300, 240, "cima").size == (300, 240)
+
+
+def _pose(pontos, presenca=1.0, visivel=None):
+    return {"pontos": pontos, "presenca": presenca, "visivel": np.ones(33) if visivel is None else visivel}
+
+
+def test_close_recusa_o_boneco_pequeno_e_aceita_o_corpo_que_sai_do_quadro():
+    import enquadramento as enq
+    caixa = (100, 0, 500, 480)
+    grande = _manequim() * 3 + (300, -20, 0)                  # ombros dentro, quadril e pernas abaixo da borda
+    miniatura = _manequim() * .5 + (300, 100, 0)              # inteiro em cima do rosto
+    assert enq.cortada_embaixo(caixa, 480) and not enq.cortada_embaixo((100, 0, 500, 400), 480)
+    assert enq.aceita_cortada(_pose(grande), caixa, 640, 480)
+    assert not enq.aceita_cortada(_pose(miniatura), caixa, 640, 480)
+    assert not enq.aceita_cortada(_pose(grande, presenca=.2), caixa, 640, 480)
+
+
+def test_plano_vem_do_que_aparece():
+    import enquadramento as enq
+    visto = np.ones(33, bool)
+    assert enq.plano(visto, 400, 120) == "corpo inteiro"
+    assert enq.plano(visto, 80, 120) == "longe"
+    visto[25:] = False
+    assert enq.plano(visto, 400, 120) == "meio corpo"
+    visto[23:] = False
+    assert enq.plano(visto, 400, 120) == "close"
+
+
+def test_fora_do_quadro_nao_e_desenhado_e_encoberto_fica_em_arame():
+    import volumes
+    visto = np.ones(33, bool)
+    visto[13:] = False                                        # só cabeça e ombros
+    dentro = visto.copy()
+    dentro[13] = True                                         # cotovelo esquerdo no quadro, mas não visto
+    partes = {n: v for n, v, _, _ in volumes.corpo(_manequim(), visto, dentro)[0]}
+    assert partes["cabeca"] and partes["peito"] and partes["braco_e"] is False
+    assert "bacia" not in partes and "coxa_e" not in partes and "braco_d" in partes

@@ -126,6 +126,19 @@ continua com `full`.
 No clipe inteiro, com `heavy`: quadros com algum esqueleto de 94% para 98%; com `estimado`, de 41% para **33%**,
 porque ele assume menos que viu uma perna. A chave e o julgamento do agente estão em `gabaritos/parkour_398-418/`.
 
+### Enquadramento: close e meio corpo
+
+A tomada com o rosto perto da câmera era a que mais errava: a caixa só tem cabeça e ombros, e o modelo de pontos
+encaixava um corpo inteiro pequeno em cima do rosto. Agora, quando a caixa encosta na borda de baixo, o recorte vem
+do detector de rosto e tronco (que calcula o corpo para além do quadro), e um esqueleto que não chega ao fim da
+caixa é recusado. Cada pessoa leva um plano: `close`, `meio corpo`, `corpo inteiro` ou `longe`. O que está fora do
+quadro não é desenhado.
+
+No trecho de 20 s, conferido a olho em quadros de amostra: a tomada em close passou a ter cabeça e ombros no lugar.
+Quadros com algum esqueleto: de 586 para 600 (não diz que estão certos). Fora do close, só 5 quadros mudaram.
+Não testado: close de costas ou com o rosto escondido (o detector não acha; vale a regra antiga de recusa), corte
+pelos lados ou por cima, e outros vídeos. A comparação às cegas não foi refeita depois desta mudança.
+
 ## Próximos passos
 
 1. Regravar um trecho curto com a câmera parada e o corpo inteiro no quadro, pés incluídos, de frente e de lado.
