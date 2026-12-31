@@ -765,3 +765,55 @@ def test_no_voo_confirmado_os_pes_saem_como_soltos():
     soltos = [x["q"] for x in pessoa["quadros"] if x["contatos"]["pé E"]["estado"] == "solto"]
     assert 8 <= len(soltos) <= 13 and contatos[0][soltos[0]]["pé D"] == ("solto", None)
     assert pessoa["quadros"][0]["contatos"]["pé E"]["estado"] == "apoiado"
+
+
+def _multidao(altura_camera=2.1, horizonte=460.0, f=350.0, distancias=(3, 4, 5, 6, 8, 10, 12, 15)):
+    """Caixas (em %) de pessoas de 1,65 m num quadro 480×854 com a câmera sem giro e quase nivelada."""
+    sobe = (horizonte - 427) / f
+    frente, n = np.array([0.0, sobe, 1.0]) / np.hypot(sobe, 1), np.array([0.0, -1.0, sobe]) / np.hypot(sobe, 1)
+    projetar = lambda x: x[:2] / x[2] * f + (240, 427)
+    caixas = []
+    for i, d in enumerate(distancias):
+        pe = -altura_camera * n + d * frente + [(-1) ** i * 0.3 * (i % 3), 0, 0]
+        (x, y1), (_, y0) = projetar(pe), projetar(pe + 1.65 * n)
+        caixas.append([(x - 12) / 4.8, y0 / 8.54, (x + 12) / 4.8, y1 / 8.54])
+    return caixas
+
+
+def test_a_altura_das_pessoas_da_o_horizonte_e_a_altura_da_camera():
+    cam, relato = piso.calibrar(480, 854, {"pessoas": _multidao(), "focal_larguras": 350 / 480})
+    assert abs(cam.hy - 460) < 3
+    assert abs(cam.h - 2.1) < 0.05
+    assert abs(relato["pessoas"]["perto_m"] - relato["pessoas"]["longe_m"]) < 0.03
+    with pytest.raises(SystemExit):                          # sem listras, a lente tem de ser informada
+        piso.calibrar(480, 854, {"pessoas": _multidao()})
+
+
+def test_grade_de_multidao_e_recusada_quando_as_alturas_nao_batem():
+    caixas = _multidao()
+    for c, k in zip(caixas, (1, 0.6, 1.35, 0.7, 1, 1.4, 0.65, 1.3)):   # sentados, crianças, caixas erradas
+        c[1] = c[3] - k * (c[3] - c[1])
+    with pytest.raises(SystemExit):
+        piso.calibrar(480, 854, {"pessoas": caixas, "focal_larguras": 0.73})
+
+
+def test_limite_conhecido_pes_cortados_de_todos_passam_sem_aviso():
+    """A conferência é de coerência: se todos perdem a mesma fração das pernas, a câmera sai alta e nada acusa."""
+    caixas = _multidao()
+    for c in caixas:
+        c[3] -= 0.3 * (c[3] - c[1])
+    cam, relato = piso.calibrar(480, 854, {"pessoas": caixas, "focal_larguras": 350 / 480})
+    assert cam.h > 2.2 and relato["pessoas"]["variacao_da_altura_pct"] < 3
+
+
+def test_uma_caixa_ruim_nao_arrasta_o_ajuste():
+    caixas = _multidao()
+    caixas[2][3] -= 0.5 * (caixas[2][3] - caixas[2][1])
+    cam, _ = piso.calibrar(480, 854, {"pessoas": caixas, "focal_larguras": 350 / 480})
+    assert abs(cam.h - 2.1) < 0.15 and abs(cam.hy - 460) < 15
+
+
+def test_distancia_pelo_pe_so_nas_tomadas_que_pedem():
+    esp = {"tomadas": [{"de_s": 1.0, "ate_s": 2.0, "pe_no_chao": True}, {"de_s": 3.0, "ate_s": 4.0}]}
+    assert varios.pe_no_chao(esp, 1.5)
+    assert not varios.pe_no_chao(esp, 2.5) and not varios.pe_no_chao(esp, 3.5)

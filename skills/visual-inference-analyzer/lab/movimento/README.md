@@ -117,12 +117,23 @@ quadro de referência da calibração). Sem `--chao`, só existe `parado`.
 quem analisa não se perder sobre onde está o piso. Trecho sem piso à vista é declarado em
 `"sem_chao": [{"de_s", "ate_s", "motivo"}]` e sai marcado `SEM GRADE` no vídeo, sem alturas.
 
-Duas formas de calibrar:
+Três formas de calibrar:
 
 - **Câmera nivelada** (`linhas`): retas paralelas e verticais; ver `tomadas/parkour_mesa.json`.
 - **Câmera inclinada** (`piso`): duas ou mais juntas do piso em cada uma das duas direções, mais uma pessoa em pé de
   altura informada (`"pessoa": true` mede a proporção do tronco nela). Saem lente, inclinação, altura da câmera e o
   lado do ladrilho, que serve de conferência; ver `tomadas/sala_s24.json`.
+- **Multidão** (`pessoas`): caixas de gente em pé e de corpo inteiro num quadro dão o horizonte e a altura da câmera,
+  supondo pessoa mediana de 1,65 m. Com faixa de pedestre entram as listras (`piso`) e a lente sai delas; sem listras
+  marcadas, informe `focal_larguras` e a grade segue a câmera, não o piso. `"pe_no_chao": true` tira a distância do pé
+  mais baixo (gente andando); ver `tomadas/shibuya.json`.
+
+  ```
+  python marcar_pessoas.py VIDEO --t 10.2 --modelos modelos --saida SAIDA   # caixas para conferir a olho
+  ```
+
+  A grade é recusada quando as alturas estimadas variam demais ou mudam com a distância. Essa conferência **não pega**
+  o corte igual das pernas de todo mundo (a câmera sai alta sem aviso): confira as caixas a olho.
 
 Como as partes se encaixam:
 

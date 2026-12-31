@@ -256,7 +256,11 @@ def medir_chao(quadros, trilhas, especificacao, inicio_s, fps):
         for k, z in distancia.items():
             camera, matriz = grades[k]
             limite = chao.limite_do_chao(camera, matriz, t[k], visto[k])
-            if limite and z > limite * TRONCO_ENCURTADO:   # agachado/sentado: o tronco engana, o pé no piso manda
+            if pe_no_chao(especificacao, inicio_s + k / fps):
+                if not limite:                              # pés escondidos: sem eles não há distância
+                    continue
+                z = limite
+            elif limite and z > limite * TRONCO_ENCURTADO:  # agachado/sentado: o tronco engana, o pé no piso manda
                 z = limite
             partes = chao.alturas(camera, matriz, z, t[k], visto[k])
             if inclinacao_do_tronco(pontos[k]) > DEITADO_GRAUS:   # deitado não é um plano em pé: só os pés valem
@@ -270,6 +274,15 @@ def medir_chao(quadros, trilhas, especificacao, inicio_s, fps):
     if proporcoes:
         print("  tronco medido na pessoa de referência (fração da altura):", proporcoes)
     return grades, relatos, medidas
+
+
+def pe_no_chao(especificacao, instante):
+    """A tomada daquele instante pede a distância pelo pé mais baixo ("pe_no_chao": true)?
+
+    Serve para gente andando, que tem sempre um pé apoiado: no meio da multidão o tronco é pequeno demais e
+    encoberto para dar a distância.
+    """
+    return any(t.get("pe_no_chao") and t["de_s"] <= instante <= t["ate_s"] for t in especificacao.get("tomadas", []))
 
 
 DEITADO_GRAUS = 50
@@ -506,6 +519,7 @@ SEM_CHAO = """A grade de perspectiva é obrigatória. Passe --chao ARQUIVO.json 
   "tomadas": [{"nome", "de_s", "ate_s", "quadro_s", marcas do chão e uma altura conhecida}]
      câmera nivelada: "linhas" e "referencia" (ver tomadas/parkour_mesa.json)
      câmera inclinada: "piso": {"a": [...], "b": [...]} e "referencia" (ver tomadas/sala_s24.json)
+     multidão: "pessoas" (caixas; ver marcar_pessoas.py) e "pe_no_chao": true (ver tomadas/shibuya.json)
   "sem_chao": [{"de_s", "ate_s", "motivo"}] para trechos sem piso à vista; eles saem marcados SEM GRADE."""
 
 

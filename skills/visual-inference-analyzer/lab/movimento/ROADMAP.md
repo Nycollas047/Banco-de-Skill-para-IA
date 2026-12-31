@@ -223,6 +223,20 @@ Nos dois pulos do usuário (17,6 e 19,3 s): voo de 0,33 e 0,37 s; `g` medido 11,
 ordem de grandeza da escala, não a precisão. No salto na mesa (apoio das mãos) deu 15,9 e o programa recusou.
 Os trechos no ar foram achados pelo programa e conferidos a olho em tiras de quadros.
 
+## Multidão (etapa 8a, primeira versão, 31/12)
+
+Vídeo de Shibuya (480p, terceiros), três trechos curtos calibrados pelas pessoas, um deles também pelas listras.
+
+| Trecho | Duração | Seguidas | Câmera estimada | Olhando quadro a quadro |
+|---|---|---|---|---|
+| de costas (7,9–9,55 s) | 1,6 s | 13 | 2,2 m | duplicatas, caixas que pulam, um esqueleto estourado |
+| faixa larga (9,75–10,45 s) | 0,7 s | 7 | 2,1 m | principais estáveis; uma troca de número |
+| de perfil (12,95–13,8 s) | 0,85 s | 7 | 2,4 m | principais estáveis |
+
+Na faixa larga, o horizonte pelas pessoas e o ponto de fuga das listras concordaram (giro de 0,1°). A altura do quadril
+ficou entre 0,71 e 1,01 m na mediana de cada pessoa. O pé em 0 m é por construção (`pe_no_chao`), não é medida.
+Falta: tirar trilhas duplicadas e esqueletos estourados, e o usuário avaliar.
+
 ## Próximas etapas
 
 ```
@@ -239,7 +253,7 @@ Feito, em teste: várias pessoas e cortes, modelo de pontos comparado às cegas,
 5. **Roupa e acessórios** (prioridade alta).
 6. **Curvas de um salto**: ângulos, velocidade, preparação, voo e queda. Primeira versão feita (`curvas.py`); falta o usuário avaliar.
 7. **Descritor genérico → Minecraft → comparar.**
-8. **Outros estilos**: primeira pessoa, anime, multidão.
+8. **Outros estilos**: multidão (primeira versão feita), primeira pessoa, anime.
 9. **Entrar na VIA**: só com testes aprovados e o OK do usuário.
 
 Material que ajuda (gravado pelo usuário): trecho curto, câmera parada, pés no quadro, de frente e de lado (etapas 3 e 6);

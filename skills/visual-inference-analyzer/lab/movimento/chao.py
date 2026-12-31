@@ -79,7 +79,7 @@ def calibrar(quadro, marcas):
              "referencia": {"pe": [x,y], "topo": [x,y], "metros": 1.7}, "plano": [x,y] (ponto no chão do movimento)}
     """
     alt, larg = quadro.shape[:2]
-    if "piso" in marcas:                                    # câmera inclinada: ver piso.py
+    if "piso" in marcas or "pessoas" in marcas:             # câmera inclinada ou multidão: ver piso.py
         return piso.calibrar(larg, alt, marcas)
     luma = np.asarray(Image.fromarray(quadro).convert("L").resize((larg * 2, alt * 2), Image.LANCZOS), np.float32) / 255
     out = perspective.solve(luma, {"lines": marcas["linhas"]}, reach=6.0)
