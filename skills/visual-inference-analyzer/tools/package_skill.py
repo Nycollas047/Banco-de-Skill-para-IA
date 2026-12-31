@@ -2,7 +2,7 @@
 
 Usage: python3 tools/package_skill.py OUTPUT.skill
 
-claude.ai saves at most 200 files in a skill, so the tests, benchmarks and these tools stay in the
+claude.ai saves at most 200 files in a skill, so the tests, benchmarks, these tools and the experimental lab stay in the
 repository and are not packed. Nothing here is compressed inside the skill: a saved skill cannot hold another archive.
 """
 
@@ -13,7 +13,7 @@ import zipfile
 from pathlib import Path
 
 SKILL = Path(__file__).resolve().parents[1]
-DEVELOPMENT_ONLY = {"evaluations", "benchmarks", "tools"}
+DEVELOPMENT_ONLY = {"evaluations", "benchmarks", "tools", "lab"}
 CACHES = {"__pycache__", ".pytest_cache", "dist"}
 MAX_FILES = 200
 

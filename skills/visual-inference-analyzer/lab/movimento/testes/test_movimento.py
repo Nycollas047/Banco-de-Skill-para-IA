@@ -1,0 +1,187 @@
+"""Testes do laboratório de movimento. Usam dados sintéticos: não precisam dos modelos nem de vídeo de ninguém.
+
+Rodar, a partir de lab/movimento:  python -m pytest -q testes
+Eles conferem a conta e o desenho. NÃO dizem se o rastreio acerta em vídeo real.
+"""
+import shutil
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import medidas as md  # noqa: E402
+import movimento as mv  # noqa: E402
+import rastreio  # noqa: E402
+
+
+def rot(eixo, graus):
+    x, y, z = md.unit(eixo)
+    k = np.array([[0, -z, y], [z, 0, -x], [-y, x, 0]])
+    a = np.radians(graus)
+    return np.eye(3) + np.sin(a) * k + (1 - np.cos(a)) * (k @ k)
+
+
+def mao_sintetica(mao="esquerda"):
+    """Mão aberta, palma para a câmera, dedos para cima. Polegar à esquerda se for a mão esquerda."""
+    lado = -1.0 if mao == "esquerda" else 1.0
+    p = np.zeros((21, 3))
+    for base, x in zip((5, 9, 13, 17), (0.3, 0.0, -0.15, -0.3)):
+        for j in range(4):
+            p[base + j] = (lado * x, -(1.0 + 0.3 * j), 0)
+    for j in range(1, 5):
+        p[j] = (lado * (0.3 + 0.15 * j), -0.25 * j, 0)
+    return p
+
+
+@pytest.mark.parametrize("mao", ["esquerda", "direita"])
+def test_palma_para_a_camera_tem_z_negativo_nas_duas_maos(mao):
+    t = md.triedro_mao(mao_sintetica(mao), mao)
+    assert t[:, 2] == pytest.approx([0, 0, -1], abs=1e-6)
+    assert t[:, 1] == pytest.approx([0, -1, 0], abs=1e-6)
+
+
+def test_o_triedro_acompanha_uma_rotacao_conhecida():
+    r = rot([1, 2, 0.5], 70)
+    a = md.triedro_mao(mao_sintetica(), "esquerda")
+    b = md.triedro_mao(mao_sintetica() @ r.T, "esquerda")
+    assert b == pytest.approx(r @ a, abs=1e-6)
+    assert md.giro(a, b)[1] == pytest.approx(70, abs=1e-6)
+
+
+def test_alinhar_no_plano_desfaz_a_rotacao_do_recorte():
+    p = mao_sintetica()
+    girado = p @ rot([0, 0, 1], 55).T
+    assert md.alinhar_no_plano(girado, p[:, :2] * 100 + 300) == pytest.approx(p, abs=1e-6)
+
+
+def test_suavizar_mantem_triedros_ortogonais_e_o_sentido():
+    base = md.triedro_mao(mao_sintetica(), "esquerda")
+    serie = np.array([rot([0, 1, 0], 4 * k) @ base for k in range(20)])
+    lisa = md.suavizar_triedros(serie)
+    for m, l in zip(serie, lisa):
+        assert l @ l.T == pytest.approx(np.eye(3), abs=1e-6)
+        assert np.sign(np.linalg.det(l)) == np.sign(np.linalg.det(m))
+
+
+def test_salto_tira_a_confianca_dos_vizinhos_tambem():
+    base = np.eye(3)
+    serie = [base] * 10 + [rot([0, 1, 0], 150)] * 10
+    estado = md.estados(np.ones(20), md.saltos(serie), np.zeros(20, bool))
+    assert [i for i, e in enumerate(estado) if e == "baixa_confianca"] == list(range(7, 14))
+
+
+def test_sem_deteccao_e_nao_sei():
+    assert md.estados(np.array([1.0, 0.1]), np.zeros(2), np.zeros(2, bool)) == ["estimado", "nao_sei"]
+
+
+def test_velocidade_usa_o_tempo_real_e_nao_a_posicao_na_lista():
+    serie = [rot([0, 0, 1], g) for g in (0, 10, 20, 30, 40)]
+    igual, _ = md.velocidade_angular(serie, np.arange(5) / 10, janela=1)
+    espacado, _ = md.velocidade_angular(serie, np.arange(5) / 5, janela=1)
+    assert igual[2] == pytest.approx(100)
+    assert espacado[2] == pytest.approx(50)
+
+
+def test_quadros_repetidos_saem_da_conta():
+    a, b = np.zeros((8, 8), np.uint8), np.full((8, 8), 30, np.uint8)
+    assert md.quadros_unicos([a, a, b, b, b, a]) == [0, 2, 5]
+
+
+def corpo_falso(invertido):
+    pontos = np.zeros((33, 2))
+    pontos[:, 0] = 100
+    for i in range(11, 33, 2):   # de costas, o lado esquerdo aparece à esquerda na imagem
+        pontos[i], pontos[i + 1] = (80, i * 10), (120, i * 10)
+        if invertido:
+            pontos[i], pontos[i + 1] = pontos[i + 1].copy(), pontos[i].copy()
+    mundo = np.zeros((33, 3))
+    mundo[:, 2] = 0.1
+    return {"pontos": pontos, "mundo": mundo, "visivel": np.ones(33), "presenca": 1.0, "lateral": 0.0}
+
+
+def test_lados_trocados_sao_corrigidos_e_a_profundidade_espelhada():
+    novo, corrigido = md.corrigir_lados(corpo_falso(True), "costas")
+    assert corrigido
+    assert novo["pontos"][11][0] < novo["pontos"][12][0]
+    assert novo["pontos"][23][0] < novo["pontos"][24][0]
+    assert novo["mundo"][11][2] == pytest.approx(-0.1)
+
+
+def test_quando_os_lados_estao_certos_nada_muda():
+    original = corpo_falso(False)
+    novo, corrigido = md.corrigir_lados(original, "costas")
+    assert not corrigido and novo is original
+
+
+class _Falso:
+    """Imita o intérprete: devolve como ponto 0 o centro da mancha branca do recorte."""
+
+    def set_tensor(self, _, x):
+        ys, xs = np.nonzero(x[0, :, :, 0] > 0.5)
+        self.achado = (xs.mean() + 0.5, ys.mean() + 0.5)
+
+    def invoke(self):
+        pass
+
+    def get_tensor(self, i):
+        if i in ("Identity", "Identity_3"):
+            v = np.zeros(63, np.float32)
+            if i == "Identity":
+                v[:2] = self.achado
+            return v
+        return np.ones(1, np.float32)
+
+
+@pytest.mark.parametrize("angulo", [0, 37, 90, -120])
+def test_ponto_no_recorte_girado_volta_para_o_lugar_certo(angulo):
+    img = np.zeros((600, 400, 3), np.uint8)
+    img[295:306, 245:256] = 255
+    m = rastreio.Modelo.__new__(rastreio.Modelo)
+    m.tipo, m.lado_px, m.it, m.entrada = "mao", 224, _Falso(), 0
+    m.saidas = {n: n for n in ("Identity", "Identity_1", "Identity_2", "Identity_3")}
+    r = m.rodar(Image.fromarray(img), (200, 300), 260, angulo)
+    assert r["pontos"][0] == pytest.approx([250.5, 300.5], abs=1.0)
+
+
+def cena_sintetica(tipo, n=24):
+    """Quadros lisos e resultados inventados, só para exercitar medidas e desenho."""
+    quadros = [np.full((480, 270, 3), 40 + k, np.uint8) for k in range(n)]
+    resultados = []
+    for k in range(n):
+        if tipo == "mao":
+            mundo = mao_sintetica() @ rot([0, 1, 0], 3 * k).T
+            pontos = mundo[:, :2] * 60 + (135, 340)
+        else:
+            mundo = np.random.RandomState(1).uniform(-0.4, 0.4, (33, 3))
+            pontos = mundo[:, :2] * 200 + (135, 240)
+        total = 21 if tipo == "mao" else 33
+        extra = np.r_[pontos, pontos[:2]] if tipo == "corpo" else pontos
+        resultados.append({"pontos": extra, "mundo": mundo, "visivel": np.ones(total), "presenca": 1.0, "lateral": 0.0})
+    return quadros, resultados
+
+
+@pytest.mark.parametrize("tipo", ["mao", "corpo"])
+def test_medidas_resumo_e_desenho_rodam_ate_o_fim(tipo, tmp_path):
+    quadros, resultados = cena_sintetica(tipo)
+    unicos = list(range(len(quadros)))
+    m = mv.medir(tipo, resultados, unicos, 30.0)
+    desenhar = mv.montar_desenho(tipo, quadros, resultados, unicos, m, 30.0)
+    mv.sd.folha(tmp_path / "f.png", desenhar, [0, 5, 11])
+    dados = mv.resumo(tipo, m, len(quadros), unicos, 30.0)
+    assert Image.open(tmp_path / "f.png").size == (1440, 640)
+    assert len(dados["por_quadro"]) == 24 and set(dados["estados"]) == {"estimado", "baixa_confianca", "nao_sei"}
+    if shutil.which("ffmpeg"):
+        mv.sd.gravar_video(tmp_path / "v.mp4", desenhar, len(quadros), 30.0)
+        lidos, fps, fator = rastreio.ler_video(tmp_path / "v.mp4")
+        assert len(lidos) == 24 and fps == pytest.approx(30) and fator == 1.0
+
+
+def test_junta_fora_do_quadro_nao_conta_como_vista():
+    r = corpo_falso(False)
+    r["dentro"] = np.ones(33, bool)
+    assert mv.visto(r, 25)
+    r["dentro"][25] = False
+    assert not mv.visto(r, 25)

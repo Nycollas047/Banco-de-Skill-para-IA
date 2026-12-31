@@ -1,0 +1,77 @@
+# VIA Movimento: roadmap de testes
+
+Atualizado em 31/12/2026.
+
+**Objetivo:** medir movimento em vídeo e gerar um descritor genérico, independente de rig ou engine.
+**Pergunta da pesquisa:** o que o modelo acrescenta além dos números que o código já mede?
+
+**Prioridade alta: roupa e acessórios.** Escondem juntas e o erro se espalha para tudo que vem depois.
+
+## Como o fluxo se encaixa
+
+```
+vídeo → correções (tempo, repetidos, cortes, câmera) → rastreio com confiança → corpo genérico
+      → ângulos, velocidade, contatos → leitura do modelo → descritor → Minecraft → comparar
+```
+
+## Fases
+
+Estados: **feito**, **feito em parte**, **não começou**.
+
+| Fase | O que testar | Estado | O que se sabe |
+| --- | --- | --- | --- |
+| 0. Piloto | mão, 7,3 s | feito | 220 quadros rastreados; o autor conferiu a esfera contra a mão |
+| 0b. Ambiente de pose | modelo de corpo em CPU | feito | roda; custos abaixo |
+| 1. Viabilidade do corpo | clipe de pessoa e personagem de jogo | feito em parte | pessoa (32 s, celular): acompanha de pé, correndo, andando e no chão, conferido a olho. Dark Souls III: reprovado para ângulos |
+| 1b. Mão filmada | mesmo gesto, câmera parada e em movimento | não começou | |
+| 1c. Roupa | mesmo movimento com roupa justa e larga | não começou | |
+| 2. Correções | tempo, repetidos, cortes, câmera | feito em parte | repetidos e tempo real tratados; câmera e cortes não |
+| 3. Corpo genérico | limites de juntas | não começou | |
+| 3a. Saída visual | vídeo, folha, dados, esfera | feito em parte | mão aprovada a olho; corpo ainda não |
+| 4. Métricas | ângulos, velocidade, contatos | feito em parte | ângulos e giro existem, sem gabarito; contatos não |
+| 5. Leitura | o modelo lê as curvas, com e sem a esfera | não começou | |
+| 6. Ciclo Minecraft | reproduzir, gravar, extrair de novo | não começou | antes: listar o que o rig descarta |
+| 7. Estilo e jogo | exagero, resposta ao botão, física | não começou | |
+| 8. Integração na VIA | entrar no pacote | não começou | testes aprovados e OK do autor; o pacote está em 200 de 200 arquivos |
+
+**Áudio (depois):** reaproveitar a medição de áudio e o `av_sync` da VIA; trilhas separadas; "indeterminado" permitido.
+
+## Antes de dizer que uma fase passou
+
+Trocar cada critério por número: erro em relação ao tamanho do corpo, janela em quadros e confiança mínima.
+As tolerâncias partem do ruído medido num trecho parado.
+
+## Testes de oclusão artificial (planejados, fase 1)
+
+Partem de um clipe **limpo**, para haver com o que comparar. Ainda não estão implementados.
+
+| Teste | Como | Mede |
+| --- | --- | --- |
+| O-1 | retângulo opaco sobre pulso ou cotovelo por 15 a 20 quadros | a junta vira baixa confiança? quanto o erro se espalha? |
+| O-2 | máscara irregular sobre quadris e joelhos | o mesmo, nas pernas |
+| O-3 | 30% de quadros repetidos e 1 corte inseridos | os repetidos saem da conta e a curva volta à original? |
+
+Contar tanto as oclusões que passaram sem aviso quanto os bloqueios indevidos. O retângulo não imita capa em
+movimento, então o teste com roupa de verdade (1c) continua necessário.
+
+## Resultados de 31/12/2026
+
+Conferidos a olho em quadros de amostra. Não há gabarito, então nenhum deles é medida de precisão.
+
+| Vídeo | O que se viu |
+| --- | --- |
+| Pessoa, 974 quadros, 32 s, lente ultra-angular, arquivo 478×850 | esqueleto acompanha quase o vídeo todo; 3 quadros sem detecção; na corrida os joelhos alternam |
+| mesmo vídeo, começo | pés fora do quadro: joelhos marcados como não confiáveis |
+| mesmo vídeo, braços | cotovelos quase sempre marcados como não confiáveis |
+| mesmo vídeo, trecho com a câmera andando | os números misturam câmera e corpo |
+| mesmo vídeo, rolando no chão | partes erradas, inclusive em quadros marcados como `estimado` |
+| Dark Souls III, 4 s de costas | frente e costas trocadas em parte dos quadros; braços não servem |
+
+Custo em 2 núcleos de CPU: 32 s de vídeo levaram cerca de 90 s, com pico de 2,7 GB de memória. Falta processar em
+janelas para baixar a memória.
+
+## Próximos passos
+
+1. Regravar um trecho curto com a câmera parada e o corpo inteiro no quadro, pés incluídos, de frente e de lado.
+2. Definir os números de aprovação e fazer O-1 a O-3 nesse trecho.
+3. Compensar a câmera e processar em janelas.

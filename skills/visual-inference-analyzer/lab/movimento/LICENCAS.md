@@ -1,0 +1,9 @@
+# Dependências do laboratório
+
+| Item | Uso | Licença | No repositório? |
+| --- | --- | --- | --- |
+| Modelo `hand_landmark_full.tflite` (pacote npm `@mediapipe/hands` 0.4.1675469240) | pontos da mão | Apache-2.0 (declarada no pacote) | não, baixado por `obter_modelos.py` |
+| Modelo `pose_landmark_full.tflite` (pacote npm `@mediapipe/pose` 0.5.1675469404) | pontos do corpo | Apache-2.0 (declarada no pacote) | não, idem |
+| `ai-edge-litert` 2.5.1 | roda os modelos em CPU | Apache-2.0 | não (opcional) |
+| NumPy, Pillow | contas e desenho | BSD-3, MIT-CMU | não |
+| FFmpeg | ler e gravar vídeo | LGPL/GPL conforme a compilação | não (programa externo) |
