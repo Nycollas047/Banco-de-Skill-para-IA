@@ -9,12 +9,13 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from PIL import Image
+from PIL import Image, ImageDraw
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import chao  # noqa: E402
 import camera  # noqa: E402
 import confianca  # noqa: E402
+import roupa  # noqa: E402
 import contato  # noqa: E402
 import curvas  # noqa: E402
 import juntas  # noqa: E402
@@ -995,3 +996,92 @@ def test_distancia_nunca_passa_da_do_pe_no_piso(monkeypatch):
     monkeypatch.setattr(chao, "altura_de", lambda camera, matriz, z, ponto: (0.9, 0.0))
     medidas = varios.medir_chao([np.zeros((400, 400, 3), np.uint8)], [trilha], {}, 0.0, 30.0)[2]
     assert usadas == [2.5] and medidas[0, 0][0] == 2.5
+
+
+# --- roupa: silhueta sintética ---------------------------------------------------------------
+
+def _pessoa_com_silhueta(desenho):
+    """Pessoa em pé num recorte 256×256 igual à imagem; `desenho(d)` pinta a silhueta."""
+    p = np.zeros((33, 3))
+    pontos = {0: (128, 40), 11: (148, 70), 12: (108, 70), 23: (142, 130), 24: (114, 130), 25: (142, 175),
+              26: (114, 175), 27: (142, 220), 28: (114, 220)}
+    for i, (x, y) in pontos.items():
+        p[i, :2] = x, y
+    mascara = Image.new("L", (256, 256), 0)
+    desenho(ImageDraw.Draw(mascara))
+    return {"pontos": p, "mundo": p / 100, "visivel": np.ones(33), "presenca": 1.0,
+            "silhueta": (np.asarray(mascara), np.eye(2), np.zeros(2))}
+
+
+def _duas_pernas(d):
+    d.rectangle([105, 30, 151, 130], fill=255)
+    d.rectangle([134, 130, 150, 225], fill=255)
+    d.rectangle([106, 130, 122, 225], fill=255)
+
+
+def _manto(d):
+    d.polygon([(128, 25), (200, 230), (56, 230)], fill=255)
+
+
+def test_perna_a_mostra_continua_vista():
+    trilha = {k: _pessoa_com_silhueta(_duas_pernas) for k in range(9)}
+    assert roupa.cobertas(trilha) == {}
+
+
+def test_manto_tira_as_pernas_das_medidas_e_da_o_motivo():
+    trilha = {k: _pessoa_com_silhueta(_manto) for k in range(9)}
+    contagem = roupa.marcar([trilha])
+    assert contagem["perna_esq"] == contagem["perna_dir"] == 9
+    assert trilha[4]["visivel"][[25, 26, 27, 28]].max() == 0 and trilha[4]["visivel"][[11, 23, 24]].min() == 1
+    estados = confianca.estados(trilha, 256, 256)
+    assert estados[4]["perna_esq"] == ("nao_sei", ["coberta"])
+    assert estados[4]["braco_esq"] != ("nao_sei", ["coberta"])
+
+
+def test_um_quadro_solto_nao_marca_e_deitado_nao_e_julgado():
+    trilha = {k: _pessoa_com_silhueta(_duas_pernas) for k in range(9)}
+    trilha[4] = _pessoa_com_silhueta(_manto)
+    assert roupa.cobertas(trilha) == {}
+    deitado = _pessoa_com_silhueta(_manto)
+    deitado["pontos"] = deitado["pontos"][:, [1, 0, 2]]      # o corpo na horizontal da imagem
+    assert roupa.cobertas({k: deitado for k in range(9)}) == {}
+
+
+def test_atraso_do_tecido_e_recuperado_e_ruido_nao_vira_atraso():
+    t = np.arange(150) / 30
+    ombros = np.sin(2 * np.pi * 1.0 * t)
+    tecido = np.sin(2 * np.pi * 1.0 * (t - 0.2)) * 0.5
+    achado = roupa.atraso(ombros, tecido, 30)
+    assert achado is not None and achado[0] == pytest.approx(0.2, abs=0.04) and achado[1] > 0.9
+    assert roupa.atraso(ombros, np.random.default_rng(1).normal(size=150), 30) is None
+
+
+def test_atraso_zero_do_tecido_nao_vira_numero():
+    assert "não deu para medir" in roupa.frase_do_atraso((0.0, 0.9), 60)
+    assert "não deu para medir" in roupa.frase_do_atraso((1 / 60, 0.9), 60)
+    assert "não deu para medir" in roupa.frase_do_atraso(None, 60)
+    assert "0.20 s de atraso" in roupa.frase_do_atraso((0.2, 0.8), 30)
+
+
+def test_linha_da_grade_atras_da_camera_nao_risca_o_ceu():
+    class Camera:
+        def horizonte(self):
+            return np.array(((0.0, 50.0), (200.0, 50.0)))
+
+    matriz = np.array(((1.0, 0, 0), (0, 1.0, 0), (0, -0.004, 1.0)))    # quem está abaixo de y=250 fica "atrás"
+    tela = Image.new("RGB", (200, 400))
+    linha = np.stack((np.full(50, 100.0), np.linspace(60, 390, 50)), axis=1)
+    chao.desenhar(ImageDraw.Draw(tela, "RGBA"), Camera(), matriz, 1.0, [linha], 200)
+    assert not np.asarray(tela)[:40].any()
+
+
+def test_camera_que_segue_usa_a_mesma_calibracao_em_todos_os_quadros():
+    quadros = [np.zeros((1276, 720, 3), np.uint8)] * 4
+    tomada = {"nome": "andando", "de_s": 0, "ate_s": 1, "quadro_s": 0, "camera_segue": True, "juntas": False,
+              "focal_larguras": 2.25, "piso": {"a": [[2.1, 67.4, 33.3, 48.6], [69.1, 47.6, 97.2, 61.1]],
+                                               "b": [[4, 93, 40, 93], [60, 80, 96, 80]]},
+              "referencia": {"pe": [53.5, 98.0], "topo": [47.0, 44.8], "metros": 1.8}}
+    grades, relatos = chao.preparar(quadros, {"tomadas": [tomada]}, 0.0, 30.0, [])
+    assert sorted(grades) == [0, 1, 2, 3]
+    assert all(np.array_equal(m, np.eye(3)) for _, m in grades.values())
+    assert "lado_do_piso_m" not in relatos[0] and "camera_segue" in relatos[0]

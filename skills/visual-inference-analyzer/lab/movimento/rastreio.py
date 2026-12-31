@@ -85,8 +85,13 @@ class Modelo:
             visivel = 1 / (1 + np.exp(-bruto[:33, 3]))
             lateral = 0.0
         pontos = p[:, :2] @ m.T + t
-        return {"pontos": pontos, "mundo": mundo.astype(float), "presenca": pres,
-                "visivel": visivel, "lateral": lateral}
+        resultado = {"pontos": pontos, "mundo": mundo.astype(float), "presenca": pres,
+                     "visivel": visivel, "lateral": lateral}
+        if self.tipo == "corpo" and "Identity_2" in saida:
+            # silhueta no recorte, com o mapa recorte → imagem (ver roupa.py)
+            logito = np.clip(saida["Identity_2"][0, ..., 0], -30, 30)
+            resultado["silhueta"] = ((255 / (1 + np.exp(-logito))).astype(np.uint8), m, t)
+        return resultado
 
     def proxima_regiao(self, r):
         """Centro, lado e ângulo do recorte do quadro seguinte, a partir do resultado atual."""

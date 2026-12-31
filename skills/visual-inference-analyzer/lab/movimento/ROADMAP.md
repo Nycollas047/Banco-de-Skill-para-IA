@@ -24,7 +24,7 @@ Estados: **feito**, **feito em parte**, **não começou**.
 | 0b. Ambiente de pose | modelo de corpo em CPU | feito | roda; custos abaixo |
 | 1. Viabilidade do corpo | clipe de pessoa e personagem de jogo | feito em parte | pessoa (32 s, celular): acompanha de pé, correndo, andando e no chão, conferido a olho. Dark Souls III: reprovado para ângulos |
 | 1b. Mão filmada | mesmo gesto, câmera parada e em movimento | não começou | |
-| 1c. Roupa | mesmo movimento com roupa justa e larga | não começou | |
+| 1c. Roupa | mesmo movimento com roupa justa e larga | não começou | perna coberta já é marcada (etapa 5); a comparação justa × larga precisa de vídeo novo |
 | 2. Correções | tempo, repetidos, cortes, câmera | feito em parte | repetidos e tempo real tratados; câmera e cortes não |
 | 3. Corpo genérico | limites de juntas | não começou | |
 | 3a. Saída visual | vídeo, folha, dados, esfera | feito em parte | mão aprovada a olho; corpo ainda não |
@@ -250,11 +250,22 @@ Feito, em teste: várias pessoas e cortes, modelo de pontos comparado às cegas,
    falta o usuário avaliar.
 3. **Contato**: pé ou mão apoiado no chão ou na mesa. Primeira versão feita (`contato.py`); falta o usuário avaliar.
 4. **Câmera e tomadas**: demais cenas e lente. Trechos de câmera, lente, vídeo em pé e chão com câmera inclinada feitos.
-5. **Roupa e acessórios** (prioridade alta).
+5. **Roupa e acessórios** (prioridade alta). Primeira versão feita (`roupa.py`): perna coberta e trilha do tecido.
+   Aberto: braço sob manto, escudo e arma, cabelo, roupa justa × larga; falta o usuário avaliar.
 6. **Curvas de um salto**: ângulos, velocidade, preparação, voo e queda. Primeira versão feita (`curvas.py`); falta o usuário avaliar.
 7. **Descritor genérico → Minecraft → comparar.**
 8. **Outros estilos**: multidão (primeira versão feita), primeira pessoa, anime.
 9. **Entrar na VIA**: só com testes aprovados e o OK do usuário.
+
+**Depois da etapa 8** (pedido do usuário): caça aos bugs, calibragem e problemas de observação usando a própria VIA,
+incluindo como o membro se encaixa no corpo quando o sistema não o detecta. Já anotado para essa rodada:
+
+- troca de brilho (DLSS ligando) é contada como corte e parte a pessoa em duas trilhas;
+- câmera que gira em volta da luta aparece como "parada";
+- na luta, a identidade passa do chefe para o cavaleiro;
+- frente e costas trocam em parte dos quadros; braços somem atrás de ombreira e escudo;
+- a cabeça é corrigida em profundidade em quase todo quadro visto de costas;
+- pé mostra 0,00 m no alto do salto; pessoa deitada flutua na vista de lado.
 
 Material que ajuda (gravado pelo usuário): trecho curto, câmera parada, pés no quadro, de frente e de lado (etapas 3 e 6);
 o mesmo movimento com roupa justa e larga (etapa 5). Pendências antigas que seguem valendo: definir os números de

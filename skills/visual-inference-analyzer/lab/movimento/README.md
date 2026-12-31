@@ -14,6 +14,7 @@ movimento.py (comando)
 varios.py (comando, várias pessoas e vídeo com cortes)
   ├─ detector.py   acha pessoas: YOLOX (padrão) ou o detector do MediaPipe (--detector mediapipe)
   ├─ rastreio.py   segue cada uma com o modelo de corpo
+  ├─ roupa.py      silhueta do próprio modelo de pontos → perna coberta e trilha do tecido
   └─ saida.py      vídeo de análise + folha; JSON por pessoa
 ```
 
@@ -121,6 +122,38 @@ O total retirado sai no terminal e em `varios_dados.json` (`retirado`). Troca de
 muitos quadros seguidos continuam possíveis. O gráfico, as faixas e as vistas acompanham uma pessoa por tomada (a mais
 medida no chão).
 
+## Roupa e acessórios (`roupa.py`)
+
+```
+modelo de pontos ─┬─ 33 pontos ─────────────→ esqueleto ─→ confiança → contato → alturas
+                  └─ máscara da pessoa ─┬─→ perna coberta? (tira joelho e pé das medidas)
+                                        └─→ trilha do tecido (largura e quanto sai do eixo), separada do esqueleto
+```
+
+- **Perna coberta**: a silhueta no joelho **e** no meio da canela é larga demais para uma perna, com tronco e coxa
+  pendendo para baixo. Joelho, tornozelo, calcanhar e ponta viram `nao_sei` (`coberta`); o manequim sai cinza. A marca
+  não diz a causa: capa, calça larga com as pernas juntas ou outra pessoa encostada dão no mesmo.
+- **Trilha do tecido**: no vídeo, contorno roxo em quem tem perna coberta; em `roupa_P*.png`, largura abaixo do
+  quadril e quanto o centro sai do eixo do corpo. O atraso em relação aos ombros só vira número a partir de 2 quadros.
+- **Não faz:** não detecta braço sob manto, não trata escudo nem arma, não mede cabelo, não julga quem está deitado,
+  sentado ou com a perna levantada, e não estima a junta escondida.
+
+**Testado e rejeitado:** estimar a junta escondida pelo comprimento dos ossos. Escondendo juntas visíveis e comparando
+com o próprio detector, o erro mediano do joelho foi 0,31 tronco na sala e 0,25 no cavaleiro, contra 0,06 de um ponto
+proporcional na reta quadril–tornozelo (cotovelo: 0,14 a 0,25 contra 0,05 a 0,11).
+
+Quadros-pessoa marcados (perna esquerda / direita), conferidos a olho por amostra:
+
+| Trecho | Marcados | Leitura |
+| --- | --- | --- |
+| Cavaleiro andando (Dark Souls) | 0 / 0 de 327 | sem falso alarme |
+| Luta com chefe de manto (Dark Souls) | 153 / 146 de 268 | o chefe é marcado; mistura com o cavaleiro em parte dos quadros |
+| Sala, em pé | 6 / 0 de 340 | poucos falsos alarmes |
+| Sala, deitado | 0 / 0 de 193 | não julga |
+| Cruzamento (Shibuya) | até 13 / 13 de 21 | calça larga e pessoas grudadas também marcam |
+
+Os limites foram ajustados nesses mesmos vídeos, com um único exemplo de manto: **não é validação independente**.
+
 ## Chão, horizonte e alturas (`chao.py`, `piso.py`, `juntas.py`)
 
 **A grade de perspectiva é obrigatória.** `varios.py` e `revisor.py montar` se recusam a rodar sem `--chao`, para
@@ -132,7 +165,9 @@ Três formas de calibrar:
 - **Câmera nivelada** (`linhas`): retas paralelas e verticais; ver `tomadas/parkour_mesa.json`.
 - **Câmera inclinada** (`piso`): duas ou mais juntas do piso em cada uma das duas direções, mais uma pessoa em pé de
   altura informada (`"pessoa": true` mede a proporção do tronco nela). Saem lente, inclinação, altura da câmera e o
-  lado do ladrilho, que serve de conferência; ver `tomadas/sala_s24.json`.
+  lado do ladrilho, que serve de conferência; ver `tomadas/sala_s24.json`. Com `"juntas": false` as retas dão só a
+  direção (bordas de corredor não são juntas). Com `"camera_segue": true`, a câmera anda junto com a pessoa: a mesma
+  calibração vale em todo quadro e a grade fica presa à câmera; ver `tomadas/darksouls.json`.
 - **Multidão** (`pessoas`): caixas de gente em pé e de corpo inteiro num quadro dão o horizonte e a altura da câmera,
   supondo pessoa mediana de 1,65 m. Com faixa de pedestre entram as listras (`piso`) e a lente sai delas; sem listras
   marcadas, informe `focal_larguras` e a grade segue a câmera, não o piso. `"pe_no_chao": true` tira a distância do pé

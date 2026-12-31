@@ -259,8 +259,12 @@ def linhas_da_grade(camera, passo=0.5, meia_largura=6.0, perto=0.8, longe=14.0):
 def desenhar(d, camera, matriz, escala, linhas, largura_tela):
     """Grade e horizonte no quadro atual. `escala` leva pixels do vídeo à tela."""
     for linha in linhas:
+        # ponto que, no quadro atual, ficou atrás da câmera (peso <= 0) riscaria o céu: a linha é cortada ali
+        frente = np.asarray(linha, float) @ matriz[2, :2] + matriz[2, 2] > 0.2
         q = transferir(matriz, linha) * escala
-        d.line([tuple(map(float, p)) for p in q], fill=(90, 235, 255, 95), width=1)
+        for trecho in np.split(np.arange(len(q)), np.flatnonzero(np.diff(frente.astype(np.int8))) + 1):
+            if len(trecho) > 1 and frente[trecho[0]]:
+                d.line([tuple(map(float, p)) for p in q[trecho]], fill=(90, 235, 255, 95), width=1)
     a, b = transferir(matriz, camera.horizonte()) * escala
     u = (b - a) / max(b[0] - a[0], 1e-6)
     d.line([tuple(a - u * (a[0])), tuple(a + u * (largura_tela - a[0]))], fill=(255, 225, 60, 230), width=2)
@@ -365,7 +369,13 @@ def preparar(quadros, especificacao, inicio_s, fps, trilhas):
             camera, relato = calibrar(quadros[ref], t)
             ligacao = np.eye(3)
         prontas[i] = (camera, ref)
-        matrizes, erros = acompanhar(quadros, ref, de, ate, camera, caixas)
+        if t.get("camera_segue"):
+            # A câmera anda junto com a pessoa, na mesma altura e inclinação: a calibração vale direto em cada
+            # quadro. Acompanhar o piso aqui faria as alturas serem calculadas da posição onde a câmera já não está.
+            matrizes, erros = {k: np.eye(3) for k in range(de, ate + 1)}, {}
+            relato["camera_segue"] = "declarado: grade presa à câmera, não aos ladrilhos; distância vale por quadro"
+        else:
+            matrizes, erros = acompanhar(quadros, ref, de, ate, camera, caixas)
         for k, m in matrizes.items():
             saida[k] = (camera, m @ ligacao)
         px = [e["px"] for e in erros.values() if e["px"] is not None]

@@ -86,7 +86,9 @@ class CameraInclinada:
     def linhas(self, passo=0.5, longe=10.0):
         origem = -self.h * self.n
         passo = self.ladrilho or passo                        # com o piso medido, a grade cai sobre as juntas
-        longe = min(longe, 6.0)                               # mais longe as linhas viram borrão
+        # mais longe as linhas viram borrão; com lente fechada o chão visível começa longe, e o limite acompanha
+        perto = self.distancia(np.array([self.c[0], self.alt], float))
+        longe = min(longe, max(6.0, 3 * perto) if perto else 6.0)
         t = np.linspace(-12, 12, 481)[:, None]
         saida = []
         for eixo, outro, fase in ((self.e1, self.e2, self.deslocamento[0]), (self.e2, self.e1, self.deslocamento[1])):
@@ -261,7 +263,7 @@ def calibrar(largura, altura, marcas):
     if sem_giro:
         suposto += "; câmera sem giro"
     camera = CameraInclinada(largura, altura, f, np.stack((e1, e2, n), 1), h)
-    if fugas is not None:
+    if fugas is not None and marcas.get("juntas", True):   # "juntas": false = as retas só dão a direção
         camera.ladrilho, camera.deslocamento = _juntas(camera, piso, pct)
     relato = {"modelo": "câmera inclinada", "focal_larguras": round(f / largura, 2),
               "focal_equivalente_mm": round(float(43.27 * f / np.hypot(largura, altura))),

@@ -62,6 +62,9 @@ def estados(trilha, largura, altura, segunda=None):
             if fora:
                 saida[k][nome] = ("nao_sei", ["fora do quadro"])
                 continue
+            if nome in r.get("coberta", ()):
+                saida[k][nome] = ("nao_sei", ["coberta"])
+                continue
             if min(r["visivel"][b], r["visivel"][c]) < 0.5:
                 saida[k][nome] = ("nao_sei", ["encoberto"])
                 continue

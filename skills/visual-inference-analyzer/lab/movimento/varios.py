@@ -22,6 +22,7 @@ import contato
 import curvas
 import enquadramento as enq
 import limpeza
+import roupa
 import malha
 import medidas as md
 import rastreio
@@ -395,6 +396,7 @@ def desenhista_volumes(quadros, trilhas, recusas, cada, medicao=None, montar=vol
         tridimensional.append(liso)
 
     grades, relatos, medidas = medicao or ({}, [], {})
+    com_tecido = [i for i, t in enumerate(trilhas) if sum("coberta" in r for r in t.values()) > len(t) / 4]
     intervalos = [r["quadros"] for r in relatos if "quadros" in r]
     linhas = {}                                          # as linhas da grade, por câmera
     foco = principais(trilhas, corte if corte is not None else [False] * len(quadros), w, h, medidas)
@@ -435,6 +437,9 @@ def desenhista_volumes(quadros, trilhas, recusas, cada, medicao=None, montar=vol
             altura = enq.altura_vista(visto, t[k]["pontos"])
             presentes.append((altura, i, montar(tridimensional[i][k] * escala, visto, dentro),
                               enq.plano(visto, altura, ALTURA_ESTIMADO)))
+        for i in com_tecido:
+            if k in trilhas[i] and "silhueta" in trilhas[i][k]:
+                roupa.contorno(d, trilhas[i][k], tamanho, escala)
         presentes.sort(key=lambda x: x[0])
         volumes.pintar(d, [p for _, _, p, _ in presentes], lambda pontos: pontos.copy())
         for _, i, _, nome_plano in presentes:
@@ -502,6 +507,7 @@ def desenhista_volumes(quadros, trilhas, recusas, cada, medicao=None, montar=vol
         ImageDraw.Draw(tela).text((10, base_y + graf_h + faixa_h + 12),
                                   "amarelo: tronco · azul: esquerda · rosa: direita · cinza: não visto"
                                   + (" · !: baixa confiança" if estados else "") + (" · anel: parado" if contatos else "")
+                                  + (" · roxo: silhueta de quem está com perna coberta" if com_tecido else "")
                                   + " · fundo estimado", fill=(190, 195, 210), font=pequena)
         return tela
 
@@ -607,7 +613,16 @@ def main(argv=None):
     trilhas, limpos = limpeza.limpar(trilhas, VIDA_MINIMA)
     if any(limpos.values()):
         print("  retirado antes de medir:", limpos)
+    cobertas = roupa.marcar(trilhas)
+    if cobertas["perna_esq"] or cobertas["perna_dir"]:
+        print(f"  perna coberta (não entra como medida): esquerda em {cobertas['perna_esq']}, direita em "
+              f"{cobertas['perna_dir']} de {cobertas['quadros_pessoa']} quadros-pessoa")
     camera_trechos = camera.trechos(camera.deslocamentos(quadros, trilhas, corte), fps, corte)
+    for t in especificacao.get("tomadas", []):                # câmera que segue: o fluxo a lê como "parada"
+        if t.get("camera_segue"):
+            for x in camera_trechos:
+                if t["de_s"] <= a.de + (x["de_q"] + x["ate_q"]) / 2 / fps <= t["ate_s"]:
+                    x["camera"] = "segue a pessoa (declarado)"
     segundas = [None] * len(trilhas)
     if not a.sem_segunda_opiniao:
         outro = "full" if a.pontos == "heavy" else "heavy"
@@ -623,6 +638,10 @@ def main(argv=None):
                                     "serve_para_velocidade": confianca.para_velocidade(estados[i], k, n)}
                                 for n, (e, m) in estados[i][k].items()})
                   for k in sorted(t)]
+        for linha in linhas:
+            r = t[linha["q"]]
+            if "coberta" in r:
+                linha["coberta"] = sorted(r["coberta"])
         pessoas.append({"id": i + 1, "de_q": linhas[0]["q"], "ate_q": linhas[-1]["q"],
                         "altura_px_mediana": int(np.median([x["altura_px"] for x in linhas])),
                         "fracao_estimado": round(float(np.mean([x["estado"] == "estimado" for x in linhas])), 2),
@@ -638,7 +657,7 @@ def main(argv=None):
         (destino / "varios_dados.json").write_text(json.dumps(
             {"quadros": len(quadros), "fps": round(fps, 3), "inicio_s": a.de, "tamanho_lido": [w, h],
              "cortes": [k for k, c in enumerate(corte) if c], "recusas_na_deteccao": motivos,
-             "camera": camera_trechos, "retirado": limpos,
+             "camera": camera_trechos, "retirado": limpos, "cobertas": cobertas,
              "pessoas": pessoas}, ensure_ascii=False), encoding="utf-8")
     medicao = medir_chao(quadros, trilhas, especificacao, a.de, fps)
     superficies = contato.superficies_marcadas(especificacao, w, h)
@@ -679,6 +698,9 @@ def main(argv=None):
     saida.gravar_video(destino / "varios_analise.mp4", desenhar, len(quadros), fps)
     saida.folha(destino / "varios_folha.png", desenhar,
                 [int(x) for x in np.linspace(0, len(quadros) - 1, 16)])
+    for i, t in enumerate(trilhas):
+        if sum("coberta" in r for r in t.values()) > len(t) / 4:
+            roupa.grafico(roupa.series(t, len(quadros)), fps, f"Tecido · P{i + 1}").save(destino / f"roupa_P{i + 1}.png")
     print(f"{len(pessoas)} trilhas, {sum(corte)} quadros de corte, recusas: {motivos}")
     for p in pessoas:
         print(f"  P{p['id']}: q{p['de_q']}-{p['ate_q']} altura {p['altura_px_mediana']} px "
