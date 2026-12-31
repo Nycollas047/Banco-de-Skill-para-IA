@@ -98,6 +98,12 @@ No vídeo, `!` laranja no cotovelo ou joelho = baixa confiança; a faixa embaixo
 `estado`, `motivos` e `serve_para_velocidade` (o quadro e os dois vizinhos estimados). O outro modelo de pontos roda
 junto para o sinal "modelos discordam"; `--sem-segunda-opiniao` desliga.
 
+## Contato (`contato.py`)
+
+No vídeo, anel azul = apoiado, anel amarelo = parado sem superfície conhecida; a segunda faixa mostra pés e mãos da
+maior pessoa. No JSON, cada quadro traz `contatos`. Superfícies vêm de `superficies` na tomada (polígono em % do
+quadro de referência da calibração). Sem `--chao`, só existe `parado`.
+
 ## Chão, horizonte e alturas (`chao.py`)
 
 Como as partes se encaixam:

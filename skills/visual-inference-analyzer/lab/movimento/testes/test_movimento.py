@@ -14,6 +14,7 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import chao  # noqa: E402
 import confianca  # noqa: E402
+import contato  # noqa: E402
 import malha  # noqa: E402
 import medidas as md  # noqa: E402
 import movimento as mv  # noqa: E402
@@ -568,3 +569,48 @@ def test_osso_que_muda_de_tamanho_e_modelos_que_discordam():
     est = _estados(t, segunda=outro)
     assert est[2]["braco_esq"][1] == ["comprimento"]
     assert est[5]["braco_dir"][1] == ["modelos discordam"]
+
+
+def _cena_com_camera(n=10, pe_anda=0):
+    """Textura que desliza 3 px por quadro e uma pessoa colada nela; `pe_anda` move o pé esquerdo por conta própria."""
+    ruido = np.random.default_rng(1).integers(0, 255, (90, 120), np.uint8)
+    fundo = np.asarray(Image.fromarray(ruido).resize((480, 360), Image.BICUBIC))
+    quadros = [np.repeat(np.roll(fundo, 3 * k, axis=1)[..., None], 3, axis=2) for k in range(n)]
+    trilha = {}
+    for k in range(n):
+        r = _andando(1)[0]
+        r["pontos"] = r["pontos"] + (60 + 3 * k, 0)
+        for i in (29, 31):
+            r["pontos"][i] = (200 + 3 * k + pe_anda * k, 300)
+        for i in (30, 32):
+            r["pontos"][i] = (120 + 3 * k, 300)
+        for i, j in ((17, 15), (19, 15), (18, 16), (20, 16)):
+            r["pontos"][i] = r["pontos"][j]
+        trilha[k] = r
+    return quadros, trilha
+
+
+def test_pe_que_anda_com_a_camera_esta_parado_e_pe_que_se_move_esta_solto():
+    quadros, t = _cena_com_camera(pe_anda=12)
+    membros = [confianca.estados(t, 480, 360)]
+    est = contato.estados(quadros, [t], membros)[0]
+    assert est[5]["pé D"] == ("parado", None)
+    assert est[5]["pé E"] == ("solto", None)
+
+
+def test_parada_curta_demais_nao_conta_e_membro_encoberto_e_nao_sei():
+    d = {k: {"pé E": (0.02 if 3 <= k <= 4 else 0.5, 1.0 if 3 <= k <= 4 else 30.0)} for k in range(1, 10)}
+    assert contato.parados(d, {k: None for k in range(10)}, "pé E")[0] == set()
+    quadros, t = _cena_com_camera()
+    t[5]["visivel"][27] = 0.1
+    est = contato.estados(quadros, [t], [confianca.estados(t, 480, 360)])[0]
+    assert est[5]["pé E"] == ("nao_sei", None)
+
+
+def test_superficie_marcada_vem_antes_do_chao_e_sem_calibracao_nao_ha_nome():
+    grade = (None, np.eye(3))
+    mesa = [("mesa", np.array([[0, 0], [10, 0], [10, 10], [0, 10]], float))]
+    assert contato.superficie(np.array([5.0, 5.0]), grade, mesa, 0.7) == "mesa"
+    assert contato.superficie(np.array([50.0, 5.0]), grade, mesa, 0.1) == "chão"
+    assert contato.superficie(np.array([50.0, 5.0]), grade, mesa, 0.9) is None
+    assert contato.superficie(np.array([5.0, 5.0]), None, mesa, 0.0) is None

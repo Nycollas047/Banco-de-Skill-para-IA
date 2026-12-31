@@ -7,6 +7,7 @@
    "de_s": 403.505,
    "ate_s": 405.607,
    "quadro_s": 404.507,
+   "superficies": [{"nome": "mesa", "poligono": [[35.5, 52.0], [64.0, 52.0], [64.0, 57.5], [35.5, 57.5]]}],
    "focal_larguras": 0.81,
    "linhas": {
     "x": [

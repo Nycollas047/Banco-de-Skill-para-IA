@@ -172,6 +172,18 @@ Contra os 68 membros já julgados por um agente (não pelo usuário): 6 dos 7 er
 cautelosa: cerca de um terço dos acertos fica de fora. Amostra pequena, um vídeo; os limites não foram validados em outro.
 As trocas de perna da mulher andando (q586-593) foram conferidas a olho.
 
+## Contato (etapa 3, primeira versão)
+
+Pé ou mão: `apoiado` (parado e com superfície: mesa marcada ou chão calibrado), `parado` (superfície não
+identificada; é só candidato a apoio), `solto` ou `nao_sei`. "Parado" é medido contra o que está logo abaixo da
+ponta (fluxo óptico fora do corpo), em trechos de 4 quadros ou mais.
+
+Contra uma anotação do assistente, a olho, feita antes do detector (`gabaritos/parkour_398-418/contato.json`):
+mãos apoiadas achadas em 19 de 19 quadros, alarme falso em 5 de 17; pés em 6 de 8, alarme falso em 3 de 10. Os
+8 falsos saíram como `parado`, nenhum como `apoiado` (mão ou pé quase imóvel no ar). O contorno da mesa foi
+subido 1,5% depois de ver os nós dos dedos caírem acima dele, então os nomes "mesa" não são teste independente.
+Um vídeo só; sem conferência do usuário.
+
 ## Próximas etapas
 
 ```
@@ -183,7 +195,7 @@ Feito, em teste: várias pessoas e cortes, modelo de pontos comparado às cegas,
 1. **Chão e horizonte**: grade e altura de pés e quadril. Primeira versão feita; falta o usuário avaliar.
 2. **Confiança por braço e perna**: troca de lados e pulos estranhos. Primeira versão feita (`confianca.py`);
    falta o usuário avaliar.
-3. **Contato**: pé ou mão apoiado no chão ou na mesa.
+3. **Contato**: pé ou mão apoiado no chão ou na mesa. Primeira versão feita (`contato.py`); falta o usuário avaliar.
 4. **Câmera e tomadas**: demais cenas e lente ultra-angular.
 5. **Roupa e acessórios** (prioridade alta).
 6. **Curvas de um salto**: ângulos, velocidade, preparação, voo e queda.

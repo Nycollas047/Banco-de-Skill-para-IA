@@ -17,6 +17,7 @@ from PIL import Image, ImageDraw
 
 import chao
 import confianca
+import contato
 import enquadramento as enq
 import malha
 import medidas as md
@@ -268,7 +269,8 @@ def segunda_opiniao(quadros, trilhas, modelo):
             for t in trilhas]
 
 
-def desenhista_volumes(quadros, trilhas, recusas, cada, medicao=None, montar=volumes.corpo, estados=None):
+def desenhista_volumes(quadros, trilhas, recusas, cada, medicao=None, montar=volumes.corpo, estados=None,
+                       contatos=None):
     """Vídeo com o corpo em blocos (ou a malha humana) por cima e, embaixo, a pessoa maior vista de lado e de cima."""
     h, w = quadros[0].shape[:2]
     escala = 1280 / max(w, h)
@@ -297,14 +299,16 @@ def desenhista_volumes(quadros, trilhas, recusas, cada, medicao=None, montar=vol
                 pe = pe_mais_baixo(partes)
                 serie[k] = (partes["quadril"][0] if "quadril" in partes else None, pe[0] if pe else None)
 
-    da_maior = {}                                        # estado dos membros da maior pessoa de cada quadro
+    da_maior, apoios = {}, {}                            # da maior pessoa de cada quadro: membros e contatos
     if estados:
         for k in range(len(quadros)):
             vivos = [(enq.altura_vista(volumes.vistos(t[k], w, h), t[k]["pontos"]), i)
                      for i, t in enumerate(trilhas) if k in t]
             if vivos:
                 da_maior[k] = estados[max(vivos)[1]][k]
-    faixa_h = 100 if estados else 0
+                if contatos:
+                    apoios[k] = contatos[max(vivos)[1]][k]
+    faixa_h = (100 if estados else 0) + (100 if contatos else 0)
 
     def desenhar(k):
         base = Image.fromarray(quadros[k]).resize(tamanho, Image.BILINEAR)
@@ -331,6 +335,11 @@ def desenhista_volumes(quadros, trilhas, recusas, cada, medicao=None, montar=vol
                     x, y = p[meio_]
                     d.ellipse([x - 11, y - 11, x + 11, y + 11], fill=(240, 150, 40, 255), outline=(0, 0, 0, 255))
                     d.text((x, y), "!", fill=(0, 0, 0), font=fonte, anchor="mm")
+            for nome, (indices, _) in contato.PONTAS.items():
+                if contatos and contatos[i][k][nome][0] in ("apoiado", "parado"):
+                    x, y = contato._ponto(p, indices[-1])
+                    tinta = contato.CORES[contatos[i][k][nome][0]] + (255,)
+                    d.ellipse([x - 15, y - 6, x + 15, y + 6], outline=tinta, width=4)
             onde = (max(4, p[:, 0].min()), max(40, p[:, 1].min() - 30))
             d.text(onde, f"P{i + 1} · {nome_plano}", fill=cor(i), font=fonte,
                    stroke_width=2, stroke_fill=(0, 0, 0))
@@ -362,8 +371,9 @@ def desenhista_volumes(quadros, trilhas, recusas, cada, medicao=None, montar=vol
             tela.paste(chao.grafico(serie, k, tamanho[0], graf_h, tomada=tomada), (0, tamanho[1] + painel_h + 6))
         tela.paste(base, (0, 0))
         if estados:
-            tela.paste(confianca.faixa(da_maior, k, tamanho[0], faixa_h - 6, pequena),
-                       (0, tamanho[1] + painel_h + graf_h + 6))
+            tela.paste(confianca.faixa(da_maior, k, tamanho[0], 94, pequena), (0, tamanho[1] + painel_h + graf_h + 6))
+        if contatos:
+            tela.paste(contato.faixa(apoios, k, tamanho[0], 94, pequena), (0, tamanho[1] + painel_h + graf_h + 106))
         maior = presentes[-1][2] if presentes else None
         quem = f"P{presentes[-1][1] + 1} ({presentes[-1][3]})" if presentes else ""
         tela.paste(volumes.vista(maior, "lado", meio_w - 3, painel_h, f"{quem} de lado · câmera à esquerda",
@@ -372,9 +382,9 @@ def desenhista_volumes(quadros, trilhas, recusas, cada, medicao=None, montar=vol
         tela.paste(volumes.vista(maior, "cima", meio_w - 3, painel_h, f"{quem} de cima · câmera embaixo"),
                    (meio_w + 3, tamanho[1] + 6))
         ImageDraw.Draw(tela).text((10, tamanho[1] + painel_h + graf_h + faixa_h + 12),
-                                  "amarelo: tronco e cabeça · azul: lado esquerdo · rosa: lado direito · "
-                                  "arame cinza: não visto" + (" · laranja: baixa confiança" if estados else "") +
-                                  " · profundidade estimada", fill=(190, 195, 210), font=pequena)
+                                  "amarelo: tronco · azul: esquerda · rosa: direita · cinza: não visto"
+                                  + (" · !: baixa confiança" if estados else "") + (" · anel: parado" if contatos else "")
+                                  + " · fundo estimado", fill=(190, 195, 210), font=pequena)
         return tela
 
     return desenhar
@@ -472,19 +482,27 @@ def main(argv=None):
 
     destino = Path(a.saida)
     destino.mkdir(parents=True, exist_ok=True)
-    (destino / "varios_dados.json").write_text(json.dumps(
-        {"quadros": len(quadros), "fps": round(fps, 3), "tamanho_lido": [w, h],
-         "cortes": [k for k, c in enumerate(corte) if c], "recusas_na_deteccao": motivos,
-         "pessoas": pessoas}, ensure_ascii=False), encoding="utf-8")
-    medicao = None
+
+    def gravar_dados():
+        (destino / "varios_dados.json").write_text(json.dumps(
+            {"quadros": len(quadros), "fps": round(fps, 3), "tamanho_lido": [w, h],
+             "cortes": [k for k, c in enumerate(corte) if c], "recusas_na_deteccao": motivos,
+             "pessoas": pessoas}, ensure_ascii=False), encoding="utf-8")
+    medicao, superficies = None, []
     if a.chao:
         especificacao = json.loads(Path(a.chao).read_text(encoding="utf-8"))
         medicao = medir_chao(quadros, trilhas, especificacao, a.de, fps)
+        superficies = contato.superficies_marcadas(especificacao, w, h)
         for relato in medicao[1]:
             print("  chão:", relato)
+    contatos = contato.estados(quadros, trilhas, estados, medicao, superficies)
+    for pessoa, por_quadro in zip(pessoas, contatos):
+        for linha in pessoa["quadros"]:
+            linha["contatos"] = {n: {"estado": e, "superficie": s} for n, (e, s) in por_quadro[linha["q"]].items()}
+    gravar_dados()
     if a.desenho in ("volumes", "malha"):
         montar = malha.Molde(a.modelos).corpo if a.desenho == "malha" else volumes.corpo
-        desenhar = desenhista_volumes(quadros, trilhas, recusas, a.cada, medicao, montar, estados)
+        desenhar = desenhista_volumes(quadros, trilhas, recusas, a.cada, medicao, montar, estados, contatos)
     else:
         desenhar = desenhista(quadros, trilhas, recusas, a.cada)
     saida.gravar_video(destino / "varios_analise.mp4", desenhar, len(quadros), fps)
