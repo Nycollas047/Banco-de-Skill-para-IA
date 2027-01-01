@@ -36,6 +36,11 @@ SOLTOS = {"ombros": (I[11], I[12]), "quadris": (I[23], I[24]), "pescoco_e": (I[1
 S_IMAGEM, S_OSSO, S_PISO, S_ESCORREGA, S_JOELHO, S_PESCOCO = 0.015, 0.008, 0.01, 0.008, 0.015, 0.04
 S_FUNDO, S_FUNDO_JOELHO, S_TRONCO_Z, S_SUAVE = 0.12, 0.25, 0.15, 0.015
 SOLA = 0.02          # altura do ponto do pé apoiado (calcanhar ou ponta) acima do piso
+# pé baixo não fica longe do quadril: na marcha o tornozelo fica a até ~0,35 m do quadril no plano do piso. De
+# frente, a câmera não vê essa distância e o resolvedor esticava a perna empurrando o tornozelo para trás. Pé alto
+# (chute, degrau alto) pode: o limite cresce 2 m por metro de altura acima de 0,25 m.
+PE_BAIXO, PE_BAIXO_ALTO, PE_BAIXO_S = 0.40, 0.25, 0.05
+S_CEGA = 0.02          # perna não vista: quanto pode passar do que a perna vista fez (joelho, altura do pé)
 
 
 def dos_33(v):
@@ -113,7 +118,7 @@ def frente_do_corpo(P):
     return f / np.maximum(np.linalg.norm(f, axis=1, keepdims=True), 1e-9)
 
 
-def _termos(raios, vistos, h, fundo_rel, z, apoio, L, P0):
+def _termos(raios, vistos, h, fundo_rel, z, apoio, L, P0, pe_baixo=True):
     """[(índices (N, K), função x (N, K) → resíduo (N,), limite de Huber ou None)]."""
     F = len(raios)
     idx = lambda k, j, c: np.asarray(k) * J * 3 + np.asarray(j) * 3 + c
@@ -177,6 +182,39 @@ def _termos(raios, vistos, h, fundo_rel, z, apoio, L, P0):
         junta(np.stack([idx(k, lado[q], c) for q in ("ponta", "calcanhar") for c in (0, 2)], 1),
               lambda x, u=fx, w=fz: np.minimum((x[:, 0] - x[:, 2]) * u + (x[:, 1] - x[:, 3]) * w - 0.05, 0.0)
               / S_PISO)
+
+    # perna não vista não faz mais do que a vista fez: joelho não dobra mais nem pé sobe mais do que nos
+    # quadros em que a perna é vista. Sem isto, com as pernas fora do quadro (um terço do vídeo da garagem) o
+    # resolvedor inventava joelho a 98° e tornozelo a 50 cm do chão numa caminhada.
+    for lado in LADOS.values():
+        q, t = lado["quadril"], lado["tornozelo"]
+        vista = (vistos[:, t] > 0) & (vistos[:, q] > 0)
+        cega = ~vista
+        if vista.sum() >= 15 and cega.any():
+            k = np.nonzero(cega)[0]
+            ind = np.stack([idx(k, q, c) for c in range(3)] + [idx(k, t, c) for c in range(3)], 1)
+            P_v = P0[vista]
+            d_min = float(np.percentile(np.linalg.norm(P_v[:, q] - P_v[:, t], axis=1), 5)) - 0.02
+            y_max = float(np.percentile(P_v[:, t, 1], 95)) + 0.03
+
+            def dentro_do_visto(x, d=d_min, y=y_max):
+                perna = np.linalg.norm(x[:, :3] - x[:, 3:], axis=1)
+                return np.maximum(d - perna, 0.0) / S_CEGA + np.maximum(x[:, 4] - y, 0.0) / S_CEGA
+            junta(ind, dentro_do_visto)
+
+    # pé no balanço (sem apoio) fica perto do quadril no plano do piso; ver PE_BAIXO
+    if pe_baixo:
+        for lado, coluna in zip(LADOS.values(), (0, 1)):
+            k = np.nonzero(~apoio[:, coluna])[0]
+            if not len(k):
+                continue
+            q, t = lado["quadril"], lado["tornozelo"]
+            ind = np.stack([idx(k, q, c) for c in (0, 2)] + [idx(k, t, 0), idx(k, t, 1), idx(k, t, 2)], 1)
+
+            def longe(x):
+                d = np.hypot(x[:, 2] - x[:, 0], x[:, 4] - x[:, 1])
+                return np.maximum(d - (PE_BAIXO + 2.0 * np.maximum(x[:, 3] - PE_BAIXO_ALTO, 0.0)), 0.0) / PE_BAIXO_S
+            junta(ind, longe)
 
     # suavidade: a velocidade muda pouco de um quadro para o outro
     if F > 2:
@@ -249,7 +287,7 @@ def _resolver_banda(H, g, amortece):
     return x
 
 
-def resolver(raios, vistos, h, fundo_rel, z, apoio, iteracoes=40, ossos=None):
+def resolver(raios, vistos, h, fundo_rel, z, apoio, iteracoes=40, ossos=None, pe_baixo=True):
     """(F, J, 3) em metros (direita, acima do piso, para longe), os comprimentos de osso usados e em quantos
     quadros de pessoa parada eles foram medidos (0 = não houve; ver `comprimentos`).
 
@@ -260,7 +298,7 @@ def resolver(raios, vistos, h, fundo_rel, z, apoio, iteracoes=40, ossos=None):
     F = len(raios)
     P0 = inicial(raios, fundo_rel, z, h)
     L, calibrados = (ossos, 0) if ossos else comprimentos(raios, vistos, z, apoio)
-    termos = _termos(raios, vistos, h, fundo_rel, z, apoio, L, P0)
+    termos = _termos(raios, vistos, h, fundo_rel, z, apoio, L, P0, pe_baixo)
     x, amortece = P0.reshape(-1).copy(), 1.0
     custo = _custo(x, termos)
     for _ in range(iteracoes):
@@ -350,8 +388,12 @@ def fundo_no_piso(fundo_px, fator, z, f_px):
     return longe - longe[:, quadris].mean(1, keepdims=True)
 
 
-def entrada(pasta, pessoa=1):
-    """Junta o que o varios.py gravou: raios, pesos, câmera, profundidade, distância e contatos de uma pessoa."""
+def entrada(pasta, pessoa=1, estavel=True):
+    """Junta o que o varios.py gravou: raios, pesos, câmera, profundidade, distância e contatos de uma pessoa.
+
+    Com `estavel` (padrão), o rastreio passa antes por `estabilidade`: a confiança vira peso contínuo sem piscar e
+    os raios, a profundidade do modelo e o 3D dele são alisados no tempo. Sem isso, o corte em 0,5 fazia o punho
+    entrar e sair da conta a cada quadro e a orientação do osso pulava junto (ver `estabilidade.py`)."""
     import json
     from pathlib import Path
     pasta = Path(pasta)
@@ -366,22 +408,32 @@ def entrada(pasta, pessoa=1):
         raise SystemExit("a trilha tem buracos: rode num trecho contínuo")
     if float(npz[chave + "camera_mexeu_px"]) > 80.0:              # tremor de mão passa: a grade o desfaz
         raise SystemExit("a câmera se mexe neste trecho; o pós-processamento só vale para câmera parada")
-    raios, mundo = npz[chave + "raios"], nivelar_modelo(npz[chave + "mundo"], npz[chave + "base"])
     vis, dentro = npz[chave + "visivel"], npz[chave + "dentro"]
-    peso = np.where((vis >= 0.5) & dentro, vis, 0.0)
+    if estavel:
+        import estabilidade
+        peso = estabilidade.pesos_estaveis(vis, dentro)
+        raios = estabilidade.suavizar_serie(npz[chave + "raios"], peso)
+        fundo_px = estabilidade.suavizar_serie(npz[chave + "fundo_px"][..., None], peso)[..., 0]
+        mundo = estabilidade.suavizar_serie(npz[chave + "mundo"], peso)
+    else:
+        peso = np.where((vis >= 0.5) & dentro, vis, 0.0)
+        raios, fundo_px, mundo = npz[chave + "raios"], npz[chave + "fundo_px"], npz[chave + "mundo"]
+    mundo = nivelar_modelo(mundo, npz[chave + "base"])
     z = np.array([linhas[int(k)].get("chao", {}).get("distancia_m", np.nan) for k in q], float)
     if not np.isfinite(z).any():
         raise SystemExit("nenhum quadro tem distância pelo piso")
     z = np.interp(np.arange(len(z)), np.nonzero(np.isfinite(z))[0], z[np.isfinite(z)])
+    if estavel:
+        import estabilidade
+        z = estabilidade._savitzky(z, 5, 2)
     f_px = float(npz[chave + "focal_px"])
-    fundo = fundo_no_piso(dos_33(npz[chave + "fundo_px"][..., None])[..., 0],
-                          dos_33(npz[chave + "fator"][..., None])[..., 0], z, f_px)
+    fundo = fundo_no_piso(dos_33(fundo_px[..., None])[..., 0], dos_33(npz[chave + "fator"][..., None])[..., 0], z, f_px)
     apoio = np.array([[linhas[int(k)].get("contatos", {}).get(f"pé {s}", {}).get("estado") == "apoiado"
                        for s in "ED"] for k in q])
     pesos = dos_33(peso[..., None])[..., 0]
     return dict(q=q, fps=float(dados["fps"]), raios=dos_33(raios), vistos=pesos, h=float(npz[chave + "altura_camera"]),
                 f_px=f_px, fundo_rel=fundo, z=z, apoio=apoio, mundo=mundo,
-                visivel=vis, dentro=dentro)
+                visivel=vis, dentro=dentro, pesos33=peso, pontos_px=npz[chave + "pontos"])
 
 
 def main(argv=None):
@@ -391,6 +443,7 @@ def main(argv=None):
 
     from PIL import Image, ImageDraw
 
+    import dedos
     import esqueleto
     import malha
     import rastreio
@@ -402,8 +455,12 @@ def main(argv=None):
     a.add_argument("--saida", required=True)
     a.add_argument("--pessoa", type=int, default=1)
     a.add_argument("--modelos", default=str(Path(__file__).parent / "modelos"))
+    a.add_argument("--sem-maos", action="store_true", help="não rastrear os dedos (o BVH sai sem os ossos deles)")
+    a.add_argument("--sem-estabilidade", action="store_true",
+                   help="o rastreio cru como antes (corte de confiança em 0,5, sem alisar): só para comparar")
     a = a.parse_args(argv)
-    e = entrada(a.rodada, a.pessoa)
+    e = entrada(a.rodada, a.pessoa, estavel=not a.sem_estabilidade)
+    quadros, fps, _ = rastreio.ler_video(a.video)
     antes = inicial(e["raios"], e["fundo_rel"], e["z"], e["h"])
     depois, ossos, calibrados = resolver(e["raios"], e["vistos"], e["h"], e["fundo_rel"], e["z"], e["apoio"])
     numeros = {n: medir(P, e["raios"], e["vistos"], e["h"], e["apoio"], e["f_px"])
@@ -419,9 +476,23 @@ def main(argv=None):
     pasta = Path(a.saida)
     pasta.mkdir(parents=True, exist_ok=True)
     corpos = {"antes": para_33(antes, e["mundo"]), "depois": para_33(depois, e["mundo"])}
-    np.savez(pasta / "movimento_limpo.npz", q=e["q"], antes=antes, depois=depois, pontos33=corpos["depois"])
-    (pasta / "pos_processo.json").write_text(json.dumps(
-        {"ossos_m": ossos, "quadros_de_calibracao": calibrados, "numeros": numeros, "estimativa": True}, ensure_ascii=False, indent=1), encoding="utf-8")
+    inventado = np.zeros_like(e["vistos"], bool)
+    if not a.sem_estabilidade:
+        import estabilidade
+        inventado = estabilidade.inventado(e["pesos33"])
+        print(f"juntas inventadas (sem ver por 3 quadros ou mais): {int(inventado.sum())} junta-quadros; "
+              f"pernas: {int(inventado[:, [25, 26, 27, 28, 29, 30, 31, 32]].sum())}")
+    np.savez(pasta / "movimento_limpo.npz", q=e["q"], antes=antes, depois=depois, pontos33=corpos["depois"],
+             pesos=e["vistos"], inventado=inventado)
+    # dedos: 21 pontos por mão no recorte do punho, alisados no tempo, em dobras por dedo
+    maos, rel, dobras = None, None, None
+    if not a.sem_maos:
+        maos = dedos.ler_ou_rastrear(Path(a.rodada) / "varios_pontos.npz", quadros, e["pontos_px"], e["pesos33"],
+                                     a.modelos)
+        rel = dedos.relativos(maos)
+        dobras = dedos.angulos(rel)
+        np.savez(pasta / "maos.npz", px=maos["px"], presenca=maos["presenca"], lateral=maos["lateral"], relativos=rel,
+                 dobras=dobras)
 
     visto = (e["visivel"] >= 0.5) & e["dentro"]
     # BVH: rotações do corpo limpo no manequim padrão, com o deslocamento no piso na escala da perna dele
@@ -432,16 +503,45 @@ def main(argv=None):
     escala_perna = perna_boneco / (ossos["coxa"] + ossos["canela"])
     centro = (depois[:, QUADRIL_E] + depois[:, QUADRIL_D]) / 2
     deslocamento = (centro[:, [0, 2]] - centro[0, [0, 2]]) * escala_perna
-    rot = {}
+    rot, conferencias = {}, {}
     for nome in ("antes", "depois"):
         anterior, rot[nome] = None, []
         for k in range(len(e["q"])):
-            anterior = boneco.rotacoes(corpos[nome][k], None, anterior, 0.0)
+            # os pesos contínuos (0–1) decidem quanto cada osso segue os pontos: sem corte que pisque
+            anterior = boneco.rotacoes(corpos[nome][k], e["pesos33"][k], anterior, 0.0, resolvido=True)
             rot[nome].append(anterior)
+        if nome == "depois":
+            rot[nome] = esqueleto.suavizar_rotacoes(rot[nome])
+        # mão sem presença no quadro (ou sem rastreio) fica em repouso: None
+        dedos_q = None
+        if dobras is not None and nome == "depois":
+            dedos_q = [dobras[k] if (maos["presenca"][k] >= 0.5).any() else None for k in range(len(e["q"]))]
         esqueleto.gravar_bvh(pasta / f"andar_{nome}.bvh", boneco, rot[nome], e["fps"],
-                             deslocamento if nome == "depois" else None)
+                             deslocamento if nome == "depois" else None, dedos=dedos_q)
+        conferencias[nome] = esqueleto.conferir_bvh(pasta / f"andar_{nome}.bvh")
+        (pasta / f"conferencia_{nome}.json").write_text(json.dumps(conferencias[nome], ensure_ascii=False, indent=1),
+                                                        encoding="utf-8")
+        saltos, giros, maior = esqueleto.resumo_bvh(conferencias[nome])
+        print(f"BVH {nome}: {saltos} saltos de Euler acima de 90° (o motor interpola por eles), "
+              f"{giros} ossos girando mais de 60° em um quadro (maior {maior:.0f}°)"
+              + ("; com os 30 ossos dos dedos" if dedos_q is not None else ""))
+    relatorio = {"ossos_m": ossos, "quadros_de_calibracao": calibrados, "numeros": numeros, "estimativa": True,
+                 "estabilidade": not a.sem_estabilidade, "junta_quadros_inventados": int(inventado.sum()),
+                 "dedos_no_bvh": dobras is not None}
+    if dobras is not None:
+        relatorio["maos_presenca"] = float((maos["presenca"] >= 0.5).mean())
+        relatorio["dobra_mediana_graus"] = {d: [float(v) for v in np.median(np.concatenate(
+            [dobras[maos["presenca"][:, l] >= 0.5, l, i, :] for l in (0, 1)]), 0)] for i, d in enumerate(dedos.DEDOS)}
 
-    quadros, fps, _ = rastreio.ler_video(a.video)
+    relatorio["conferencia_bvh"] = {n: esqueleto.resumo_bvh(c) for n, c in conferencias.items()}
+    (pasta / "pos_processo.json").write_text(json.dumps(relatorio, ensure_ascii=False, indent=1), encoding="utf-8")
+    if dobras is not None:
+        vistos = maos["presenca"] >= 0.5
+        por_dedo = {d: np.concatenate([dobras[vistos[:, l], l, i, :] for l in (0, 1)]) for i, d in enumerate(dedos.DEDOS)}
+        print("dedos: dobra mediana (base / 1ª / 2ª junta, graus) nas mãos lidas: "
+              + ", ".join(f"{d} {' / '.join(f'{v:.0f}' for v in np.median(a, 0))}" for d, a in por_dedo.items()))
+        print(f"dedos: tremor da dobra (2ª diferença) mediana {np.median(np.abs(np.diff(dobras, 2, axis=0))):.1f}°")
+
     largura_p, altura_p = esqueleto.PAINEL[0], 620
     k_m = (altura_p - 70) / 2.0
 
@@ -457,20 +557,61 @@ def main(argv=None):
         return esqueleto.painel(partes, f"depois · manequim, {vista}", "lado" if vista == "lado" else "frente",
                                 (altura_p - 70) / 22.0, altura_p)
 
+    def maos_painel(k):
+        """As duas mãos no recorte em que o modelo de mão as leu, com os 21 pontos; as dobras por dedo embaixo."""
+        img = Image.new("RGB", (largura_p, altura_p), saida.FUNDO)
+        d = ImageDraw.Draw(img, "RGBA")
+        d.text((8, 6), "dedos · modelo de mão (21 pontos)", fill=(235, 235, 240), font=saida.fonte(15, True))
+        if maos is None:
+            return img
+        quadro = Image.fromarray(quadros[int(e["q"][k])])
+        for lado_i, nome in ((0, "esquerda"), (1, "direita")):
+            x0 = 6 + lado_i * (largura_p // 2)
+            y0 = 40
+            tam = largura_p // 2 - 12
+            pres = maos["presenca"][k, lado_i]
+            if e["pesos33"][k, 15 + lado_i] <= 0:
+                d.text((x0, y0 + tam // 2), f"mão {nome}: punho sem confiança", fill=(160, 160, 170), font=saida.fonte(12))
+                continue
+            if pres >= 0.5:                                   # o recorte em que o modelo leu (segunda passada)
+                centro, lado_px, _ = dedos.regiao_da_leitura(maos["px"][k, lado_i])
+            else:
+                centro, lado_px, _ = dedos.regiao(e["pontos_px"][k], lado_i)
+            cx, cy = int(round(centro[0] - lado_px / 2)), int(round(centro[1] - lado_px / 2))
+            recorte = quadro.crop((cx, cy, cx + int(lado_px), cy + int(lado_px))).resize((tam, tam), Image.BILINEAR)
+            img.paste(recorte, (x0, y0))
+            if pres >= 0.5:
+                dd = ImageDraw.Draw(img, "RGBA")
+                dedos.desenhar_mao(dd, maos["px"][k, lado_i], (cx, cy), escala=tam / lado_px, deslocamento=(x0, y0))
+            cor = (120, 220, 140) if pres >= 0.5 else (255, 180, 60)
+            d.text((x0, y0 + tam + 4), f"{nome} · presença {pres:.2f}" + ("" if pres >= 0.5 else " · sem leitura"),
+                   fill=cor, font=saida.fonte(12))
+            if pres >= 0.5 and dobras is not None:
+                d.text((x0, y0 + tam + 22), "dobra base/1ª/2ª (°):", fill=(190, 195, 210), font=saida.fonte(11))
+                for i, nome_d in enumerate(dedos.DEDOS):
+                    a = dobras[k, lado_i, i]
+                    d.text((x0, y0 + tam + 38 + 16 * i), f"  {nome_d:9s} {a[0]:3.0f} {a[1]:3.0f} {a[2]:3.0f}",
+                           fill=(235, 235, 240), font=saida.fonte(11))
+        return img
+
     alt, larg = quadros[0].shape[:2]
     f = altura_p / alt
     largura_v = int(round(larg * f / 2) * 2)
     quadril_y = {n: (P[:, QUADRIL_E, 1] + P[:, QUADRIL_D, 1]) / 2 for n, P in (("antes", antes), ("depois", depois))}
+    n_paineis = 5 if maos is not None else 4
 
     def desenhar(k):
-        tela = Image.new("RGB", (largura_v + largura_p * 4, altura_p), saida.FUNDO)
+        tela = Image.new("RGB", (largura_v + largura_p * n_paineis, altura_p), saida.FUNDO)
         tela.paste(Image.fromarray(quadros[int(e["q"][k])]).resize((largura_v, altura_p)), (0, 0))
         paineis = [lado(corpos["antes"][k], quadril_y["antes"][k], k, "antes · de lado"),
                    lado(corpos["depois"][k], quadril_y["depois"][k], k, "depois · de lado"),
                    manequim(k, "lado"), manequim(k, "frente")]
+        if maos is not None:
+            paineis.append(maos_painel(k))
         for i, painel in enumerate(paineis):
             tela.paste(painel, (largura_v + i * largura_p, 0))
-        ImageDraw.Draw(tela).text((10, altura_p - 24), f"quadro {int(e['q'][k])} · estimativa",
+        ImageDraw.Draw(tela).text((10, altura_p - 24), f"quadro {int(e['q'][k])} · estimativa"
+                                  + (" · cinza: não visto (inventado)" if inventado[k].any() else ""),
                                   fill=(255, 255, 255), font=saida.fonte(15, True), stroke_width=3,
                                   stroke_fill=(0, 0, 0))
         return tela

@@ -59,6 +59,24 @@ def girar_em(eixo, angulo):
     return np.eye(3) + np.sin(angulo) * k + (1 - np.cos(angulo)) * (k @ k)
 
 
+def largura_da_mao(indicador, mindinho, antebraco):
+    """(0–1, direção) da largura da mão: do mindinho para o indicador.
+
+    Só o que está no plano da imagem serve (a profundidade desses pontos é inventada pelo modelo), e só quando os
+    dois dedos estão afastados na imagem: mão vista de perfil ou de ponta não diz nada. A direção devolta é
+    perpendicular ao antebraço."""
+    d = np.asarray(indicador, float) - np.asarray(mindinho, float)
+    plano = np.array([d[0], d[1], 0.0])
+    esperado = 0.45 * np.linalg.norm(antebraco)               # a palma tem cerca de metade do antebraço
+    conf = float(np.clip(np.linalg.norm(plano) / max(esperado, 1e-9), 0.0, 1.0))
+    eixo = md.unit(antebraco)
+    perp = plano - eixo * (plano @ eixo)
+    if np.linalg.norm(perp) < 1e-9:
+        return 0.0, eixo
+    conf *= float(np.clip(np.linalg.norm(perp) / max(np.linalg.norm(plano), 1e-9) / 0.5, 0.0, 1.0))
+    return conf, md.unit(perp)
+
+
 def peso_da_dobra(seno):
     """0 com o membro quase esticado (a dobra não diz nada), 1 quando dobrado."""
     t = min(max((seno - 0.15) / 0.35, 0.0), 1.0)
@@ -175,7 +193,13 @@ class Molde:
         return nome if nome in PARTE else "pelvis"
 
     def movimentos(self, p, visto):
-        """{osso: (M, origem no descanso, origem no quadro)}: ponto' = destino + M (ponto − origem)."""
+        """{osso: (M, origem no descanso, origem no quadro)}: ponto' = destino + M (ponto − origem).
+
+        `visto` é o peso (0–1) de cada ponto do corpo. O giro de um osso sobre o próprio eixo não aparece na
+        imagem: vem da dobra do cotovelo ou do joelho quando há dobra, e senão de uma referência fixa (a frente
+        do peito, a direção do pé). Antes isso era escolhido por um sim/não (`visto[15]`, `.all()`), e o osso
+        girava 120° num quadro sempre que a confiança do punho ou do pé piscava. Agora é misturado pelo peso:
+        confiança pela metade dá metade de cada referência."""
         j, mov = self.junta, {}
         quadril, ombros = (p[23] + p[24]) / 2, (p[11] + p[12]) / 2
         q0 = (j["thigh_l"] + j["thigh_r"]) / 2
@@ -217,7 +241,7 @@ class Molde:
             a0, b0, c0 = j[f"upperarm_{lado}"], j[f"lowerarm_{lado}"], j[f"hand_{lado}"]
             cima_u, cima_f = md.unit(cotovelo - ombro), md.unit(punho - cotovelo)
             dobra = cima_f - cima_u * (cima_f @ cima_u)             # o cotovelo dobra para a frente do braço
-            w = peso_da_dobra(np.linalg.norm(dobra)) if visto[15 + i] else 0.0
+            w = peso_da_dobra(np.linalg.norm(dobra)) * float(visto[15 + i])
             frente = md.unit(dobra) * w + md.unit(frente_peito - cima_u * (frente_peito @ cima_u) + sobe * 0.2) * (1 - w)
             u0 = base_de(b0 - a0, FRENTE)[:, 1]
             u = base_de(cotovelo - ombro, frente, sobe)[:, 1]
@@ -229,27 +253,29 @@ class Molde:
             largura0 = md.unit(j[f"index_01_{lado}"] - j[f"pinky_01_{lado}"])
             fim = (indicador + mindinho) / 2
             r = base_de(punho - cotovelo, v, sobe) @ base_de(c0 - b0, v0).T
-            mao_vista = bool(visto[[15 + i, 17 + i, 19 + i]].all())
-            if mao_vista:                                           # metade do giro da mão passa ao antebraço
+            mao_vista = float(np.min(visto[[15 + i, 17 + i, 19 + i]]))
+            conf_largura, quer = largura_da_mao(indicador, mindinho, punho - cotovelo)
+            mao_vista *= conf_largura
+            if mao_vista > 0:                                       # metade do giro da mão passa ao antebraço
                 eixo = cima_f
                 atual = r @ largura0
                 atual = md.unit(atual - eixo * (atual @ eixo))
-                quer = indicador - mindinho
-                quer = md.unit(quer - eixo * (quer @ eixo))
                 angulo = np.arctan2(np.cross(atual, quer) @ eixo, atual @ quer)
-                v = girar_em(eixo, np.clip(angulo, -2.1, 2.1) / 2) @ v
+                v = girar_em(eixo, mao_vista * np.clip(angulo, -2.1, 2.1) / 2) @ v
             r = osso(f"lowerarm_{lado}", b0, c0, v0, cotovelo, punho, v)
-            largura = indicador - mindinho if mao_vista else r @ largura0
-            osso(f"hand_{lado}", c0, k0, largura0, punho, fim if mao_vista else punho + r @ (k0 - c0) * g, largura,
-                 (0.8, 1.2))
+            levado = r @ largura0                                  # a mão como o antebraço a carrega, sem vê-la
+            largura = mao_vista * quer + (1 - mao_vista) * levado
+            osso(f"hand_{lado}", c0, k0, largura0, punho,
+                 mao_vista * fim + (1 - mao_vista) * (punho + r @ (k0 - c0) * g), largura, (0.8, 1.2))
 
             quad, joelho, tornozelo = p[23 + i], p[25 + i], p[27 + i]
             calcanhar, ponta = p[29 + i], p[31 + i]
             a0, b0, c0 = j[f"thigh_{lado}"], j[f"calf_{lado}"], j[f"foot_{lado}"]
             coxa, canela = md.unit(joelho - quad), md.unit(tornozelo - joelho)
             dobra = canela - coxa * (canela @ coxa)                 # o joelho dobra para trás: a frente é o oposto
-            w = peso_da_dobra(np.linalg.norm(dobra)) if visto[27 + i] else 0.0
-            dica = ponta - calcanhar if visto[[29 + i, 31 + i]].all() else frente_bacia
+            w = peso_da_dobra(np.linalg.norm(dobra)) * float(visto[27 + i])
+            pe_visto = float(np.min(visto[[29 + i, 31 + i]]))
+            dica = pe_visto * (ponta - calcanhar) + (1 - pe_visto) * frente_bacia
             dica = md.unit(dica - coxa * (dica @ coxa))
             frente = -md.unit(dobra) * w + dica * (1 - w)
             u0 = base_de(b0 - a0, FRENTE)[:, 1]

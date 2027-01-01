@@ -14,6 +14,7 @@ Os perfis "anime" e "cartoon" são proporções escolhidas por mim, não medidas
 """
 import numpy as np
 
+import malha
 import medidas as md
 
 # pais antes dos filhos
@@ -35,6 +36,7 @@ PONTOS = {"clavicle_l": (11,), "upperarm_l": (11, 13), "lowerarm_l": (13, 15), "
           "thigh_r": (24, 26), "calf_r": (26, 28), "foot_r": (28, 32), "neck_01": (0, 7, 8), "head": (0, 7, 8)}
 
 METROS_POR_UNIDADE = 0.1       # a malha do MakeHuman está em decímetros
+GIRO_POR_QUADRO = 60.0         # graus de giro sobre o próprio eixo em um quadro acima dos quais se desconfia
 
 # (comprimento, grossura) por osso, sem o lado. O que não aparece fica 1. São escolhas de desenho.
 PERFIS = {
@@ -148,25 +150,74 @@ class Boneco:
             v[usados] += self.pesos[usados, i, None] * (novas[n] + (molde.v[usados] - junta[n]) @ escala[n].T)
         self.v, self.junta = v, novas
         self.ponta = {n: novas[n] + escala[n] @ (ponta[n] - junta[n]) for n in self.ossos}
+        self.eixo = {n: md.unit(self.ponta[n] - novas[n]) for n in self.ossos}       # para onde o osso aponta
         self.quads = molde.quads
         # dual quaternion só nos braços, onde há torção; no quadril e no joelho ele estufa a dobra, fica a mistura simples
         bracos = [i for i, n in enumerate(self.ossos) if n.startswith(("upperarm", "lowerarm", "hand"))]
         self.torce = np.clip(self.pesos[:, bracos].sum(1), 0.0, 1.0)[:, None]
 
-    def rotacoes(self, mundo, visivel=None, anterior=None, suavizar=0.0):
-        """{osso: rotação global} para os 33 pontos `mundo`. Osso não visto mantém a pose que tinha em relação ao
-        pai. `suavizar` (0–1) mistura com o quadro anterior."""
+    def giro_observavel(self, n, mundo, visto):
+        """0–1: quanto a imagem diz sobre o giro deste osso sobre o próprio eixo.
+
+        A direção de um osso (onde ele aponta) a imagem sempre mostra. O giro em volta dele, só quando o membro
+        está dobrado: a dobra do cotovelo ou do joelho diz para onde vai a frente do braço ou da perna. Braço
+        esticado, essa direção é ruído, e era disso os saltos de 70° a 130° em um quadro. A mão tem um caso
+        próprio: a direção indicador–mindinho só serve no plano da imagem (a profundidade dela é inventada), e
+        só quando os dois dedos estão afastados na imagem."""
         mundo = np.asarray(mundo, float)
-        visto = np.ones(33, bool) if visivel is None else np.asarray(visivel)[:33] >= 0.5
+        if n.startswith(("upperarm", "lowerarm")):
+            i = 0 if n.endswith("_l") else 1
+            dobra = 180 - md.angulo(mundo[11 + i], mundo[13 + i], mundo[15 + i])
+            return malha.peso_da_dobra(np.sin(np.radians(dobra))) * float(visto[15 + i])
+        if n.startswith("hand"):
+            i = 0 if n.endswith("_l") else 1
+            conf, _ = malha.largura_da_mao(mundo[19 + i], mundo[17 + i], mundo[15 + i] - mundo[13 + i])
+            return conf * float(np.min(visto[[15 + i, 17 + i, 19 + i]]))
+        if n.startswith(("thigh", "calf")):
+            i = 0 if n.endswith("_l") else 1
+            dobra = 180 - md.angulo(mundo[23 + i], mundo[25 + i], mundo[27 + i])
+            return malha.peso_da_dobra(np.sin(np.radians(dobra))) * float(visto[27 + i])
+        if n.startswith("foot"):
+            i = 0 if n.endswith("_l") else 1
+            return float(np.min(visto[[29 + i, 31 + i]]))
+        return 1.0
+
+    def rotacoes(self, mundo, visivel=None, anterior=None, suavizar=0.0, resolvido=False):
+        """{osso: rotação global} para os 33 pontos `mundo`.
+
+        `visivel` é o peso (0–1) de cada ponto: osso cujos pontos têm peso 1 toma a pose dos pontos, peso 0 mantém
+        a pose que tinha em relação ao pai, e peso no meio mistura as duas. Antes era tudo-ou-nada por um corte em
+        0,5, e um punho piscando em volta do corte fazia a mão girar 120° num quadro. `suavizar` (0–1) mistura com
+        o quadro anterior.
+
+        `resolvido`: os pontos já passaram pelo pos_processo, que pôs também os não vistos. A direção de todo osso
+        vem deles e o peso só decide o giro sobre o eixo. Sem isto, a perna fora do quadro congelava na última pose
+        vista e o manequim aparecia ajoelhado."""
+        mundo = np.asarray(mundo, float)
+        visto = np.ones(33) if visivel is None else np.asarray(visivel, float)[:33]
         mov = self.molde.movimentos(mundo, visto)
         r = {}
         for n in self.ossos:
             pai = PAIS[n]
-            if all(visto[i] for i in PONTOS.get(n, ())):
-                alvo = rotacao_de(mov[n][0])
-            else:
-                relativa = np.eye(3) if anterior is None or pai is None else anterior[pai].T @ anterior[n]
-                alvo = (r[pai] if pai else np.eye(3)) @ relativa
+            pontos = PONTOS.get(n, ())
+            conf = float(visto[list(pontos)].min()) if pontos and not resolvido else 1.0
+            relativa = np.eye(3) if anterior is None or pai is None else anterior[pai].T @ anterior[n]
+            seguro = r[pai] @ relativa if pai else (np.eye(3) if anterior is None else anterior[n])   # raiz: ela mesma
+            alvo = seguro if conf <= 0 else rotacao_de(mov[n][0])
+            if 0 < conf < 1:
+                a, b = quaternio(seguro), quaternio(alvo)
+                alvo = matriz(conf * b * (1.0 if a @ b >= 0 else -1.0) + (1 - conf) * a)
+            giro = 1.0 if conf <= 0 else self.giro_observavel(n, mundo, visto)
+            if conf > 0:
+                # a direção do osso vem dos pontos; o giro sobre o eixo, do que já estava (ver `giro_observavel`)
+                eixo = self.eixo[n]
+                rolado = malha.giro_minimo(seguro @ eixo, alvo @ eixo) @ seguro
+                if anterior is not None:
+                    # giro de mais de 60° em um quadro costuma ser ruído: anda no máximo isso por quadro. É limite de
+                    # velocidade, não recusa: recusar deixava a bacia virada para trás até o fim do clipe.
+                    salto = np.degrees(np.arccos(np.clip((np.trace(rolado.T @ alvo) - 1) / 2, -1, 1)))
+                    giro *= min(1.0, GIRO_POR_QUADRO / max(float(salto), 1e-9))
+                alvo = rolado if giro <= 0 else (_slerp(rolado, alvo, giro) if giro < 1 else alvo)
             if anterior is not None and suavizar > 0:
                 a, b = quaternio(anterior[n]), quaternio(alvo)
                 alvo = matriz(suavizar * a * (1.0 if a @ b >= 0 else -1.0) + (1 - suavizar) * b)
@@ -216,18 +267,94 @@ def euler_zxy(r):
     return np.degrees([z, x, y])
 
 
-def gravar_bvh(caminho, boneco, quadros, fps, deslocamento=None):
+def euler_zxy_continuo(r, anterior=None):
+    """Ângulos (z, x, y) em graus com r = Rz · Rx · Ry, escolhidos para ficarem perto de `anterior`.
+
+    Uma mesma rotação tem duas escritas: (z, x, y) e (z ± 180°, 180° − x, y ± 180°). Sem escolher, os ângulos
+    pulam de +179° para −179° de um quadro para outro; o motor de jogo interpola pelos números e faz o osso dar
+    uma volta inteira em 1/30 s. Cada eixo também é desdobrado (não volta aos 180°) para a sequência ser contínua."""
+    z, x, y = euler_zxy(r)
+    if anterior is None:
+        return np.array([z, x, y])
+    anterior = np.asarray(anterior, float)
+    candidatos = [np.array([z, x, y]), np.array([z + 180.0, 180.0 - x, y + 180.0])]
+    perto = [c + 360.0 * np.round((anterior - c) / 360.0) for c in candidatos]
+    return min(perto, key=lambda c: float(np.abs(c - anterior).sum()))
+
+
+DEDOS = ("thumb", "index", "middle", "ring", "pinky")       # no rig do manequim: 3 ossos por dedo (01, 02, 03)
+
+
+def lado_da_palma(molde, lado):
+    """Unitário, no descanso do manequim, apontando para fora da palma (para onde os dedos dobram). O rig não diz
+    isso; os dedos do descanso estão um pouco dobrados (9° a 13°) e a direção da dobra dá o lado. Espelhado nas
+    duas mãos."""
+    j = molde.junta
+    n = md.unit(np.cross(j[f"index_01_{lado}"] - j[f"hand_{lado}"], j[f"pinky_01_{lado}"] - j[f"hand_{lado}"]))
+    curva = 0.0
+    for f in ("index", "middle", "pinky"):
+        a = md.unit(j[f"{f}_02_{lado}"] - j[f"{f}_01_{lado}"])
+        b = md.unit(j[f"{f}_03_{lado}"] - j[f"{f}_02_{lado}"])
+        curva += (b - a) @ n
+    return n if curva > 0 else -n
+
+
+def rotacoes_dos_dedos(molde, angulos):
+    """{osso: rotação LOCAL em relação ao osso de trás} dos 30 ossos dos dedos para uma mão, a partir das dobras
+    (2, 5, 3) em graus de `dedos.angulos` (lado 0 = esquerda, 1 = direita; dedos na ordem de DEDOS). Cada osso
+    gira em torno do eixo lateral do dedo (direção × lado da palma) e dobra para a palma. O polegar tem os três
+    segmentos em direções diferentes no descanso: cada um dobra em torno do próprio eixo."""
+    saida = {}
+    angulos = np.asarray(angulos, float).reshape(2, 5, 3)
+    for lado_i, lado in ((0, "l"), (1, "r")):
+        palma = lado_da_palma(molde, lado)
+        for d, nome in enumerate(DEDOS):
+            for k in (1, 2, 3):
+                osso = f"{nome}_0{k}_{lado}"
+                if osso not in molde.junta:
+                    continue
+                ponta = molde.ponta.get(osso, molde.junta.get(f"{nome}_0{k + 1}_{lado}", molde.junta[osso]))
+                direcao = ponta - molde.junta[osso]
+                eixo = np.cross(direcao, palma)
+                saida[osso] = malha.girar_em(eixo, np.radians(angulos[lado_i, d, k - 1])) if np.linalg.norm(eixo) > 1e-9 \
+                    else np.eye(3)
+    return saida
+
+
+def gravar_bvh(caminho, boneco, quadros, fps, deslocamento=None, dedos=None):
     """`quadros` = lista de {osso: rotação global}. Unidades em cm. A posição da raiz é só a altura do quadril,
-    a menos que venha `deslocamento` (F, 2) em metros no piso (direita, para longe): aí o quadril também anda."""
+    a menos que venha `deslocamento` (F, 2) em metros no piso (direita, para longe): aí o quadril também anda.
+
+    Com `dedos` (lista, por quadro, das dobras (2, 5, 3) de `dedos.angulos`; um item None deixa a mão em
+    repouso), entram os 30 ossos dos dedos do rig do manequim, cada um com a rotação da sua dobra."""
     cm = METROS_POR_UNIDADE * 100
-    filhos = {n: [f for f in boneco.ossos if PAIS[f] == n] for n in boneco.ossos}
+    pais = dict(PAIS)                                           # cópia: os dedos entram só nesta hierarquia
+    filhos = {n: [f for f in boneco.ossos if pais[f] == n] for n in boneco.ossos}
     ordem, linhas = [], ["HIERARCHY"]
+    rot_dedos = None
+    if dedos is not None:
+        rot_dedos = [rotacoes_dos_dedos(boneco.molde, a) if a is not None else None for a in dedos]
+        for lado in "lr":                                       # pais antes dos filhos
+            for nome in DEDOS:
+                for k in (1, 2, 3):
+                    osso = f"{nome}_0{k}_{lado}"
+                    if osso in boneco.molde.junta:
+                        pais[osso] = f"hand_{lado}" if k == 1 else f"{nome}_0{k - 1}_{lado}"
+                        filhos[pais[osso]].append(osso)
+                        filhos[osso] = []
 
     def escrever(n, nivel):
         ordem.append(n)
         rec = "  " * nivel
-        pai = PAIS[n]
-        o = np.zeros(3) if pai is None else _C @ (boneco.junta[n] - boneco.junta[pai]) * cm
+        pai = pais[n]
+        if n in boneco.junta:
+            o = np.zeros(3) if pai is None else _C @ (boneco.junta[n] - boneco.junta[pai]) * cm
+            fim = _C @ (boneco.ponta[n] - boneco.junta[n]) * cm
+        else:                                                   # osso de dedo: posições do descanso do molde
+            j = boneco.molde.junta
+            o = np.zeros(3) if pai is None else _C @ (j[n] - j[pai]) * cm
+            ponta = boneco.molde.ponta.get(n, j[n])
+            fim = _C @ (ponta - j[n]) * cm
         linhas.extend([f"{rec}{'ROOT' if pai is None else 'JOINT'} {n}", rec + "{",
                        f"{rec}  OFFSET {o[0]:.4f} {o[1]:.4f} {o[2]:.4f}"])
         linhas.append(f"{rec}  CHANNELS 6 Xposition Yposition Zposition Zrotation Xrotation Yrotation"
@@ -235,13 +362,14 @@ def gravar_bvh(caminho, boneco, quadros, fps, deslocamento=None):
         for f in filhos[n]:
             escrever(f, nivel + 1)
         if not filhos[n]:
-            e = _C @ (boneco.ponta[n] - boneco.junta[n]) * cm
+            e = fim if n not in boneco.junta else _C @ (boneco.ponta[n] - boneco.junta[n]) * cm
             linhas.extend([rec + "  End Site", rec + "  {", f"{rec}    OFFSET {e[0]:.4f} {e[1]:.4f} {e[2]:.4f}",
                            rec + "  }"])
         linhas.append(rec + "}")
 
     escrever("pelvis", 0)
     linhas.extend(["MOTION", f"Frames: {len(quadros)}", f"Frame Time: {1 / fps:.6f}"])
+    anterior = {}
     for k, r in enumerate(quadros):
         _, p = boneco.posar(r)
         raiz = _C @ p["pelvis"] * cm
@@ -249,9 +377,13 @@ def gravar_bvh(caminho, boneco, quadros, fps, deslocamento=None):
             raiz = raiz + (deslocamento[k][0] * 100, 0.0, -deslocamento[k][1] * 100)
         valores = list(raiz)
         for n in ordem:
-            pai = PAIS[n]
-            local = r[n] if pai is None else r[pai].T @ r[n]
-            valores.extend(euler_zxy(_C @ local @ _C))
+            pai = pais[n]
+            if n not in boneco.junta:                           # osso de dedo: rotação local já em relação ao pai
+                local = rot_dedos[k].get(n, np.eye(3)) if rot_dedos[k] is not None else np.eye(3)
+            else:
+                local = r[n] if pai is None else r[pai].T @ r[n]
+            anterior[n] = euler_zxy_continuo(_C @ local @ _C, anterior.get(n))   # sem salto de 180° entre quadros
+            valores.extend(anterior[n])
         linhas.append(" ".join(f"{v:.4f}" for v in valores))
     with open(caminho, "w", encoding="utf-8") as arquivo:
         arquivo.write("\n".join(linhas) + "\n")
@@ -305,6 +437,94 @@ def ler_bvh(caminho):
             pos.append(np.array(v[:3]) if pai is None else pos[pai] + rot[pai] @ offsets[i])
         quadros.append(np.array(pos))
     return nomes, pais, offsets, quadros
+
+
+# ---------------------------------------------------------------- continuidade das rotações
+
+def _slerp(a, b, t):
+    """Mistura de rotações pelo caminho curto (quatérnios normalizados com o mesmo sinal)."""
+    qa, qb = quaternio(a), quaternio(b)
+    if qa @ qb < 0:
+        qb = -qb
+    return matriz((1 - t) * qa + t * qb)
+
+
+def suavizar_rotacoes(quadros, peso=0.5, limiar=60.0):
+    """A mesma lista de {osso: rotação global}, sem salto de um quadro. Faz duas coisas, no clipe inteiro (não é
+    atrasado como a média móvel do `--suavizar`):
+      · média 1-2-1 de vizinhos (o quadro pesa o dobro): tira o tremor sem atrasar rotação de velocidade constante;
+      · osso que girou mais de `limiar` graus de um quadro para o outro e voltou quase todo no seguinte é um
+        pico isolado (a confiança piscou): fica no meio dos vizinhos.
+    Um giro de verdade (punch, virada de cabeça) continua: ele não volta no quadro seguinte."""
+    quadros = [{n: np.asarray(r, float) for n, r in q.items()} for q in quadros]
+    if len(quadros) < 3:
+        return quadros
+    saida = [dict(q) for q in quadros]
+    for n in quadros[0]:
+        R = np.array([q[n] for q in quadros])
+        ang = np.array([np.degrees(np.arccos(np.clip((np.trace(a.T @ b) - 1) / 2, -1, 1))) for a, b in zip(R, R[1:])])
+        for k in range(1, len(R) - 1):
+            volta = np.degrees(np.arccos(np.clip((np.trace(R[k - 1].T @ R[k + 1]) - 1) / 2, -1, 1)))
+            if ang[k - 1] > limiar and ang[k] > limiar and volta < limiar / 2:
+                R[k] = _slerp(R[k - 1], R[k + 1], 0.5)       # pico isolado
+        for k in range(1, len(R) - 2):                       # pico de dois quadros
+            volta = np.degrees(np.arccos(np.clip((np.trace(R[k - 1].T @ R[k + 2]) - 1) / 2, -1, 1)))
+            if min(ang[k - 1:k + 2]) > limiar and volta < limiar / 2:
+                R[k], R[k + 1] = _slerp(R[k - 1], R[k + 2], 1 / 3), _slerp(R[k - 1], R[k + 2], 2 / 3)
+        suave = R.copy()
+        for k in range(1, len(R) - 1):
+            suave[k] = _slerp(_slerp(R[k - 1], R[k + 1], 0.5), R[k], peso)
+        for k in range(len(R)):
+            saida[k][n] = suave[k]
+    return saida
+
+
+# ---------------------------------------------------------------- conferência do arquivo
+
+def _rotacoes_do_bvh(caminho):
+    """(nomes em ordem, ângulos (F, ossos, 3) em graus tal como escritos). Lê só o que `gravar_bvh` escreve."""
+    with open(caminho, encoding="utf-8") as arquivo:
+        linhas = arquivo.read().split("\n")
+    nomes = [l.split()[1] for l in linhas if l.strip().startswith(("ROOT", "JOINT"))]
+    i = next(i for i, l in enumerate(linhas) if l.startswith("Frame Time"))
+    v = np.array([[float(x) for x in l.split()] for l in linhas[i + 1:] if l.strip()])
+    return nomes, v[:, 3:].reshape(len(v), len(nomes), 3)
+
+
+def _matriz_zxy(z, x, y):
+    z, x, y = np.radians([z, x, y])
+    cz, sz, cx, sx, cy, sy = np.cos(z), np.sin(z), np.cos(x), np.sin(x), np.cos(y), np.sin(y)
+    return np.array([[cz * cy - sz * sx * sy, -sz * cx, cz * sy + sz * sx * cy],
+                     [sz * cy + cz * sx * sy, cz * cx, sz * sy - cz * sx * cy],
+                     [-cx * sy, sx, cx * cy]])
+
+
+def _angulo_entre(r1, r2):
+    return np.degrees(np.arccos(np.clip((np.trace(r1.T @ r2) - 1) / 2, -1, 1)))
+
+
+def conferir_bvh(caminho):
+    """O que um programa de animação veria de errado, sem abrir um: por osso, quantos quadros têm salto de Euler
+    acima de 90° (o motor interpola pelos ângulos, e 179° → −179° é uma volta inteira) e quantos têm rotação
+    REAL acima de 60° entre um quadro e outro (o osso girou de verdade: defeito do movimento, não da escrita).
+    Devolve {osso: {"euler_gt_90": n, "real_gt_60": n, "real_max": graus}} e a raiz em "pelvis"."""
+    nomes, e = _rotacoes_do_bvh(caminho)
+    saida = {}
+    for j, nome in enumerate(nomes):
+        euler = np.abs(np.diff(e[:, j], axis=0)).max(1) if len(e) > 1 else np.zeros(0)
+        R = [_matriz_zxy(*a) for a in e[:, j]]
+        real = np.array([_angulo_entre(R[k], R[k + 1]) for k in range(len(R) - 1)])
+        saida[nome] = {"euler_gt_90": int((euler > 90).sum()), "real_gt_60": int((real > 60).sum()),
+                       "real_max": float(real.max()) if len(real) else 0.0,
+                       "euler_max": float(euler.max()) if len(euler) else 0.0}
+    return saida
+
+
+def resumo_bvh(conferencia):
+    """(total de saltos de Euler > 90°, total de rotações reais > 60°, maior rotação real) em todos os ossos."""
+    return (sum(v["euler_gt_90"] for v in conferencia.values()),
+            sum(v["real_gt_60"] for v in conferencia.values()),
+            max(v["real_max"] for v in conferencia.values()))
 
 
 # ---------------------------------------------------------------- vídeo comparativo

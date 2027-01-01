@@ -1508,3 +1508,229 @@ def test_nivelar_modelo_mantem_horizontal_o_olhar_de_quem_encara_a_camera():
     assert olhar[0, 1, 1] > 0.3                              # na câmera inclinada ele parece ter um componente vertical
     saida = pp.nivelar_modelo(olhar, varios.base_do_piso(cam))[0, 1]
     assert abs(saida[1]) < 1e-9 and saida[2] < -0.9          # no piso é horizontal e aponta para perto
+
+
+# --- estabilidade temporal ---------------------------------------------------------------------------------
+
+def test_pesos_estaveis_nao_piscam_com_a_confianca_oscilando():
+    import estabilidade as st
+    F = 40
+    conf = np.full((F, 33), 0.9)
+    conf[10:30, 15] = 0.5 + 0.04 * np.sin(np.arange(20) * 2.1)       # oscila em volta do corte antigo
+    dentro = np.ones((F, 33), bool)
+    velho = np.where((conf >= 0.5) & dentro, conf, 0.0)
+    novo = st.pesos_estaveis(conf, dentro)
+    piscadas = lambda w: int((np.abs(np.diff(w[:, 15] > 0.5, axis=0)) > 0).sum())
+    assert piscadas(velho) >= 6                      # o corte duro entrava e saía
+    assert piscadas(novo) == 0                                    # não entra nem sai; nas bordas a mediana
+    interior = novo[12:28, 15]                                     # escolhe a maioria, então só o meio conta
+    assert np.all((interior > 0.3) & (interior < 0.9))
+
+
+def test_peso_zero_quando_o_modelo_nao_ve_e_fora_do_quadro():
+    import estabilidade as st
+    conf = np.full((9, 33), 0.9)
+    conf[:, 16] = 0.1                                  # encoberto
+    dentro = np.ones((9, 33), bool)
+    dentro[3:6, 27] = False                            # pé saiu do quadro por 3 quadros
+    novo = st.pesos_estaveis(conf, dentro)
+    assert np.all(novo[:, 16] == 0.0)
+    assert np.all(novo[3:6, 27] == 0.0) and np.all(novo[:3, 27] > 0.5)
+
+
+def test_suavizar_serie_nao_atrasa_a_linha_e_deixa_o_salto_pela_metade():
+    import estabilidade as st
+    F = 60
+    x = np.zeros((F, 1, 2))
+    reta = 0.5 + 0.01 * np.arange(F)
+    x[:, 0, 0] = reta
+    x[30, 0, 0] += 0.08                                # um salto de um quadro (o "pico" do modelo)
+    saida = st.suavizar_serie(x, np.ones((F, 1)))
+    assert abs(saida[30, 0, 0] - reta[30]) < 0.04        # pela metade (17/35); o resto é com o resolvedor
+    assert abs(saida[30, 0, 0] - reta[30]) > 0.02        # e não some: não é para apagar movimento
+    assert np.abs(np.delete(saida[:, 0, 0] - reta, slice(28, 33))).max() < 0.004   # longe do salto, a reta inteira
+
+
+def test_suavizar_serie_preserva_a_passada_e_aproxima_da_verdade():
+    import estabilidade as st
+    import pos_processo as pp
+    e, V = _andar_sintetico(semente=3, quadros=90)
+    verdade = np.stack((V[..., 0] / V[..., 2], e["h"] + (V[..., 1] - e["h"]) / V[..., 2]), -1)
+    limpo = st.suavizar_serie(e["raios"], e["vistos"])
+    erro = lambda r: np.linalg.norm((r - verdade) * 4.0, axis=2).mean()     # ~cm no plano da câmera
+    assert erro(limpo) < erro(e["raios"]) * 0.8
+    # a amplitude do balanço do pé (sobe e desce na passada) não pode encolher
+    i = pp.LADOS["E"]["tornozelo"]
+    sobe = lambda r: np.ptp(r[10:50, i, 1])
+    assert abs(sobe(limpo) / sobe(verdade) - 1) < 0.04
+
+
+def test_suavizar_serie_preenche_buraco_em_linha_reta_e_o_peso_continua_zero():
+    import estabilidade as st
+    F = 40
+    x = np.zeros((F, 2, 1))
+    x[:, 0, 0] = 0.3 + 0.004 * np.arange(F)
+    pesos = np.ones((F, 2))
+    pesos[15:25, 0] = 0.0                               # 10 quadros sem ver a junta 0
+    saida = st.suavizar_serie(x, pesos)
+    assert np.allclose(saida[:, 0, 0], 0.3 + 0.004 * np.arange(F), atol=0.004)
+    assert np.all(saida[:, 1, 0] == 0.0) and np.all(pesos[15:25, 0] == 0.0)   # não mexeu nos pesos
+
+
+def test_inventado_marca_so_o_que_ficou_sem_ver_por_mais_de_tres_quadros():
+    import estabilidade as st
+    pesos = np.ones((20, 2))
+    pesos[5:8, 0] = 0.0                                  # 3 quadros: conta
+    pesos[12, 1] = 0.0                                   # 1 quadro: não conta
+    assert st.inventado(pesos)[5:8, 0].all() and not st.inventado(pesos)[:5, 0].any()
+    assert not st.inventado(pesos)[:, 1].any()
+
+
+# --- dedos e continuidade das rotações ---------------------------------------------------------------------
+
+def test_dedos_regiao_centrada_na_palma_e_angulos_de_uma_mao_fechada():
+    import dedos
+    p = np.zeros((33, 2))
+    p[15], p[19], p[17] = (100.0, 100.0), (100.0, 130.0), (120.0, 130.0)   # punho, indicador, mindinho (mão para baixo)
+    centro, lado, angulo = dedos.regiao(p, 0)
+    assert np.allclose(centro, [111.5, 134.5]) and lado > 60
+    assert abs(abs(angulo) - 180) < 45                           # mão para baixo: 180°, como em rastreio.proxima_regiao
+    # mão fechada: cada falange dobrada 90° em relação à de trás, no plano x–y
+    rel = np.zeros((1, 2, 21, 3))
+    for base, a, b, ponta in dedos.DEDOS.values():
+        rel[0, 0, base] = (0.0, 1.0, 0.0)
+        rel[0, 0, a] = (0.0, 2.0, 0.0)
+        rel[0, 0, b] = (1.0, 2.0, 0.0)                     # vira 90° para +x
+        rel[0, 0, ponta] = (1.0, 1.0, 0.0)                 # vira 90° de novo
+    ang = dedos.angulos(rel, suavize=0)
+    assert np.allclose(ang[0, 0, :, 1:], 90.0, atol=1.0)     # 1ª e 2ª dobra de cada dedo
+    assert np.all(ang >= 0)                                  # dedo não dobra para trás
+
+
+def test_dedos_relativos_sao_independentes_do_tamanho_e_do_lugar_da_mao():
+    import dedos
+    rng = np.random.default_rng(0)
+    px = rng.normal(0, 1, (21, 2))
+    px = px - px[0]                                           # punho na origem
+    px[9] = (0.0, 40.0)                                       # palma de 40 px
+    mundo = np.c_[px / 40.0, rng.normal(0, 0.1, 21)]
+    maos = dict(px=np.array([[px, px]]), presenca=np.ones((1, 2)), mundo=np.array([[mundo, mundo]]))
+    rel = dedos.relativos(maos)
+    assert np.allclose(rel[0, 0, 9, :2], (0.0, 1.0)) and np.allclose(rel[0, 0, 0], 0.0)
+    # mão duas vezes maior, 100 px mais à direita: igual
+    px2 = px * 2 + np.array([100.0, 0.0])
+    maos2 = dict(px=np.array([[px2, px2]]), presenca=np.ones((1, 2)), mundo=np.array([[mundo * 2, mundo * 2]]))
+    assert np.allclose(dedos.relativos(maos2)[0, 0, :, :2], rel[0, 0, :, :2])
+
+
+def test_euler_continuo_nao_salta_180_e_representa_a_mesma_rotacao(molde):
+    import esqueleto as es
+    r = np.random.default_rng(11)
+    anterior = None
+    for _ in range(300):
+        m = es.matriz(r.normal(size=4))
+        e = es.euler_zxy_continuo(m, anterior)
+        assert np.allclose(es._matriz_zxy(*e), m, atol=1e-6)        # mesma rotação
+        if anterior is not None:
+            assert np.abs(e - anterior).max() < 180.0 + 1e-6        # nunca o caminho longo
+        anterior = e
+    # yaw cruzando 180°: contínuo
+    seq, anterior = [], None
+    for a in range(170, 190):
+        anterior = es.euler_zxy_continuo(es.matriz([np.cos(np.radians(a) / 2), 0, 0, np.sin(np.radians(a) / 2)]), anterior)
+        seq.append(anterior.copy())
+    assert np.all(np.abs(np.diff(np.array(seq)[:, 0])) < 2.0) and seq[-1][0] > 180
+
+
+def test_suavizar_rotacoes_tira_o_pico_isolado_e_mantem_o_giro_de_verdade(molde):
+    import esqueleto as es
+    b = es.Boneco(molde, "realista")
+    def pose(yaw):
+        return {n: (es.matriz([np.cos(np.radians(yaw) / 2), 0, 0, np.sin(np.radians(yaw) / 2)]) if n == "hand_l" else np.eye(3))
+                for n in b.ossos}
+    giro = [pose(10 * k) for k in range(10)]                      # 10° por quadro: giro de verdade
+    pico = [dict(q) for q in giro]
+    pico[4]["hand_l"] = pose(150)["hand_l"]                       # um quadro fora do lugar
+    limpo = es.suavizar_rotacoes(pico)
+    ang = lambda a, c: np.degrees(np.arccos(np.clip((np.trace(a.T @ c) - 1) / 2, -1, 1)))
+    assert ang(limpo[4]["hand_l"], limpo[3]["hand_l"]) < 25 < ang(pico[4]["hand_l"], pico[3]["hand_l"])
+    assert np.all([ang(limpo[k]["hand_l"], limpo[k - 1]["hand_l"]) < 15 for k in range(1, 9)])   # nenhum salto
+
+
+def test_osso_de_dedo_dobra_para_a_palma_e_o_bvh_os_carrega(molde, tmp_path):
+    import esqueleto as es
+    b = es.Boneco(molde, "realista")
+    ang = np.zeros((2, 5, 3))
+    ang[:, 1] = (40.0, 60.0, 30.0)                                 # indicador dobrado nas duas mãos
+    rot = es.rotacoes_dos_dedos(molde, ang)
+    assert len(rot) == 30 and all(np.allclose(m @ m.T, np.eye(3), atol=1e-9) for m in rot.values())
+    for lado in "lr":
+        palma = es.lado_da_palma(molde, lado)
+        j, t = molde.junta, molde.ponta
+        p0, p1, p2, p3 = j[f"index_01_{lado}"], j[f"index_02_{lado}"], j[f"index_03_{lado}"], t[f"index_03_{lado}"]
+        R1, R2, R3 = rot[f"index_01_{lado}"], rot[f"index_02_{lado}"], rot[f"index_03_{lado}"]
+        q3 = p0 + R1 @ (p1 - p0) + R1 @ R2 @ (p2 - p1) + R1 @ R2 @ R3 @ (p3 - p2)
+        assert (q3 - p3) @ palma > 0.2                             # a ponta foi para o lado da palma
+    repouso = [{n: np.eye(3) for n in b.ossos} for _ in range(2)]
+    es.gravar_bvh(tmp_path / "d.bvh", b, repouso, 30, dedos=[ang, None])
+    nomes, e = es._rotacoes_do_bvh(tmp_path / "d.bvh")
+    assert len(nomes) == 50 and "index_01_l" in nomes and "pinky_03_r" in nomes
+    assert np.abs(e[0, nomes.index("index_01_l")]).sum() > 1 and np.abs(e[1, nomes.index("index_01_l")]).sum() < 1e-6
+
+
+def test_giro_do_braco_esticado_nao_pula_quando_a_dobra_do_cotovelo_e_ruido(molde):
+    import esqueleto as es
+    b = es.Boneco(molde, "realista")
+    r = np.random.default_rng(3)
+    def corpo(ruido):
+        p = _pose_em_pe()
+        p[15] = p[13] + (8.0, 60.0, 0.0)                           # braço quase esticado
+        p[15] = p[15] + ruido                                      # e o ruído da dobra
+        return p
+    anterior, giros = None, []
+    for k in range(8):
+        novo = b.rotacoes(corpo(r.normal(0, 4.0, 3)), None, anterior, 0.0)
+        if anterior is not None:
+            a = np.degrees(np.arccos(np.clip((np.trace(anterior["upperarm_l"].T @ novo["upperarm_l"]) - 1) / 2, -1, 1)))
+            giros.append(a)
+        anterior = novo
+    assert max(giros) < 30                                          # antes: a direção da dobra (ruído) mandava no giro
+
+
+def test_perna_nao_vista_nao_dobra_mais_que_a_vista():
+    import pos_processo as pp
+    e, V = _andar_sintetico(semente=0, quadros=130, parado=40)
+    vistos = e["vistos"].copy()
+    vistos[40:90, [pp.LADOS["E"]["joelho"], pp.LADOS["E"]["tornozelo"], pp.LADOS["E"]["calcanhar"], pp.LADOS["E"]["ponta"]]] = 0
+    # e um fundo absurdamente dobrado nesses quadros, como o modelo inventa
+    fundo = e["fundo_rel"].copy()
+    fundo[40:90, pp.LADOS["E"]["joelho"]] = -0.35
+    P, _, _ = pp.resolver(e["raios"], vistos, e["h"], fundo, e["z"], e["apoio"])
+    dE = 180 - pp._angulo(P[:, pp.LADOS["E"]["quadril"]], P[:, pp.LADOS["E"]["joelho"]], P[:, pp.LADOS["E"]["tornozelo"]])
+    visto = np.percentile(dE[np.r_[0:40, 90:130]], 98)
+    assert np.percentile(dE[40:90], 95) <= visto + 15
+
+
+def test_boneco_acompanha_virada_brusca_e_perna_fora_do_quadro(molde):
+    import esqueleto
+    boneco = esqueleto.Boneco(molde)
+    dif = lambda a, b: np.degrees(np.arccos(np.clip((np.trace(a.T @ b) - 1) / 2, -1, 1)))
+    a = np.radians(150)
+    vira = np.array([[np.cos(a), 0, np.sin(a)], [0, 1, 0], [-np.sin(a), 0, np.cos(a)]])
+    pose = _pose_em_pe()
+    antes = boneco.rotacoes(pose)
+    virado = pose @ vira.T
+    for _ in range(8):
+        antes = boneco.rotacoes(virado, np.ones(33), antes)
+    livre = boneco.rotacoes(virado)
+    assert dif(antes["pelvis"], livre["pelvis"]) < 1 and dif(antes["spine_03"], livre["spine_03"]) < 1
+
+    # perna sem peso, mas já posta pelo pos_processo: o osso aponta para onde os pontos dizem
+    visto = np.ones(33)
+    visto[25:] = 0
+    dobrado = pose.copy()
+    dobrado[[27, 29, 31]] += (0, -40, 90)
+    r = boneco.rotacoes(dobrado, visto, boneco.rotacoes(pose), resolvido=True)
+    quer = dobrado[27] - dobrado[25]
+    eixo = r["calf_l"] @ boneco.eixo["calf_l"]
+    assert eixo @ quer / np.linalg.norm(quer) > 0.999

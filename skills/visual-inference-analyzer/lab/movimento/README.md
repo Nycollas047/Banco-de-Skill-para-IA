@@ -487,3 +487,70 @@ feitas depois de ver o esqueleto em miniatura).
 **Achado na VIA (não corrigido):** `--video --scan` deixou passar os cortes de 5:04,5 e 5:05,0. Os dois planos têm
 fundo claro parecido e a correlação fica em 0,63 a 0,66, acima do limite de corte (0,50). Mudar o limite pede teste
 em outros vídeos.
+
+## Correções de 1º de janeiro: flick de mãos e pés, dedos no BVH, pernas fora do quadro
+
+O que o usuário via no jogo tinha três causas, agora tratadas em `pos_processo.py → esqueleto.py`:
+
+1. **Piscar de confiança** (`estabilidade.py`, novo). A confiança do modelo de corpo oscilava em volta de 0,5 e o
+   corte duro fazia o punho entrar e sair da conta a cada quadro (138 liga/desliga no vídeo da garagem). Agora a
+   confiança vira peso contínuo (0 abaixo de 0,25, 1 acima de 0,60) com mediana no tempo, e os raios, a
+   profundidade do modelo e o 3D dele são alisados com Savitzky–Golay (janela 5, grau 2: ganho 0,99 a 3 Hz e
+   0,91 a 5 Hz, −30 % de ruído branco). Detector de picos foi **testado e rejeitado**: confundia o pico de um movimento
+   rápido com salto do modelo.
+2. **Giro do osso decidido por sim/não** (`malha.movimentos`, `esqueleto.Boneco.rotacoes`). A direção de um osso a
+   imagem mostra; o giro em volta dele, só com o membro dobrado. Com o braço esticado a direção da dobra é ruído, e
+   `if visto[15]` / `.all()` trocava a referência de um quadro para o outro: 45 giros de mais de 60° em um quadro no
+   BVH (maior 169°), todos com o braço 92–100 % esticado. Agora: referências misturadas pelo peso; quando o giro não
+   é observável a direção vem dos pontos e o giro fica como estava; o giro anda no máximo 60° por quadro (limite de
+   velocidade, não recusa). A mão usa só a direção indicador–mindinho no plano da imagem (`malha.largura_da_mao`). Depois,
+   `esqueleto.suavizar_rotacoes` (média 1-2-1 e corte de pico de 1 ou 2 quadros, no clipe inteiro, sem atraso, mas com
+   perda de amplitude: 10 % a 3 Hz e 25 % a 5 Hz; num golpe rápido isso aparece).
+3. **Euler do BVH** (`esqueleto.euler_zxy_continuo`). A mesma rotação tem duas escritas ZXY; sem escolher, os
+   ângulos pulavam de +179° para −179° e o motor interpolava uma volta inteira. Agora escolhe a escrita mais perto
+   do quadro anterior e desdobra cada eixo.
+
+**Dedos** (`dedos.py`, novo): o modelo de corpo só dá três pontos por mão. O modelo de mão do projeto
+(`hand_landmark_full.tflite`, que só o modo `mao` usava) roda agora no recorte em volta de cada punho, em duas
+passadas (segunda no recorte que a própria leitura indica). Os 21 pontos ficam relativos ao punho, alisados no
+tempo, e viram três dobras por dedo; `gravar_bvh(dedos=...)` escreve os 30 ossos dos dedos do rig do manequim
+(index_01_l … pinky_03_r). No vídeo da garagem: presença em 84 % dos recortes, lado igual ao do corpo em 100 %,
+9 ms por recorte. `varios.py` grava `p*_maos_*` no `varios_pontos.npz`; `pos_processo.py` lê de lá ou rastreia
+(`--sem-maos` desliga). O painel "dedos" do vídeo mostra os 21 pontos e as dobras.
+
+**Pernas fora do quadro** (`pos_processo._termos`): com as pernas fora da imagem (quadros 95–189 da garagem) o
+resolvedor inventava joelho a 98° e tornozelo a 56 cm. Agora a perna não vista não dobra mais nem sobe mais do que
+a mesma perna dobrou e subiu nos quadros vistos (percentis 5 e 95, folga pequena). Resultado: joelho p95 39°/23°,
+tornozelo 33 cm. `movimento_limpo.npz` ganhou `pesos` e `inventado`.
+
+**Conferência do BVH** (`esqueleto.conferir_bvh`): lê o arquivo e conta, por osso, saltos de Euler acima de 90° e
+rotações reais acima de 60° entre quadros. Sai em `conferencia_antes.json` / `conferencia_depois.json` e numa linha
+no terminal.
+
+| `andar_depois.bvh` da garagem (20 ossos do corpo) | antes | depois |
+|---|---|---|
+| saltos de Euler > 90° | 47 | 0 |
+| ossos girando > 60° em um quadro | 45 | 0 (em parte por construção: há limite de 60°) |
+| maior rotação real em um quadro | 169° | 57° |
+| juntas no arquivo | 20 | 50 |
+
+**Revisão da entrega (01/01).** Estas correções foram feitas por outra IA (GLM) e revisadas aqui. Três erros dela
+foram corrigidos, e nenhuma das contagens acima os acusava (só olhar o manequim acusou):
+
+- Perna ou braço fora do quadro congelava na última pose vista em vez de seguir os pontos do resolvedor (até 88° de
+  erro na canela; manequim ajoelhado). Agora `rotacoes(resolvido=True)`: direção sempre dos pontos.
+- O limite de giro comparava a bacia com "de frente" e recusava salto acima de 120°: ela ficou virada para trás do
+  quadro 130 ao fim.
+- `PE_BAIXO`: a conta não seguia o comentário (limite de 0,15 m com o pé no chão, em vez de 0,40 m).
+
+Não testado: movimento rápido num vídeo real.
+
+Testes: `python -m pytest -q testes` → 137 passam. Os anteriores não mudaram.
+
+**Limites que continuam**: o joelho dobra pouco nas pernas vistas (p95 32°/17°): no vídeo da garagem o detector de
+contato marca 193 de 208 quadros como "apoiado" e o pé sobe no máximo 7 cm, ou seja, é o que o vídeo mostra (chinelo,
+passo curto); sem um trecho de lado não há como conferir. No trecho sem pernas o quadril sai 12 cm mais alto do que
+nos trechos vistos (viés do modelo de corpo de perto, com a câmera olhando de cima): a altura do quadril vem do tronco
+(ossos + imagem), não da distância, e tentar ancorá-la pela distância não mudou nada (testado e rejeitado). O
+detalhe dos dedos é estimativa: a profundidade é do modelo de mão. O BVH continua sem ter sido aberto em programa de
+animação nem em motor: a conferência é a que está acima.

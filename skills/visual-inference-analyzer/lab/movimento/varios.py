@@ -359,6 +359,29 @@ def gravar_pontos(caminho, trilhas, medicao, largura, altura):
     np.savez_compressed(caminho, **saida)
 
 
+def gravar_maos(caminho, trilhas, estados, quadros, modelos):
+    """Acrescenta ao varios_pontos.npz, por pessoa, a leitura do modelo de mão em cada quadro (ver dedos.py). A
+    confiança do corpo (`estados`) decide se a mão é procurada; a numeração é a das trilhas."""
+    import dedos
+    npz = np.load(caminho)
+    saida = {k: npz[k] for k in npz.files}
+    for i, t in enumerate(trilhas):
+        if f"p{i + 1}_q" not in saida:
+            continue
+        q = saida[f"p{i + 1}_q"]
+        F = len(quadros)
+        pontos = np.zeros((F, 33, 2))
+        pesos = np.zeros((F, 33))
+        for k, r in t.items():
+            pontos[k] = np.asarray(r["pontos"])[:33, :2]
+            vistos_ = np.asarray(r["visivel"])[:33]
+            pesos[k] = np.where(vistos_ >= 0.5, vistos_, 0.0)
+        m = dedos.rastrear([quadros[int(k)] for k in q], pontos[q], pesos[q], modelos, log=print)
+        for nome in ("px", "presenca", "lateral", "mundo"):
+            saida[f"p{i + 1}_maos_{nome}"] = m[nome]
+    np.savez_compressed(caminho, **saida)
+
+
 def pe_no_chao(especificacao, instante):
     """A tomada daquele instante pede a distância pelo pé mais baixo ("pe_no_chao": true)?
 
@@ -772,6 +795,8 @@ def main(argv=None):
     a.add_argument("--sem-segunda-opiniao", action="store_true",
                    help="não rodar o outro modelo de pontos (mais rápido, sem o sinal 'modelos discordam')")
     a.add_argument("--chao", help="obrigatório: JSON das tomadas (grade de perspectiva); ver tomadas/")
+    a.add_argument("--sem-maos", action="store_true",
+                   help="não rastrear os dedos (21 pontos por mão com o modelo de mão; ver dedos.py)")
     a = a.parse_args(argv)
     if a.cada < 1:
         raise SystemExit("--cada precisa ser 1 ou mais.")
@@ -881,6 +906,8 @@ def main(argv=None):
                          f"{a.de + sem[0] / fps:.2f} a {a.de + sem[-1] / fps:.2f} s). Sem junta do piso à vista o "
                          f"acompanhamento para: declare o trecho em 'sem_chao', com o motivo. Relato: {medicao[1]}")
     gravar_pontos(Path(a.saida) / "varios_pontos.npz", trilhas, medicao, w, h)
+    if not a.sem_maos:
+        gravar_maos(Path(a.saida) / "varios_pontos.npz", trilhas, estados, quadros, a.modelos)
     contatos = contato.estados(quadros, trilhas, estados, medicao, superficies)
     medicao = (medicao[0], medicao[1], so_o_confiavel(medicao[2], estados))
     for pessoa, por_quadro in zip(pessoas, contatos):
