@@ -16,6 +16,8 @@
     python via_mov.py apurar   N --banco DIR --saida S                lê S/veredito.json e grava N_revisado (.json e .mp4)
     python via_mov.py esfera   VIDEO --parte mao|corpo --nome N --saida S   para onde a mão aponta e em que eixo gira
     python via_mov.py conferir ARQUIVO.json [--banco DIR]             erros de um clipe ou personagem editado à mão
+    python via_mov.py voltar   N --banco DIR                          desfaz a última gravação do clipe
+    python via_mov.py ponte    estado|preparar|provar|desligar|ligar  conversa com a VIA normal (CONECTORES.md)
     python via_mov.py montar   PERSONAGEM.json ... --saida S [--banco DIR]   mod (.icmod, .mcaddon) e prévia
 
 Cada comando entrega só duas coisas: um .json para editar e um .mp4 para olhar. O resto vai para _interno/.
@@ -176,7 +178,7 @@ def extrair_rosto(video, de, ate, nome, descricao, serve, pasta, modelos, neutro
          "rosto_medido": round(float(ok.mean()), 2), "velocidade_m_s": 0.0, "poses": poses}
     pasta = Path(pasta)
     pasta.mkdir(parents=True, exist_ok=True)
-    cl.gravar(c, pasta / f"{nome}.json")
+    gravar_no_banco(c, pasta)
     ver_rosto(c, pasta / f"{nome}.mp4", manequim(modelos), quadros, leituras, float(np.nanmedian(curvas["virar"])),
               float(np.nanmedian(curvas["erguer"])), float(np.nanmedian(curvas["tombar"])))
     print(f"{nome}: {len(poses)} poses, rosto medido em {c['rosto_medido']:.0%} do trecho")
@@ -216,34 +218,101 @@ def extrair_blocos(video, de, ate, nome, descricao, serve, ciclo, pasta, caixa, 
     """Vídeo de personagem de blocos → clipe. Corpo: caixa = (x do quadril, topo da cabeça, pé) no primeiro quadro.
     Rosto: caixa = (esquerda, topo, direita, queixo) no instante neutro. Tudo em pixels do vídeo."""
     import rastreio
-    quadros, fps, _ = rastreio.ler_video(video, de, ate)
+    quadros, fps, fator = rastreio.ler_video(video, de, ate)
+    caixa = [x * fator for x in caixa]                                       # vídeo grande é reduzido na leitura
+    h, w = quadros[0].shape[:2]
+    conferir_caixa(caixa, w, h, parte, fator)
+    if ciclo and len(quadros) < 0.8 * fps:
+        raise SystemExit("Trecho curto demais para um ciclo: dê pelo menos uma passada inteira (perto de 1 s).")
     fonte = f"vídeo {Path(video).name}, {de} a {ate} s (personagem de blocos, {parte})"
     if parte == "rosto":
         import rosto_blocos
-        v, pesos, avisos = rosto_blocos.capturar(quadros, caixa, int(round(((de if neutro_s is None else neutro_s) - de) * fps)))
+        k0 = int(round(((de if neutro_s is None else neutro_s) - de) * fps))
+        if not 0 <= k0 < len(quadros):
+            raise SystemExit(f"--neutro {neutro_s} fica fora do trecho de {de} a {ate} s.")
+        v, pesos, avisos = rosto_blocos.capturar(quadros, caixa, k0)
+        visto = float(pesos["cabeca"].mean())
+        if visto < ROSTO_MINIMO:
+            raise SystemExit(f"Só achei o rosto em {visto:.0%} do trecho; nada foi gravado. Confira a --caixa e o --neutro.")
         folha = None
     else:
         import blocos
         x, topo, pe = caixa
         v, rel, folha = blocos.seguir(quadros, 0, virado, topo, pe, x, pose={(f"braco_{l}", "frente"): bracos for l in "de"},
                                       pele=24.0 if fundo_da_cor_da_pele else 44.0)
+        if np.median(rel["acordo"]) < ACORDO_MINIMO:
+            arq = gravar_folha(folha, len(quadros), Path(pasta) / "_interno" / nome)
+            raise SystemExit(f"O boneco não encaixou no vídeo (acordo {np.median(rel['acordo']):.0%}); nada foi gravado. Veja {arq} e confira a --caixa, o --virado e as cores.")
         pesos, avisos = blocos.confianca(rel)
-    return guardar_blocos(v, pesos, avisos, quadros, fps, nome, descricao, serve, ciclo, pasta, forca, fonte, folha)
+    return guardar_blocos(v, pesos, avisos, quadros, fps, nome, descricao, serve, ciclo, pasta, forca, fonte, folha,
+                          acordo=None if parte == "rosto" else np.median(rel["acordo"]))
 
 
-def guardar_blocos(v, pesos, avisos, quadros, fps, nome, descricao, serve, ciclo, pasta, forca, fonte, folha=None, minimo_s=0.5):
+ACORDO_MINIMO, ROSTO_MINIMO = 0.25, 0.5      # abaixo disto o rastreio errou de personagem ou de lugar: não vira clipe
+
+
+def conferir_nome(nome):
+    """O nome vira nome de arquivo e de animação: sem barra, espaço ou acento."""
+    import re
+    if not re.fullmatch(r"[a-z0-9_]{1,60}", nome or ""):
+        raise SystemExit(f"--nome '{nome}' não serve: use minúsculas sem acento, números e _ (exemplo: zumbi_anda).")
+
+
+def conferir_caixa(caixa, w, h, parte, fator=1.0):
+    if parte == "rosto":
+        e, t, d, q = caixa
+        certo, dica = e < d and t < q and d > 0 and q > 0 and e < w and t < h and min(d - e, q - t) >= 40, "ESQ,TOPO,DIR,QUEIXO, com o rosto de 40 pixels ou mais"
+    else:
+        x, topo, pe = caixa
+        certo, dica = 0 <= x < w and topo < pe and pe > 0 and topo < h and pe - topo >= 60, "X,TOPO,PE, com TOPO acima do PE e o corpo de 60 pixels ou mais"
+    if not certo or not np.isfinite(caixa).all():
+        raise SystemExit(f"--caixa não cabe no vídeo de {w / fator:.0f} × {h / fator:.0f}: use {dica}.")
+
+
+def gravar_no_banco(clipe, pasta):
+    """Grava o clipe e, se já havia um com o mesmo nome, guarda o antigo em _interno/NOME/versoes (comando `voltar`)."""
+    pasta, n = Path(pasta), clipe["nome"]
+    arq = pasta / f"{n}.json"
+    if arq.is_file():
+        velhas = pasta / "_interno" / n / "versoes"
+        velhas.mkdir(parents=True, exist_ok=True)
+        (velhas / f"{len(list(velhas.glob('*.json'))) + 1:03d}.json").write_bytes(arq.read_bytes())
+    cl.gravar(clipe, arq)
+
+
+def voltar(nome, pasta):
+    """Põe de volta a versão anterior do clipe. Repetir o comando volta mais uma."""
+    pasta = Path(pasta)
+    versoes = sorted((pasta / "_interno" / nome / "versoes").glob("*.json"))
+    if not versoes:
+        raise SystemExit(f"'{nome}' não tem versão anterior em {pasta}")
+    clipe = cl.ler(versoes[-1])
+    (pasta / f"{nome}.json").write_bytes(versoes[-1].read_bytes())
+    versoes[-1].unlink()
+    ver_clipe(clipe, pasta / f"{nome}.mp4")
+    print(f"{nome}: voltou à versão anterior; restam {len(versoes) - 1}")
+
+
+def gravar_folha(folha, quadros, pasta):
+    """Doze instantes, vídeo | boneco, para olhar antes de confiar."""
+    pasta.mkdir(parents=True, exist_ok=True)
+    ks = np.linspace(0, quadros - 1, 12).astype(int).reshape(2, 6)
+    Image.fromarray(np.concatenate([np.concatenate([np.asarray(folha(k)) for k in f], 1) for f in ks], 0)).save(pasta / "folha.png")
+    return pasta / "folha.png"
+
+
+def guardar_blocos(v, pesos, avisos, quadros, fps, nome, descricao, serve, ciclo, pasta, forca, fonte, folha=None, minimo_s=0.5, acordo=None):
     pasta = Path(pasta)
     (pasta / "_interno" / nome).mkdir(parents=True, exist_ok=True)
     c = cl.de_curvas(v, fps, nome, descricao, serve, ciclo, forca, fonte, pesos, avisos, minimo_s)
-    cl.gravar(c, pasta / f"{nome}.json")
+    if acordo is not None:
+        c["acordo"] = round(float(acordo), 2)
+    gravar_no_banco(c, pasta)
     o = c["origem"]
     ver_clipe(c, pasta / f"{nome}.mp4", quadros[o["quadro"]:o["quadro"] + o["quadros"] + 1], None, fps, perto=folha is None)
     print(f"{nome}: {len(c['poses'])} poses")
     if folha:
-        ks = np.linspace(0, len(quadros) - 1, 12).astype(int).reshape(2, 6)
-        arq = pasta / "_interno" / nome / "folha.png"
-        Image.fromarray(np.concatenate([np.concatenate([np.asarray(folha(k)) for k in f], 1) for f in ks], 0)).save(arq)
-        print("  olhe antes de usar:", arq)
+        print("  olhe antes de usar:", gravar_folha(folha, len(quadros), pasta / "_interno" / nome))
     for a in c["avisos"]:
         print("  atenção:", a)
     return c
@@ -256,7 +325,7 @@ def extrair(video, de, ate, nome, descricao, serve, ciclo, pasta, modelos, forca
     quadros, *_ = capturar.trecho(video, de, ate, interno, modelos)
     npz = np.load(interno / "captura.npz")
     c, bruto, _ = cl.de_captura(npz, nome, descricao, serve, ciclo, forca, f"vídeo {Path(video).name}, {de} a {ate} s", inclinacao=inclinacao)
-    cl.gravar(c, pasta / f"{nome}.json")
+    gravar_no_banco(c, pasta)
     ver_clipe(c, pasta / f"{nome}.mp4", None if ciclo else quadros, None if ciclo else bruto, float(npz["fps"]), cara=manequim(modelos, c))
     print(f"{nome}: {len(c['poses'])} poses, tremor {c['tremor_graus']['video']}° → {c['tremor_graus']['clipe']}°")
     for a in c["avisos"]:
@@ -347,9 +416,30 @@ def montar(arquivos, banco, pasta, nome_mod="via_personagens", titulo="Personage
     return pacotes
 
 
+def conferir_pedido(a):
+    """O que falta no pedido, dito em português antes de começar, e não como erro do Python no meio."""
+    quantos = {"achar": 1, "extrair": 1, "rosto": 1, "blocos": 1, "esfera": 1, "ver": 1, "distancia": 2, "revisar": 1, "apurar": 1, "conferir": 1,
+               "montar": 1, "voltar": 1}.get(a.comando, 0)
+    if len(a.alvo) < quantos:
+        raise SystemExit(f"{a.comando} precisa de {quantos} nome(s) ou arquivo(s) depois do comando; veja via_mov.py --help")
+    if a.comando in ("achar", "ver", "esfera", "revisar", "apurar", "montar") and not a.saida:
+        raise SystemExit(f"{a.comando} precisa de --saida PASTA")
+    if a.comando in ("revisar", "apurar", "voltar") and not a.banco:
+        raise SystemExit(f"{a.comando} precisa de --banco PASTA, onde está o clipe")
+    if a.comando in ("conferir", "montar"):
+        faltam = [f for f in a.alvo if not Path(f).is_file()]
+        if faltam:
+            raise SystemExit(f"arquivo não encontrado: {', '.join(faltam)}")
+    if a.comando in ("ver", "distancia", "medir"):
+        banco = abrir_banco(a.banco)
+        faltam = [n for n in a.alvo if n not in banco]
+        if faltam:
+            raise SystemExit(f"não há clipe chamado {', '.join(faltam)}; existem: {', '.join(sorted(banco))}")
+
+
 def main(argv=None):
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument("comando", choices=("achar", "extrair", "banco", "ver", "medir", "distancia", "revisar", "apurar", "esfera", "rosto", "blocos", "conferir", "montar"))
+    a.add_argument("comando", choices=("achar", "extrair", "banco", "ver", "medir", "distancia", "revisar", "apurar", "esfera", "rosto", "blocos", "conferir", "montar", "voltar", "ponte"))
     a.add_argument("alvo", nargs="*")
     a.add_argument("--banco", action="append", help="pasta com clipes seus (pode repetir); em 'extrair', onde gravar")
     a.add_argument("--saida")
@@ -371,18 +461,26 @@ def main(argv=None):
     a.add_argument("--bracos", type=float, default=0.0, help="em 'blocos': graus que os braços já estão erguidos para a frente no começo (zumbi: 70)")
     a.add_argument("--fundo-da-cor-da-pele", action="store_true", help="em 'blocos': cenário verde atrás de zumbi verde, por exemplo")
     a.add_argument("--folhas", type=int, default=8, help="em 'revisar': quantos instantes")
+    a.add_argument("--perspectiva", help="em 'ponte preparar': o JSON que scripts/perspective.py imprimiu")
     a.add_argument("--modelos", default=str(AQUI / "modelos"))
     a = a.parse_args(argv)
+    import ponte
+    ponte.conferir_ligada(a)
+    conferir_pedido(a)
     if a.comando == "achar":
         import capturar
         capturar.main(["achar", a.alvo[0], "--saida", a.saida, "--modelos", a.modelos])
     elif a.comando in ("extrair", "rosto", "blocos"):
         if not (a.nome and a.descricao and a.serve and a.ate):
             raise SystemExit(f"{a.comando} precisa de --ate, --nome, --descricao e --serve: clipe sem descrição ninguém acha depois")
+        conferir_nome(a.nome)
         pasta = (a.banco or ["meu_banco"])[0]
         if a.comando == "blocos":
             parte = "rosto" if a.parte == "rosto" else "corpo"
-            caixa = [float(x) for x in (a.caixa or "").split(",") if x]
+            try:
+                caixa = [float(x) for x in (a.caixa or "").split(",") if x]
+            except ValueError:
+                caixa = []
             if len(caixa) != (4 if parte == "rosto" else 3):
                 raise SystemExit("blocos precisa de --caixa: X,TOPO,PE (corpo) ou ESQ,TOPO,DIR,QUEIXO (rosto)")
             extrair_blocos(a.alvo[0], a.de, a.ate, a.nome, a.descricao, a.serve.split(","), a.ciclo, pasta, caixa, parte, a.virado, a.neutro,
@@ -391,6 +489,10 @@ def main(argv=None):
             extrair_rosto(a.alvo[0], a.de, a.ate, a.nome, a.descricao, a.serve.split(","), pasta, a.modelos, a.neutro, a.limpeza)
         else:
             extrair(a.alvo[0], a.de, a.ate, a.nome, a.descricao, a.serve.split(","), a.ciclo, pasta, a.modelos, a.limpeza, a.inclinacao)
+    elif a.comando == "voltar":
+        voltar(a.alvo[0], a.banco[0])
+    elif a.comando == "ponte":
+        ponte.main(a)
     elif a.comando == "banco":
         banco = abrir_banco(a.banco)
         print(indice(banco))
@@ -436,7 +538,7 @@ def main(argv=None):
         print(agente.em_texto(relato))
         (s / "_interno" / "relato.json").write_text(json.dumps(relato, ensure_ascii=False, indent=1), encoding="utf-8")
         if novo:
-            cl.gravar(novo, pasta / f"{novo['nome']}.json")
+            gravar_no_banco(novo, pasta)
             ver_clipe(novo, pasta / f"{novo['nome']}.mp4")
             print(f"gravado {novo['nome']}; o original não mudou")
     elif a.comando == "esfera":
@@ -445,7 +547,11 @@ def main(argv=None):
                      *(["--ate", str(a.ate)] if a.ate else [])])
     elif a.comando == "conferir":
         for f in a.alvo:
-            d = json.loads(Path(f).read_text(encoding="utf-8"))
+            try:
+                d = json.loads(Path(f).read_text(encoding="utf-8"))
+            except ValueError as e:
+                print(f"{f}: não é um .json válido ({e})")
+                continue
             erros = arvore.conferir(d, abrir_banco(a.banco)) if "arvore" in d else cl.conferir(d)
             print(f"{f}: " + ("certo" if not erros else "\n  " + "\n  ".join(erros)))
             if not erros and "arvore" in d:

@@ -13,6 +13,10 @@ BYTES_MAXIMOS = 2.5e9     # memória dos quadros decodificados; trechos maiores 
 
 def ler_video(caminho, de=0.0, ate=None):
     """Quadros RGB do trecho, taxa de quadros e fator de redução. Mantém os quadros repetidos do arquivo."""
+    if not Path(caminho).is_file():
+        raise SystemExit(f"Vídeo não encontrado: {caminho}")
+    if de < 0 or (ate is not None and ate <= de):
+        raise SystemExit(f"Trecho inválido: de {de} a {ate} s. O fim vem depois do começo.")
     info = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                            "stream=width,height,avg_frame_rate:format=duration", "-of", "json", str(caminho)],
                           check=True, capture_output=True, text=True).stdout
@@ -36,6 +40,8 @@ def ler_video(caminho, de=0.0, ate=None):
         tam = largura * altura * 3
         quadros.append(np.frombuffer(dados, np.uint8, tam, fim).reshape(altura, largura, 3))
         pos = fim + tam
+    if len(quadros) < 2:
+        raise SystemExit(f"O trecho de {de} a {ate if ate is not None else duracao:g} s tem {len(quadros)} quadro(s); o vídeo dura {duracao:.1f} s.")
     return quadros, fps, fator
 
 

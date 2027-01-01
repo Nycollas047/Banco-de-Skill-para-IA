@@ -15,6 +15,18 @@ Objetivo: extrair movimento de vídeo para animar e dar comportamento a bonecos 
 | Árvore de decisão com mistura | feito; falta conferir no jogo |
 | Minecraft Bedrock / Horizon | feito; cada versão precisa ser aberta no jogo |
 
+## O que melhorar, em ordem (caça aos bugs de 01/01/2027)
+
+| Prioridade | O que | Por quê |
+| --- | --- | --- |
+| P0 | abrir o mod 1.6 no jogo | o rosto novo e a porta só foram vistos na prévia |
+| P0 | um vídeo com gabarito (movimento medido por outro programa ou captura pronta com licença livre) | sem ele não há erro em graus, só "parece certo"; é o que falta para dizer "validado" |
+| P1 | juntar duas câmeras, de frente e de lado, do mesmo movimento | cada vista é cega para metade dos ângulos; junta, uma cobre a outra |
+| P1 | rastrear blocos mais depressa (meio segundo por quadro hoje) | 10 s de vídeo levam 2 minutos |
+| P1 | `blocos` com outro personagem, cores e textura | tudo foi feito com um zumbi só |
+| P2 | o agente dizer onde a mão está e o código achar os ângulos | ele acha o erro, mas dosa mal a correção |
+| P2 | corte entre planos parecidos, na varredura da VIA normal | dois cortes de um AMV passam; mudar o limite pede teste em mais vídeos |
+
 ## Próximas
 
 - Rosto: trocar `expressao.py` pelo modelo de 52 expressões do Google quando o Nyck trouxer o arquivo (o formato do clipe não muda).

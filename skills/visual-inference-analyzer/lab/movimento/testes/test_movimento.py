@@ -2546,3 +2546,167 @@ def test_limpeza_nao_apaga_gesto_curto():
     assert x[100:130].min() > 0.8 and abs(x[:80]).max() < 0.05
     y[200] = 1.0
     assert cl.alisar(y, np.ones(240), 10.0, 24)[200] < 0.5
+
+
+# ---------------------------------------------------------------- conector, entradas ruins e volta
+
+def _roda(*args):
+    import via_mov
+    via_mov.main([str(x) for x in args])
+
+
+def _video(pasta, quadros=30, tamanho=(320, 240), nome="v.mp4"):
+    import saida
+    from PIL import Image
+    saida.gravar_video(pasta / nome, lambda k: Image.new("RGB", tamanho, (40 + 3 * k, 90, 60)), quadros, 30)
+    return pasta / nome
+
+
+@pytest.mark.parametrize("extra, diz", [
+    (["--caixa", "a,b,c"], "caixa"), (["--caixa", "50,200,40"], "caixa"), (["--caixa", "5000,20,200"], "caixa"), (["--caixa", "50,20"], "caixa"),
+    (["--caixa", "50,20,200", "--nome", "../fora"], "nome"), (["--caixa", "50,20,200", "--de", "2", "--ate", "1"], "Trecho"),
+    (["--caixa", "50,20,200", "--de", "50", "--ate", "51"], "quadro"), (["--caixa", "50,20,200", "--ate", "0.3", "--ciclo"], "ciclo"),
+    (["--parte", "rosto", "--caixa", "50,20,200,200", "--neutro", "9"], "neutro")])
+def test_pedido_ruim_vira_explicacao_e_nao_grava_nada(tmp_path, extra, diz):
+    pytest.importorskip("cv2")
+    v = _video(tmp_path)
+    base = ["blocos", v, "--ate", "0.5", "--nome", "x", "--descricao", "d", "--serve", "a", "--banco", tmp_path / "b"]
+    with pytest.raises(SystemExit) as e:
+        _roda(*base, *extra)
+    assert diz.lower() in str(e.value).lower()
+    assert not list(tmp_path.glob("**/*.json"))
+
+
+def test_rastreio_que_falhou_nao_vira_clipe(tmp_path):
+    """Num vídeo sem personagem nenhum o rastreador sempre acha "alguma" pose: antes ela ia para o banco com 0% de acordo."""
+    with pytest.raises(SystemExit) as e:
+        _roda("blocos", _video(tmp_path, 12), "--ate", "0.4", "--caixa", "160,40,200", "--nome", "x", "--descricao", "d", "--serve", "a", "--banco", tmp_path / "b")
+    assert "não encaixou" in str(e.value) and not (tmp_path / "b" / "x.json").exists()
+    assert (tmp_path / "b" / "_interno" / "x" / "folha.png").is_file()
+
+
+def test_caixa_acompanha_video_reduzido(tmp_path, monkeypatch):
+    import blocos
+    import rastreio
+    import via_mov
+    monkeypatch.setattr(rastreio, "LADO_MAXIMO", 160)
+    visto = {}
+    def falso(quadros, k, virado, topo, pe, x, **_):
+        visto.update(topo=topo, pe=pe, x=x)
+        raise SystemExit("parei")
+    monkeypatch.setattr(blocos, "seguir", falso)
+    with pytest.raises(SystemExit):
+        via_mov.extrair_blocos(_video(tmp_path, 12), 0, 0.4, "x", "d", ["a"], False, tmp_path, [160, 20, 220])
+    assert visto == {"topo": 10, "pe": 110, "x": 80}
+
+
+@pytest.mark.parametrize("args, diz", [(["ver", "nada", "--saida", "s"], "não há clipe"), (["ver", "correr"], "--saida"), (["distancia", "golpe_soco"], "2 nome"),
+                                       (["montar", "nao_existe.json", "--saida", "s"], "não encontrado"), (["voltar", "x"], "--banco")])
+def test_comando_incompleto_explica(args, diz):
+    with pytest.raises(SystemExit) as e:
+        _roda(*args)
+    assert diz in str(e.value)
+
+
+def test_clipe_regravado_pode_voltar(tmp_path):
+    import clipe as cl
+    import via_mov
+    c = {**cl.ler(Path(via_mov.__file__).parent / "banco" / "acenar.json"), "nome": "meu"}
+    via_mov.gravar_no_banco(c, tmp_path)
+    via_mov.gravar_no_banco({**c, "descricao": "segunda"}, tmp_path)
+    via_mov.gravar_no_banco({**c, "descricao": "terceira"}, tmp_path)
+    via_mov.voltar("meu", tmp_path)
+    assert cl.ler(tmp_path / "meu.json")["descricao"] == "segunda"
+    via_mov.voltar("meu", tmp_path)
+    assert cl.ler(tmp_path / "meu.json")["descricao"] == c["descricao"]
+    with pytest.raises(SystemExit):
+        via_mov.voltar("meu", tmp_path)
+
+
+def _varredura(**mais):
+    return {"source": {"start_s": 0.0, "end_s": 20.0}, "cuts_s": [5.0, 5.4, 12.0], "dark_s": [[0.0, 1.0]], "frozen_s": [[12.0, 19.0]],
+            "still_stretches": [{"start_s": 5.4, "end_s": 12.0}], **mais}
+
+
+def test_ponte_corta_nos_cortes_e_prefere_camera_parada():
+    import ponte
+    r = ponte.trechos(_varredura())
+    assert [(t["de"], t["ate"]) for t in r] == [(5.44, 11.96), (1.04, 4.96)]          # congelado e curto ficam fora
+    assert not r[0]["avisos"] and "câmera" in r[1]["avisos"][0]
+
+
+def test_ponte_para_se_a_via_mudar_o_formato():
+    import ponte
+    v = _varredura()
+    del v["cuts_s"]
+    with pytest.raises(SystemExit) as e:
+        ponte.trechos(v)
+    assert "cuts_s" in str(e.value)
+
+
+def test_ponte_so_passa_camera_firme():
+    import ponte
+    c = lambda g, s="measured": {"state": s, "looks_down_here_deg": g}
+    assert ponte.camera_de({"circles": [c(37.8), c(37.7), c(60, "weak")]})["graus"] == 37.8
+    assert ponte.camera_de({"circles": [c(20), c(40)]})["graus"] is None
+    assert ponte.camera_de({"camera": {"state": "weak", "looks_down_deg": 61}})["graus"] is None
+    assert ponte.camera_de({"camera": {"state": "found", "looks_down_deg": 30.0}})["graus"] == 30.0
+
+
+def test_ponte_com_a_via_de_verdade(tmp_path):
+    """O contrato inteiro: a VIA normal varre um vídeo com um corte, e a ponte devolve os dois pedaços."""
+    import ponte
+    import saida
+    from PIL import Image
+    if not ponte.pasta_da_via():
+        pytest.skip("sem a VIA normal em volta")
+    rng = np.random.default_rng(0)
+    fundo = [Image.fromarray(rng.integers(0, 255, (18, 32, 3), dtype=np.uint8)).resize((320, 180), Image.BICUBIC) for _ in range(2)]
+    def pinta(k):
+        im = fundo[k >= 60].copy()
+        im.paste((250, 250, 250), (10 + k, 60, 40 + k, 120))
+        return im
+    saida.gravar_video(tmp_path / "v.mp4", pinta, 120, 30)
+    r = ponte.preparar(tmp_path / "v.mp4", tmp_path / "s")
+    assert sorted((round(t["de"]), round(t["ate"])) for t in r["trechos"]) == [(0, 2), (2, 4)]
+    assert r["contrato"] == "via-ponte/1" and (tmp_path / "s" / "preparo.json").is_file() and r["camera"]["graus"] is None
+
+
+def test_ponte_provar_nunca_promete_demais():
+    import ponte
+    import via_mov
+    banco = via_mov.abrir_banco([])
+    assert all(ponte.provar(c, banco)["veredito"] == "feito_a_mao" for c in banco.values())
+    r = banco["correr_olhando_relogio"]                                   # receita com uma parte vinda de vídeo ruim
+    suja = {**banco, "correr": {**banco["correr"], "fonte": "vídeo x", "acordo": 0.2}}
+    assert ponte.provar(r, suja)["veredito"] == "refazer" and ponte.provar(r)["veredito"] == "olhar_antes_de_usar"
+    c = {**banco["acenar"], "fonte": "vídeo x", "avisos": ["acordo com o vídeo: 53% (pior quadro 33%)", "filmado de frente: ...", "perna_d: quase não aparece no vídeo; ficou neutra (..)"]}
+    p = ponte.provar(c)
+    assert p["veredito"] == "olhar_antes_de_usar" and "como as pernas se mexem" in p["nao_pode_dizer"]
+    assert any("perna_d" in x for x in p["precisa_dizer"]) and any("53%" in x for x in p["precisa_dizer"])
+    assert ponte.provar({**c, "acordo": 0.3})["veredito"] == "refazer"
+
+
+def test_chave_desliga_tudo_menos_a_ponte(tmp_path, monkeypatch, capsys):
+    import ponte
+    monkeypatch.setattr(ponte, "CHAVE", tmp_path / "DESLIGADA")
+    _roda("ponte", "desligar")
+    with pytest.raises(SystemExit) as e:
+        _roda("banco")
+    assert "desligada" in str(e.value)
+    capsys.readouterr()
+    _roda("ponte", "estado")
+    import json
+    assert json.loads(capsys.readouterr().out)["ligada"] is False
+    _roda("ponte", "ligar")
+    _roda("banco")
+
+
+def test_a_via_normal_nao_conhece_o_laboratorio():
+    """A volta fácil depende disto: apagar lab/movimento não pode quebrar nada na VIA."""
+    import ponte
+    via = ponte.pasta_da_via()
+    if not via:
+        pytest.skip("sem a VIA normal em volta")
+    for f in [via / "SKILL.md", *(via / "scripts").rglob("*.py"), *(via / "references").rglob("*.md")]:
+        assert "lab/movimento" not in f.read_text(encoding="utf-8") and "via_mov" not in f.read_text(encoding="utf-8"), f

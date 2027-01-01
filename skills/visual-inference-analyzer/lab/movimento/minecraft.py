@@ -557,7 +557,7 @@ def empacotar(pacotes, pasta, nome, titulo, leia):
             "buildDirs": [], "resources": [],
             "compile": [{"path": "main.js", "sourceType": "mod"}]}, indent=1))
         z.writestr(f"{nome}/main.js", "// As entidades e a animacao estao em minecraft_packs/.\n")
-        z.writestr(f"{nome}/mod.info", json.dumps({"name": titulo, "author": "VIA Movimento", "version": "1.2",
+        z.writestr(f"{nome}/mod.info", json.dumps({"name": titulo, "author": "VIA Movimento", "version": "1.6",
                                                     "description": "Zumbi com movimento extraido de video"}))
         z.writestr(f"{nome}/config.json", json.dumps({"enabled": True}))
         z.writestr(f"{nome}/LEIA.txt", leia)

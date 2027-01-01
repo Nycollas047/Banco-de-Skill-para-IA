@@ -3,6 +3,21 @@
 Tudo o que foi medido, tentado e corrigido até 01/01/2027. Nomes de arquivos de estudos antigos estão agora em `legado/`.
 Comandos que aparecem aqui podem ter mudado: o jeito atual é o [COMO-USAR.md](COMO-USAR.md).
 
+## Caça aos bugs e conector (01/01/2027)
+
+Entradas ruins em todos os comandos e leitura do código. Corrigido, cada um com teste:
+
+- Rastreio que falhava por completo (0% de acordo) virava clipe no banco. Abaixo de 25% no corpo e 50% no rosto, agora recusa e mostra a folha.
+- Em vídeo acima de 1280 pixels a `--caixa` ficava no lugar errado, porque o quadro é reduzido na leitura.
+- `--nome` com barra gravava fora da pasta do banco.
+- Regravar um clipe apagava o anterior. Agora ele fica guardado e `voltar` o devolve.
+- Ciclo tirado de um trecho menor que uma passada, neutro fora do trecho, vídeo ou clipe inexistente e pedido incompleto davam erro do Python.
+- Receita feita com clipes de vídeo passava por "feita à mão" no conector.
+
+Na VIA normal: passo com tamanho zero ou sem número, arquivo inexistente, e contorno achado só pela metade dado como "medido" (24° num disco visto a 38°).
+
+Conector: `ponte.py`. A VIA normal não conhece este laboratório, e há teste que garante isso.
+
 ## Personagem de blocos (01/01/2027)
 
 Quatro vídeos gerados por IA (Gemini) do mesmo zumbi: de frente atuando, andando de lado, rosto de perto, quebrando porta.
