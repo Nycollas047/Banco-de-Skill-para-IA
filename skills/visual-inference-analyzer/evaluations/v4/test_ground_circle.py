@@ -134,3 +134,24 @@ def test_command_takes_circles_without_lines(tmp_path, capsys):
     assert json.loads(capsys.readouterr().out)["state"] == "still"
     marks.write_text("{}")
     assert perspective.main([str(picture), str(marks)]) == 1
+
+
+@pytest.mark.parametrize("step", ({"at": [50, 10], "size": 0}, {"at": [50, 10], "size": -3}, {"at": [50, 10], "size": float("nan")}, {"at": [50], "size": 9},
+                                  {"at": [50, 10], "size": 9, "map_shift": "x"}, {"at": [50, 10], "size": 9, "map_shift": [1]}, None, "x"))
+def test_bad_steps_are_refused_with_a_message(step):
+    with pytest.raises(projection.ValidationError):
+        projection.horizon_from_walk([step] * 5, (W, H))
+
+
+def test_half_an_outline_is_not_a_measurement():
+    """A tall mark laid across a flat disc finds a piece of its rim: it gave 24 degrees for a disc seen at 38."""
+    luma, mark, truth = disc(38, 2.5)
+    tall = [mark[0], mark[1], mark[2] * 0.4, mark[3] * 1.6]
+    row = projection.circles(luma, [{"ellipse": tall}], 7)[0][0]
+    assert row["state"] != "measured" or abs(row["looks_down_here_deg"] - truth) < 4
+
+
+def test_missing_picture_is_an_answer_not_a_crash(tmp_path, capsys):
+    for args in (["/none.png", "--scroll", "/none2.png"], ["/none.png", "--find"]):
+        assert perspective.main(args) == 1
+        assert json.loads(capsys.readouterr().out)["error"]["message"]

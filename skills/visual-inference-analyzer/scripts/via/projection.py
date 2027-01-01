@@ -217,11 +217,13 @@ def circles(luma: np.ndarray, marks: Any, reach: float) -> tuple[list[dict[str, 
             continue
         typical, low, high = per_lens[2.5]["here"], min(here + marks_say), max(here + marks_say)
         row.update(
-            state="measured" if high - low <= 8 else "weak", looks_down_here_deg=round(typical, 1), range_deg=[round(low, 1), round(high, 1)],
+            state="measured" if high - low <= 8 and found["seen"] >= 0.75 else "weak", looks_down_here_deg=round(typical, 1), range_deg=[round(low, 1), round(high, 1)],
             range_from_the_outline_deg=[round(min(marks_say), 1), round(max(marks_say), 1)], outline_seen=round(found["seen"], 2),
             ellipse_pct=[round(float(x), 2) for x in (100 * e[0] / width, 100 * e[1] / height, 200 * e[2] / width, 200 * e[3] / height)],
             leans_deg=round(per_lens[2.5]["roll"], 1),
         )
+        if found["seen"] < 0.75:
+            row["reads_as"] = "a quarter or more of the outline was not found: the mark may sit on something else; look at the drawing"
         if abs(row["leans_deg"]) > 8:
             row["state"] = "weak"
             row["reads_as"] = "the circle leans sideways: it may not be level, or not round"
@@ -238,11 +240,17 @@ def horizon_from_walk(marks: Any, size: tuple[int, int]) -> dict[str, Any]:
     try:
         rows = []
         for m in marks:
-            at = np.array(m["at"] if "size" in m else m["feet"], float) * (width / 100, height / 100)
+            at = np.array(m["at"] if "size" in m else m["feet"], float)
+            if at.shape != (2,):
+                raise ValueError
+            at = at * (width / 100, height / 100)
             tall = float(m["size"]) if "size" in m else float(np.hypot(*(np.array(m["top"], float) * (width / 100, height / 100) - at)))
-            rows.append((at[1] - float(m.get("map_shift", (0, 0))[1]), tall))
+            shift = np.array(m.get("map_shift", (0, 0)), float)
+            if shift.shape != (2,) or not np.isfinite([*at, *shift, tall]).all() or tall <= 0:
+                raise ValueError
+            rows.append((at[1] - float(shift[1]), tall))
     except (KeyError, TypeError, ValueError) as exc:
-        raise ValidationError("bad_marks", "Each step of 'walk' needs 'feet' and 'top' as [x, y] in percent, or 'at' and 'size' in px.") from exc
+        raise ValidationError("bad_marks", "Each step of 'walk' needs 'feet' and 'top' as [x, y] in percent, or 'at' and a 'size' above zero in px; 'map_shift' is [x, y].") from exc
     if len(rows) < 4:
         return {"state": "unknown", "reason": "at least 4 steps are needed"}
     y, tall = np.array(rows).T
@@ -265,7 +273,7 @@ def horizon_from_walk(marks: Any, size: tuple[int, int]) -> dict[str, Any]:
     if slope - 2 * error <= 0:
         # no growth seen: the nearest the horizon can be still says something about the lens
         least = float(tall.mean() / (slope + 2 * error)) if slope + 2 * error > 0 else math.inf
-        out.update(state="no_growth_seen", horizon_at_least_picture_heights_above=round(least / height, 1) if math.isfinite(least) else None)
+        out.update(state="no_growth_seen", horizon_at_least_picture_heights_above=round(least / height, 1) if least < 1000 * height else None)
         return out
     out.update(state="measured" if error < 0.35 * slope else "weak", horizon_above_picture_heights=round(float(tall.mean() / slope / height), 2),
                horizon_range=[round(float(tall.mean() / (slope + k * error) / height), 2) for k in (2, -2)])

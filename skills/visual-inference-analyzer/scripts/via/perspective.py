@@ -25,7 +25,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from via import projection
-from via.core import ValidationError, ensure_not_input, protected_inputs, to_luma
+from via.core import ImageLoadError, ValidationError, ensure_not_input, protected_inputs, to_luma
 
 COLOURS = {"x": "#ff5a4f", "z": "#35b6ff", "up": "#5fdc6b"}
 _FAR = 30.0  # in picture diagonals: beyond this the lines count as parallel on the picture
@@ -665,7 +665,7 @@ def main(argv: list[str] | None = None) -> int:
             if not isinstance(spec, dict):
                 raise ValidationError("bad_marks", "The marks file must hold an object.")
             result = analyze(args.image, spec, reach=args.snap, svg=args.svg, png=args.png, plan_to=args.plan, margin=args.margin, span=args.plan_span, min_length=args.min_length)
-    except (ValidationError, OSError) as exc:
+    except (ValidationError, ImageLoadError, OSError) as exc:
         print(json.dumps({"error": {"code": getattr(exc, "code", "cannot_read"), "message": str(exc)}}, ensure_ascii=False, indent=2))
         return 1
     print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
