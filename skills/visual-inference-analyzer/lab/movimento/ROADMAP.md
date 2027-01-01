@@ -263,6 +263,12 @@ Feito num trecho: câmera, mãos (modelo + pixels), tênis marcados e corpo **in
 "Primeira pessoa"). Falta: detectar mãos e pés sem marcação manual; estimar a inclinação da câmera pela imagem;
 usar o antebraço visível para o cotovelo; ombros quando o corpo está inclinado; testar em outros trechos.
 
+## Manequim padrão (31/12, pedido do Nyck)
+
+Feito (`esqueleto.py`): esqueleto de tamanho fixo, perfis realista/anime/cartoon sobre a mesma malha, deformação
+híbrida e BVH. É a base do descritor genérico (etapa 7). Falta: abrir o BVH num programa de animação, dedos,
+posição no espaço (pulo), e o anime.
+
 ## Próximas etapas
 
 ```

@@ -1263,3 +1263,46 @@ def test_distancia_pela_mao_marcada_e_ponto_3d_olhando_para_baixo():
     assert origem == "marca" and abs(z - 500 * pov.PUNHO_DEDO_M / 80) < 1e-9
     p = pov.ponto_3d(640, 360, 1.0, 500, (1280, 720), 90)      # centro da imagem, olhando para o chão
     assert np.allclose(p, [0, 1, 0], atol=1e-9)
+
+
+def test_dual_quaternion_mantem_o_raio_numa_torcao_que_a_mistura_simples_esmaga():
+    import esqueleto as es
+    a = np.linspace(0, 2 * np.pi, 24, endpoint=False)
+    anel = np.column_stack((np.zeros(24), np.cos(a), np.sin(a)))          # anel em volta do eixo x, meio a meio
+    pesos = np.full((24, 2), 0.5)
+    r = np.array([np.eye(3), es.matriz(np.r_[np.cos(np.radians(75)), np.sin(np.radians(75)), 0, 0])])   # 150° em x
+    t = np.zeros((2, 3))
+    raio = lambda v: float(np.linalg.norm(v[:, 1:], axis=1).mean())
+    assert abs(raio(es.dual_quaternion(anel, pesos, r, t)) - 1.0) < 1e-9
+    assert raio(es.mistura_linear(anel, pesos, r, t)) < 0.3
+
+
+def test_quaternio_e_euler_voltam_a_mesma_rotacao():
+    import esqueleto as es
+    r = np.random.default_rng(7)
+    for _ in range(50):
+        q = r.normal(size=4)
+        m = es.matriz(q)
+        assert np.allclose(es.matriz(es.quaternio(m)), m, atol=1e-9)
+        z, x, y = np.radians(es.euler_zxy(m))
+        rz = np.array([[np.cos(z), -np.sin(z), 0], [np.sin(z), np.cos(z), 0], [0, 0, 1]])
+        rx = np.array([[1, 0, 0], [0, np.cos(x), -np.sin(x)], [0, np.sin(x), np.cos(x)]])
+        ry = np.array([[np.cos(y), 0, np.sin(y)], [0, 1, 0], [-np.sin(y), 0, np.cos(y)]])
+        assert np.allclose(rz @ rx @ ry, m, atol=1e-7)
+
+
+def test_boneco_padrao_nao_estica_e_o_bvh_volta_igual(molde, tmp_path):
+    import esqueleto as es
+    b = es.Boneco(molde, "anime")
+    repouso = {n: np.eye(3) for n in b.ossos}
+    v, _ = b.posar(repouso, chao=False)
+    assert np.allclose(v + b.junta["pelvis"], b.v, atol=1e-9)
+    r = np.random.default_rng(5)
+    poses = [{n: es.matriz(np.r_[1.0, r.normal(scale=0.3, size=3)]) for n in b.ossos} for _ in range(4)]
+    tamanho = lambda p: np.array([np.linalg.norm(p[n] - p[es.PAIS[n]]) for n in b.ossos[1:]])
+    base = tamanho(b.posar(repouso)[1])
+    assert all(np.allclose(tamanho(b.posar(q)[1]), base) for q in poses)
+    es.gravar_bvh(tmp_path / "a.bvh", b, poses, 30)
+    nomes, _, _, lidos = es.ler_bvh(tmp_path / "a.bvh")
+    _, p = b.posar(poses[2])
+    assert np.allclose(lidos[2], [es._C @ p[n] * es.METROS_POR_UNIDADE * 100 for n in nomes], atol=0.01)

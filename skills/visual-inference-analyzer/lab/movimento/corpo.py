@@ -106,7 +106,9 @@ _REF = {"ombro_esq": 11, "ombro_dir": 12, "cotovelo_esq": 13, "cotovelo_dir": 14
 
 
 def comparar_com_referencia(poses):
-    """`poses` = lista de mundo (33, 3) do BlazePose. Esconde o corpo, infere e mede a distância (cm) por junta.
+    """`poses` = lista de mundo (33, 3) do BlazePose, já girado para a posição da imagem
+    (`medidas.alinhar_no_plano`; cru, um corpo deitado chega "em pé" e o teste sai errado).
+    Esconde o corpo, infere e mede a distância (cm) por junta.
 
     Entram só olhos, nariz e orelhas (direção da cabeça), punhos e tornozelos. Devolve, por junta, o erro mediano
     da inferência e o do palpite "em pé" (se a inferência não ganhar dele, ela não está ajudando).

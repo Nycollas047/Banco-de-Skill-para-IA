@@ -343,11 +343,36 @@ não a verdade; "em pé" é o palpite sem informação.
 
 | junta | parkour (36 poses) inferido / em pé | andando (325 poses) inferido / em pé |
 | --- | --- | --- |
-| cotovelo | 26 / 32 | 18 / 16 |
-| quadril | 25 / 30 | 13 / 15 |
-| joelho | 19 / 38 | 27 / 24 |
-| ombro | 24 / 24 | 12 / 12 |
+| cotovelo | 22 / 28 | 17 / 16 |
+| quadril | 27 / 36 | 13 / 16 |
+| joelho | 17 / 41 | 26 / 23 |
+| ombro | 23 / 23 | 11 / 11 |
 
-A inferência ajuda em postura dinâmica e não ajuda andando. O ombro vem só da cabeça e erra 24 cm quando o corpo
+(Corrigido em 31/12: a primeira tabela usava o 3D cru do modelo, que vem no giro do recorte.)
+
+A inferência ajuda em postura dinâmica e não ajuda andando. O ombro vem só da cabeça e erra 23 cm quando o corpo
 está longe de ficar em pé. **Não usar o corpo inferido como animação de jogo sem revisão**: serve para entender a
 postura provável.
+
+## Manequim padrão (`esqueleto.py`, 31/12) — experimental
+
+```
+33 pontos (3D girado de volta para a posição da imagem)
+  └─► só a rotação de cada osso ─► esqueleto de tamanho fixo ─► perfil realista | anime | cartoon
+                                        ├─► malha (mesma topologia) ─► vídeo comparativo
+                                        └─► movimento_PERFIL.bvh
+```
+
+`python esqueleto.py VIDEO --de S --ate S --saida PASTA --modelos modelos` segue a maior pessoa do primeiro quadro.
+
+Para que serve: o boneco não estica nem encolhe de um quadro para outro, como um personagem de animação. O atual
+(`--desenho malha` no `varios.py`) continua: ele estica para ficar por cima da pessoa na imagem.
+
+- deformação: dual quaternion nos braços (torção sem esmagar o punho), mistura simples no resto (no quadril e no
+  joelho o dual quaternion estufava a dobra);
+- membro não visto mantém a pose que tinha em relação ao pai e sai só em linhas;
+- BVH em centímetros, Y para cima, ordem Z X Y. Conferido relendo o próprio arquivo; **ainda não foi aberto num
+  programa de animação**.
+
+Limites: sem posição no espaço (o quadril só sobe e desce para o pé ficar no chão, então pulo não aparece); sem
+dedos; as proporções "anime" e "cartoon" são escolhas de desenho; rotação vinda de profundidade estimada.
