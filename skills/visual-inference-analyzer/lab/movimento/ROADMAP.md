@@ -287,6 +287,11 @@ Feito: `pos_processo.py` (clipe inteiro, BVH antes/depois), andar sintético e v
 joelho no balanço achatada em vista de frente (testar com vídeo de lado), rotação da cabeça, abrir o BVH num
 programa de animação, câmera em movimento.
 
+## Minecraft (etapa 7, primeira versão, 01/01)
+
+Feito: `minecraft.py` exporta para Bedrock e Horizon, com prévia refeita a partir do pacote. Aberto: abrir no jogo,
+gravar a tela e extrair de novo para comparar (o ciclo previsto na fase 6).
+
 ## Próximas etapas
 
 ```

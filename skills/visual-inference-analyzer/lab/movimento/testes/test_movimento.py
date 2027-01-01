@@ -1734,3 +1734,56 @@ def test_boneco_acompanha_virada_brusca_e_perna_fora_do_quadro(molde):
     quer = dobrado[27] - dobrado[25]
     eixo = r["calf_l"] @ boneco.eixo["calf_l"]
     assert eixo @ quer / np.linalg.norm(quer) > 0.999
+
+
+def test_minecraft_rotacoes_seguem_os_pontos_e_os_sinais_do_bedrock():
+    import minecraft as mc
+    p = _pose_em_pe() / 100.0
+    parado = mc.rotacoes(p[None])[0]
+    frente = p.copy()
+    frente[13], frente[15] = p[11] + (0, 0, -0.9), p[11] + (0, 0, -1.8)            # braço esquerdo para a câmera
+    r = mc.rotacoes(frente[None])[0]
+    assert np.allclose(r["braco_e"] @ (0, -1, 0), (0, 0, -1), atol=1e-6)            # o boneco olha para -z
+    anim = mc.animacao([r] * 3, np.zeros((3, 3)), 30)
+    assert abs(anim["bones"]["braco_e"]["rotation"]["0.0000"][0] + 90) < 12          # no jogo, braço à frente é x = -90
+    lido = mc.ler_animacao(anim)[0][0]
+    for n in mc.OSSOS:
+        assert np.allclose(lido[n], r[n], atol=2e-3), n
+    assert parado["braco_d"][0, 1] < 0 < parado["braco_e"][0, 1]                     # cada braço abre para o seu lado
+
+
+def test_minecraft_ciclo_fecha_e_pe_fica_no_chao():
+    import minecraft as mc
+    rot = [mc.rotacoes((_pose_em_pe() / 100.0 + np.sin(k / 7) * 0.05 * np.eye(33)[:, [13, 25, 15]])[None])[0]
+           for k in range(60)]
+    desl, _ = mc.deslocamentos(rot, np.stack((np.zeros(60), 5 - np.arange(60) * 0.01), 1), 0.83)
+    assert all(abs(min(mc.cantos(mc.montar(r, d), n)[:, 1].min() for n in ("canela_d", "canela_e"))) < 1e-9
+               for r, d in zip(rot, desl))
+    novo, _ = mc.fechar(rot, desl, 12)
+    dif = lambda a, b: max(np.degrees(np.arccos(np.clip((np.trace(a[n].T @ b[n]) - 1) / 2, -1, 1))) for n in a)
+    assert dif(novo[-1], novo[0]) < 3
+
+
+def test_minecraft_pacotes_completos(tmp_path):
+    import json
+    import zipfile
+    import minecraft as mc
+    rot = mc.rotacoes(np.repeat((_pose_em_pe() / 100.0)[None], 4, 0))
+    anim = mc.animacao(rot, np.zeros((4, 3)), 30)
+    pac = mc.arquivos({"zumbi_palco": anim, "zumbi_vivo": anim}, 0.1, "T", "t")
+    mc.empacotar(pac, tmp_path, "t", "T", "leia")
+    with zipfile.ZipFile(tmp_path / "t.mcaddon") as z:
+        ler = lambda c: json.loads(z.read(c))
+        nomes = z.namelist()
+        animacoes = ler("t_recursos/animations/via_zumbi.animation.json")["animations"]
+        ossos = {b["name"] for b in ler("t_recursos/models/entity/via_zumbi.geo.json")["minecraft:geometry"][0]["bones"]}
+        for n in ("zumbi_palco", "zumbi_vivo"):
+            d = ler(f"t_recursos/entity/{n}.entity.json")["minecraft:client_entity"]["description"]
+            assert d["identifier"] == ler(f"t_comportamento/entities/{n}.json")["minecraft:entity"]["description"]["identifier"]
+            assert set(animacoes[d["animations"]["atuacao"]]["bones"]) <= ossos
+        assert ler("t_comportamento/manifest.json")["dependencies"][0]["uuid"] == ler("t_recursos/manifest.json")["header"]["uuid"]
+    assert not any(n.endswith(".png") for n in nomes)                                # nenhum arquivo da Mojang
+    with zipfile.ZipFile(tmp_path / "t.icmod") as z:
+        conf = json.loads(z.read("t/build.config"))["defaultConfig"]
+        assert any(n.startswith("t/" + conf["resourcePacksDir"]) for n in z.namelist())
+        assert any(n.startswith("t/" + conf["behaviorPacksDir"]) for n in z.namelist())

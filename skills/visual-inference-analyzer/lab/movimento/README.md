@@ -442,6 +442,25 @@ Vídeo da garagem (sem resposta conhecida; ossos, altura do pé e escorregão me
   rotação da cabeça não é confiável.
 - O BVH não foi aberto em nenhum programa de animação nem em motor de jogo.
 
+## Minecraft Bedrock e Horizon (`minecraft.py`, 01/01) — experimental, não aberto no jogo
+
+`movimento_limpo.npz → minecraft.py → .mcaddon (Bedrock 1.16 ou mais novo) e .icmod (Inner Core / Horizon)`
+
+`python minecraft.py PASTA_DO_POS --saida DIR --fps 29.97 [--de-quadro N]`
+
+Duas entidades com joelho e cotovelo: `via:zumbi_palco` (parada, toca a atuação toda) e `via:zumbi_vivo` (anda e
+ataca, com o trecho que melhor fecha em ciclo). O zumbi do jogo não é alterado. A textura é a do jogo, citada pelo caminho.
+
+Primeiro uso: ator de zumbi (`tomadas/podre_vida_zumbi.json`, 360p, garagem escura), 8,4 a 15,3 s. A VIA separou a
+câmera parada (0 a 18,2 s); o corte em 15,3 s foi a olho, porque ali ele para de atuar.
+
+- Clarear o vídeo (gama 2,4 e redução de ruído) ajudou a conferência a olho, **não** o rastreio: detector 14/14 nas
+  duas versões, tremor do punho 0,73 px (original) e 0,88 px (clareado). A captura usou o original.
+- O .json relido do pacote bate com os pontos (0,02° no máximo): prova a exportação, não a captura.
+- Perda do rig: mãos (a mão pendurada do ator some), dedos, pés e coluna.
+- Duvidoso: joelho esquerdo dobrado uns 25° o tempo todo (profundidade vista de frente). A cabeça desce 11° fixos,
+  viés medido noutro vídeo. Altura de 1,65–1,70 m e lente supostas. Velocidade da entidade é chute.
+
 ## Manequim padrão (`esqueleto.py`, 31/12) — experimental
 
 ```

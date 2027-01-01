@@ -1,0 +1,66 @@
+{
+ "video": "Making of Podre Vida, atuação de zumbi, 360p; vídeo de terceiros, não vai para o repositório",
+ "altura_pessoa_m": 1.7,
+ "tomadas": [
+  {
+   "nome": "garagem, zumbi",
+   "de_s": 8.0,
+   "ate_s": 15.6,
+   "quadro_s": 10.0,
+   "pe_no_chao": true,
+   "pessoas": [
+    [
+     54.22,
+     33.28,
+     60.56,
+     69.05
+    ],
+    [
+     52.95,
+     34.16,
+     61.81,
+     68.92
+    ],
+    [
+     52.69,
+     34.92,
+     63.17,
+     71.03
+    ],
+    [
+     51.28,
+     31.94,
+     62.83,
+     73.28
+    ],
+    [
+     47.76,
+     23.92,
+     58.81,
+     82.51
+    ],
+    [
+     47.42,
+     24.0,
+     58.83,
+     85.05
+    ],
+    [
+     46.2,
+     23.72,
+     60.76,
+     87.47
+    ]
+   ],
+   "origem_pessoas": "o MESMO ator em 7 instantes (7,0 a 16,4 s): a câmera não se mexe, então vale como 7 pessoas",
+   "focal_larguras": 1.0
+  }
+ ],
+ "vistas": [
+  {
+   "de_s": 8.0,
+   "ate_s": 15.6,
+   "vista": "frente"
+  }
+ ]
+}
