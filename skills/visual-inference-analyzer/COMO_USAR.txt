@@ -1,5 +1,15 @@
 ================================================================================
-VISUAL INFERENCE ANALYZER v5.14.0 — GUIA PRATICO DE USO
+VISUAL INFERENCE ANALYZER v5.15.0 — GUIA PRATICO DE USO
+================================================================================
+NOVIDADES DA 5.15 - ANGULO DA CAMERA SEM LINHA RETA (EXPERIMENTAL)
+================================================================================
+a) Algo redondo deitado no chao (tampa, anel, boca de barril) da o angulo da camera:
+   marcas.json com {"circles": [{"name": "tampa", "ellipse": [cx, cy, largura, altura]}]}
+    python3 scripts/perspective.py cena.png marcas.json --png desenho.png
+b) O fundo e uma pintura que desliza ou uma camera que anda?
+    python3 scripts/perspective.py quadro1.png --scroll quadro2.png quadro3.png
+c) Guia: references/estudo/perspective_guide.md. Para voltar a 5.14: docs/instalacao.md.
+
 ================================================================================
 NOVIDADES DA 5.14 - TESTE DE SHADER E DE VERSOES DE JOGO
 ================================================================================
@@ -456,7 +466,7 @@ Para executar categorias especificas:
   pytest -v evaluations/stress/        # 4K, banners extremos, 8x8 e streaming
   pytest -v evaluations/calibration/   # Gabarito de regressao v2.1 (ondas 1 e 2)
 
-Resultado esperado na v5.14.0: nenhum teste falha. Sem FFmpeg, alguns testes de
+Resultado esperado na v5.15.0: nenhum teste falha. Sem FFmpeg, alguns testes de
 video e audio podem ser pulados.
 
 No GitHub (.github/workflows/via.yml) os testes rodam sozinhos a cada envio:

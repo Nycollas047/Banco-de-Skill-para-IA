@@ -710,3 +710,12 @@ só em menus, diálogos e caixas de texto). Limiares não validados com pessoas.
 - `gaussian_blur_1d` processa 32 linhas por vez. Resultado idêntico bit a bit (864 casos comparados com a versão
   anterior). Desfoque isolado cerca de 40% mais rápido; a análise completa de um par sintético, cerca de 5%
   (20 execuções intercaladas em 720p e 1080p). Medido numa máquina só; não medido com capturas reais.
+
+## Versão 5.15.0 — câmera sem aresta reta (2027-01-01)
+
+- `perspective.py`: `circles` (ângulo da câmera por um objeto redondo deitado), `walk` (horizonte por quem anda para o fundo) e `--scroll`
+  (pintura que desliza ou câmera que anda). Experimental.
+- Só acrescenta: em 8 cenas com marcas antigas, resposta e desenho saíram idênticos aos da 5.14.0.
+- 45 discos sintéticos com câmera conhecida: erro mediano 0,2 grau, maior 3,2. Usado num trailer de jogo em 360p, sem gabarito.
+- Caça aos bugs antes de lançar: passo com tamanho zero, arquivo inexistente e contorno achado pela metade dado como medido.
+- Não entrou: o laboratório de movimento (`lab/movimento`), que continua só na branch `lab/via-movimento`.

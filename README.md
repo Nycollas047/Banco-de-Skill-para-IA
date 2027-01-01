@@ -9,7 +9,7 @@ Uma **skill** é uma pasta com um arquivo `SKILL.md`: instruções (e às vezes 
 
 | Quero | Faça |
 | --- | --- |
-| Só a `visual-inference-analyzer` **5.14.0**, pronta para instalar | [**Baixar o `.zip`**](https://github.com/Nycollas047/Banco-de-Skill-para-IA/raw/main/downloads/visual-inference-analyzer-5.14.0.zip) |
+| Só a `visual-inference-analyzer` **5.15.0**, pronta para instalar | [**Baixar o `.zip`**](https://github.com/Nycollas047/Banco-de-Skill-para-IA/raw/main/downloads/visual-inference-analyzer-5.15.0.zip) |
 | Todas as skills | **Code → Download ZIP**, ou `git clone https://github.com/Nycollas047/Banco-de-Skill-para-IA.git` |
 
 Depois siga o guia [**Instalar e usar**](docs/instalacao.md).
@@ -18,7 +18,7 @@ Depois siga o guia [**Instalar e usar**](docs/instalacao.md).
 
 | Skill | Use quando quiser | Exemplo de pedido | O que foi conferido |
 | --- | --- | --- | --- |
-| [`visual-inference-analyzer`](docs/via.md) (VIA 5.14.0) | Analisar ou comparar imagens, vídeo, áudio, FPS e HDR | "Compare estas duas capturas e diga o que mudou" | Testes automatizados. Parte das funções é experimental ([limites](docs/via.md#limites)) |
+| [`visual-inference-analyzer`](docs/via.md) (VIA 5.15.0) | Analisar ou comparar imagens, vídeo, áudio, FPS e HDR | "Compare estas duas capturas e diga o que mudou" | Testes automatizados. Parte das funções é experimental ([limites](docs/via.md#limites)) |
 | [`lexical-text-decomposer`](skills/lexical-text-decomposer/SKILL.md) | Estudar um texto palavra por palavra, ou um código token por token | "Decomponha: O banco fica perto do banco." | Execuções manuais registradas; contador de palavras e tokens com testes |
 | [`eco-code-ai`](skills/eco-code-ai/README.md) | Fazer um software gastar menos recursos sem perder qualidade | "Onde este código desperdiça memória?" | 26 testes dos scripts, com detector de desperdício em Python; a medição de comandos exige Linux e bubblewrap |
 | [`intelligent-file-architect`](skills/intelligent-file-architect/README.md) | Organizar e renomear arquivos, com registro e desfazer | "Mostre o plano para organizar esta pasta" | 56 testes, em Linux. Protege projetos de código e aceita um mapa de pastas feito pelo conteúdo. Mexe só nos arquivos soltos (subpastas com `--recursive`); `undo` desfaz a última execução |

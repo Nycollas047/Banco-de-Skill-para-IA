@@ -16,7 +16,7 @@ description: >-
 
 # Visual Inference Analyzer
 
-Version 5.14.0 · NumPy + Pillow, CPU only · measures pictures, video, audio and frame logs, and says what each figure cannot prove
+Version 5.15.0 · NumPy + Pillow, CPU only · measures pictures, video, audio and frame logs, and says what each figure cannot prove
 
 The tool measures; you look, think and explain. A wrong reading makes you change the wrong thing.
 
