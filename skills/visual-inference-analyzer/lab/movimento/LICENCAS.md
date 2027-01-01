@@ -2,6 +2,7 @@
 
 | Item | Uso | Licença | No repositório? |
 | --- | --- | --- | --- |
+| Modelos `face_landmark.tflite` e `face_detection_short_range.tflite` (pacote npm `@mediapipe/face_mesh` 0.4.1633559619) | rosto | Apache-2.0 (declarada no pacote) | não, baixados por `obter_modelos.py` |
 | Modelo `hand_landmark_full.tflite` (pacote npm `@mediapipe/hands` 0.4.1675469240) | pontos da mão | Apache-2.0 (declarada no pacote) | não, baixado por `obter_modelos.py` |
 | Modelo `pose_landmark_full.tflite` (pacote npm `@mediapipe/pose` 0.5.1675469404) | pontos do corpo | Apache-2.0 (declarada no pacote) | não, idem |
 | Modelo `pose_landmark_heavy.tflite` (mesmo pacote `@mediapipe/pose`) | pontos do corpo, versão pesada | Apache-2.0 (declarada no pacote) | não, idem |

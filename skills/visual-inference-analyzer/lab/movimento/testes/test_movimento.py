@@ -1873,3 +1873,118 @@ def test_minecraft_ponta_da_mao_e_sola_usam_a_tampa_certa_da_textura():
         f = mc.faces(n)["down"]
         assert min(f["uv"][0], f["uv"][0] + f["uv_size"][0]) == u + 8 and f["uv"][1] == 16      # base do membro inteiro
         assert mc.faces(n)["north"]["uv"][1] == 26                                               # metade de baixo
+
+
+# ---------------------------------------------------------------- rosto, modo livre e mod com rosto
+
+def _rosto_sintetico(virar=0.0, erguer=0.0, tombar=0.0):
+    """Só os pontos que dão a rotação da cabeça, girados de ângulos conhecidos (eixos da imagem)."""
+    p = np.zeros((468, 3))
+    p[454], p[234], p[152], p[10] = (80, 0, 0), (-80, 0, 0), (0, 100, 0), (0, -100, 0)
+    a, b, c = np.radians((erguer, virar, tombar))
+    rx = np.array([[1, 0, 0], [0, np.cos(a), np.sin(a)], [0, -np.sin(a), np.cos(a)]])
+    ry = np.array([[np.cos(b), 0, -np.sin(b)], [0, 1, 0], [np.sin(b), 0, np.cos(b)]])
+    rz = np.array([[np.cos(c), -np.sin(c), 0], [np.sin(c), np.cos(c), 0], [0, 0, 1]])
+    return p @ (rz @ ry @ rx).T
+
+
+def test_rosto_angulos_da_cabeca_tem_os_sinais_certos():
+    import rosto
+    le = lambda **k: rosto.angulos_da_cabeca(rosto.rotacao_da_cabeca(_rosto_sintetico(**k)))
+    assert np.allclose(le(), 0, atol=1e-6)
+    assert abs(le(virar=20)[0] - 20) < 0.5                       # para a esquerda dele = direita da imagem
+    assert abs(le(erguer=15)[1] - 15) < 0.5                      # queixo para cima
+    assert abs(le(tombar=10)[2] - 10) < 0.5
+
+
+def test_pupila_segue_a_mancha_escura():
+    import rosto
+    p = np.zeros((468, 3))
+    p[33], p[133] = (100, 100, 0), (160, 100, 0)
+    for i in (159, 158, 160):
+        p[i] = (130, 88, 0)
+    for i in (145, 153, 144):
+        p[i] = (130, 112, 0)
+    y, x = np.mgrid[:200, :260]
+    olho = lambda cx: np.where((x - cx) ** 2 + (y - 100) ** 2 < 81, 20.0, 220.0)
+    lados = [rosto.pupila(olho(cx), p, "d") for cx in (118, 130, 142)]
+    assert lados[0][0] < -0.5 < abs(lados[1][0]) + 0.4 and abs(lados[1][0]) < 0.1 and lados[2][0] > 0.5
+    assert rosto.pupila(np.full((200, 260), 120.0), p, "d") is None      # sem contraste não inventa
+
+
+def test_rosto_virado_nao_vira_boca_fechada():
+    import rosto
+    q = np.full((400, 400, 3), 120, np.uint8)
+    m = rosto.medir(q, _rosto_sintetico(virar=28, erguer=28) + (200, 200, 0))
+    assert m["perfil"] and np.isnan(m["boca_aberta"]) and np.isnan(m["olhar_x"])
+
+
+def test_vicio_do_joelho_sai_e_a_dobra_grande_fica():
+    import capturar
+    p = np.repeat(_pose_em_pe()[None] / 100.0, 2, 0)
+    dobra = lambda p, k: 180 - np.degrees(np.arccos(np.clip(
+        (lambda u, v: u @ v / np.linalg.norm(u) / np.linalg.norm(v))(p[k, 23] - p[k, 25], p[k, 27] - p[k, 25]), -1, 1)))
+    p[1, 27] = p[1, 25] + (0, 0.5, 1.0)
+    antes = [dobra(p, k) for k in (0, 1)]
+    novo = capturar.endireitar_joelhos(p)
+    assert abs(antes[0] - dobra(novo, 0) - min(antes[0], 20)) < 0.1 and abs(antes[1] - dobra(novo, 1) - 20) < 0.1
+    assert np.allclose(np.linalg.norm(novo[:, 27] - novo[:, 25], axis=1), np.linalg.norm(p[:, 27] - p[:, 25], axis=1))
+
+
+def test_mod_com_boca_olhos_e_troca_de_estado(tmp_path):
+    import json
+    import zipfile
+    import minecraft as mc
+    import mod
+    import previa_mod
+    pasta = tmp_path / "c"
+    pasta.mkdir()
+    pontos = np.repeat(_pose_em_pe()[None] / 100.0, 24, 0)
+    pontos[:, 15, 1] -= np.linspace(0, 0.3, 24)
+    curva = np.linspace(0, 1, 24)
+    np.savez(pasta / "captura.npz", pontos33=pontos, pesos=np.ones((24, 33)), fps=30.0, rosto_boca=curva,
+             rosto_palpebra_e=np.zeros(24), rosto_palpebra_d=np.zeros(24))
+    m = {"corpo": str(pasta)}
+    mod.montar({"nome": "t", "titulo": "T", "entidades": {"a_palco": {**m, "vaivem": True},
+                "b_vivo": {"parado": {**m, "vaivem": True}, "anda": {**m, "ciclo": True}, "ataque": m}}}, tmp_path)
+    with zipfile.ZipFile(tmp_path / "t.mcaddon") as z:
+        ler = lambda fim: json.loads(z.read(next(n for n in z.namelist() if n.endswith(fim))))
+        animacoes = ler("via_zumbi.animation.json")["animations"]
+        ossos = {b["name"] for b in ler("geo.json")["minecraft:geometry"][0]["bones"]}
+        estados = ler("animation_controllers.json")["animation_controllers"]["controller.animation.via.b_vivo"]["states"]
+        cliente = ler("b_vivo.entity.json")["minecraft:client_entity"]["description"]
+    for a in animacoes.values():
+        assert set(a["bones"]) <= ossos
+    assert all(cliente["animations"][p] in animacoes for p in ("parado", "anda", "ataque", "olhar"))
+    assert all(set(t) <= set(estados) for e in estados.values() for t in e["transitions"])
+    ataque = animacoes["animation.via.b_vivo.ataque"]
+    assert ataque["loop"] is False and ataque["bones"]["mandibula"]["rotation"]
+    poses = mc.ler_animacao(ataque)
+    queixo = lambda r: (r["cabeca"].T @ r["mandibula"] @ (0, 0, -1.0))[1]
+    assert abs(queixo(poses[0][0])) < 0.01 and queixo(poses[-1][0]) < -0.5             # a boca abre para baixo
+    assert len(previa_mod.ler(tmp_path / "t.mcaddon")) == 4
+
+
+def test_cabeca_vem_do_rosto_com_os_lados_certos():
+    import minecraft as mc
+    frente = lambda *a: mc.cabeca_do_rosto(*a) @ (0, 0, -1.0)
+    assert np.allclose(mc.cabeca_do_rosto(0, 0, 0), np.eye(3))
+    assert frente(30, 0, 0)[0] < -0.4                       # virar para a esquerda dele: -x no mundo
+    assert frente(0, 30, 0)[1] > 0.4                        # queixo para cima
+    rot = mc.rotacoes(np.repeat(_pose_em_pe()[None] / 100.0, 20, 0))
+    c = np.full((20, 3), np.nan)
+    c[:10] = (0, 0, 0)
+    novo = mc.por_rosto(rot, np.zeros(20), c)
+    assert np.allclose(novo[0]["cabeca"], np.eye(3), atol=1e-6) and np.allclose(novo[-1]["cabeca"], rot[-1]["cabeca"])
+
+
+def test_imagem_manda_no_plano_e_o_modelo_na_profundidade():
+    import capturar
+    certo = _pose_em_pe() / 100.0
+    a = np.radians(12)
+    torto = certo.copy()
+    torto[:11, 0] += -torto[:11, 1] * np.sin(a) * 0.3        # o 3D do modelo põe a cabeça de lado
+    m = capturar.pela_imagem(np.repeat(torto[None], 6, 0), np.repeat((certo[:, :2] * 250 + 300)[None], 6, 0), np.ones((6, 33)))
+    desvio = lambda p: p[[7, 8], 0].mean() - p[[11, 12], 0].mean()
+    assert abs(desvio(m[0])) < 0.02 < abs(desvio(torto))
+    assert np.allclose(m[0, :, 2], torto[:, 2])

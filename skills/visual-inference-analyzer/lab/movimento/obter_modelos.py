@@ -28,6 +28,13 @@ MODELOS = {
                               "pose_solution_packed_assets.data"),
 }
 
+# rosto: pedaços (início, fim) de um arquivo que junta vários modelos
+PEDACOS = {
+    "face_landmark.tflite": ("c603fa6149219a3e9487dc9abd7a0c24474c77263273d24868378cdf40aa26d1", 2495952, 3737848),
+    "face_detection_short_range.tflite": ("3bc182eb9f33925d9e58b5c8d59308a760f4adea8f282370e428c51212c26633", 3757224, 3986256),
+}
+PACOTE_DO_ROSTO = ("@mediapipe/face_mesh@0.4.1633559619", "face_mesh_solution_packed_assets.data")
+
 DIRETOS = {
     "yolox_tiny.onnx": ("https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_tiny.onnx",
                         "427cc366d34e27ff7a03e2899b5e3671425c262ea2291f88bb942bc1cc70b0f7"),
@@ -71,6 +78,16 @@ def obter(destino: Path) -> int:
                 with tarfile.open(next(Path(tmp).glob("*.tgz"))) as arquivo:
                     alvo.write_bytes(arquivo.extractfile(f"package/{no_pacote}").read())
         if not conferir(alvo, esperado):
+            return 1
+    if any(not (destino / n).is_file() for n in PEDACOS):
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run([npm, "pack", PACOTE_DO_ROSTO[0], "--silent"], cwd=tmp, check=True, stdout=subprocess.DEVNULL)
+            with tarfile.open(next(Path(tmp).glob("*.tgz"))) as arquivo:
+                dados = arquivo.extractfile(f"package/{PACOTE_DO_ROSTO[1]}").read()
+        for nome, (_, a, b) in PEDACOS.items():
+            (destino / nome).write_bytes(dados[a:b])
+    for nome, (esperado, _, _) in PEDACOS.items():
+        if not conferir(destino / nome, esperado):
             return 1
     for nome, (endereco, esperado) in DIRETOS.items():
         alvo = destino / nome

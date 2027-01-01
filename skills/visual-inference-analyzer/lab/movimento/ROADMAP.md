@@ -300,6 +300,11 @@ Lições do vídeo do zumbi para a captura, em ordem:
 4. Achar sozinho o trecho de atuação (hoje o fim do trecho foi decidido a olho).
 5. Zumbi como segundo perfil de estudo: assimetria, balanço do tronco e mão pendurada no descritor.
 
+## Comando único, modo livre e rosto (01/01)
+
+Feito: `capturar.py` (achar, trecho, tudo), `rosto.py`, `mod.py`, `previa_mod.py`. Aberto: abrir no jogo; levar o olhar do
+vídeo para o mod; rosto de perfil; sobrancelhas no boneco; duas pessoas no mesmo plano (pega a maior).
+
 ## Próximas etapas
 
 ```

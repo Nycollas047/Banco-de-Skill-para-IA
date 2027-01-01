@@ -31,7 +31,10 @@ PERNA = 12.0             # altura do quadril do zumbi, em pixels de bloco (16 = 
 OSSOS = {
     "raiz": (None, (0, 12, 0), None, None, False),
     "corpo": ("raiz", (0, 12, 0), ((-4, 12, -2), (8, 12, 4)), (16, 16), False),
-    "cabeca": ("corpo", (0, 24, 0), ((-4, 24, -4), (8, 8, 8)), (0, 0), False),
+    "cabeca": ("corpo", (0, 24, 0), ((-4, 26, -4), (8, 6, 8)), (0, 0), False),
+    "mandibula": ("cabeca", (0, 26, 2), ((-4, 24, -4), (8, 2, 8)), (0, 0), False),
+    "olho_d": ("cabeca", (2, 27.5, -4), ((1.5, 27, -4.06), (1, 1, 0.05)), None, False),
+    "olho_e": ("cabeca", (-2, 27.5, -4), ((-2.5, 27, -4.06), (1, 1, 0.05)), None, False),
     "braco_d": ("corpo", (5, 22, 0), ((4, 18, -2), (4, 6, 4)), (40, 16), False),
     "antebraco_d": ("braco_d", (6, 18, 2), ((4, 12, -2), (4, 6, 4)), (40, 22), False),
     "braco_e": ("corpo", (-5, 22, 0), ((-8, 18, -2), (4, 6, 4)), (40, 16), True),
@@ -41,7 +44,11 @@ OSSOS = {
     "coxa_e": ("raiz", (-1.9, 12, 0), ((-3.9, 6, -2), (4, 6, 4)), (0, 16), True),
     "canela_e": ("coxa_e", (-1.9, 6, -2), ((-3.9, 0, -2), (4, 6, 4)), (0, 22), True),
 }
-QUEIXO = 11.0            # graus: o modelo de pontos levanta o nariz isto em quem encara a câmera (medido na garagem)
+OLHOS = ("olho_d", "olho_e")
+BOCA_GRAUS, CRANIO_GRAUS = 26.0, 14.0      # com a boca toda aberta: a mandíbula desce e o resto da cabeça sobe
+ESCURO, CLARO = (9, 12), (4, 30)           # pixels da textura do jogo: olho preto (dentro da boca) e cinza claro (pupila)
+QUEIXO = -6.0            # graus: com a altura vinda da imagem, o nariz fica abaixo das orelhas em quem olha reto; medido na
+                         # garagem contra os 468 pontos do rosto (-9° contra -4°). Uma pessoa só.
 
 
 def para_o_mundo(pontos33):
@@ -70,6 +77,39 @@ def de_euler(graus):
     ry = np.array([[cb, 0, sb], [0, 1, 0], [-sb, 0, cb]])
     rz = np.array([[cc, -sc, 0], [sc, cc, 0], [0, 0, 1]])
     return rz @ ry @ rx
+
+
+def cabeca_do_rosto(virar, erguer, tombar):
+    """Rotação da cabeça no mundo a partir dos ângulos do rosto.py (graus)."""
+    a, b, c = np.radians((erguer, virar, tombar))
+    rx = np.array([[1, 0, 0], [0, np.cos(a), np.sin(a)], [0, -np.sin(a), np.cos(a)]])
+    ry = np.array([[np.cos(b), 0, -np.sin(b)], [0, 1, 0], [np.sin(b), 0, np.cos(b)]])
+    rz = np.array([[np.cos(c), -np.sin(c), 0], [np.sin(c), np.cos(c), 0], [0, 0, 1]])
+    d = np.diag((-1.0, -1.0, 1.0))
+    return d @ rz @ ry @ rx @ d
+
+
+def por_rosto(rot, boca, cabeca=None):
+    """As poses com a boca aberta: `boca` (F,) de 0 a 1; NaN vale fechada. `cabeca` (F, 3) = virar, erguer, tombar em
+    graus: onde o rosto foi medido ele manda na cabeça, com passagem suave para o rastreio do corpo onde não foi."""
+    import esqueleto
+    b = np.nan_to_num(np.asarray(boca, float))
+    peso, cheia = np.zeros(len(rot)), None
+    if cabeca is not None:
+        ok = np.isfinite(cabeca).all(1)
+        if ok.sum() >= 3:
+            cheia = np.stack([np.interp(np.arange(len(ok)), np.nonzero(ok)[0], cabeca[ok, i]) for i in range(3)], 1)
+            peso = np.convolve(np.pad(ok.astype(float), 3, mode="edge"), np.ones(7) / 7, "valid")
+    saida = []
+    for k, (r, x) in enumerate(zip(rot, b)):
+        r = dict(r)
+        if peso[k] > 0:
+            r["cabeca"] = esqueleto._slerp(r["cabeca"], cabeca_do_rosto(*cheia[k]), float(peso[k]))
+        r["cabeca"] = r["cabeca"] @ de_euler((CRANIO_GRAUS * x, 0, 0))
+        r["mandibula"] = r["cabeca"] @ de_euler((-(BOCA_GRAUS + CRANIO_GRAUS) * x, 0, 0))
+        r["olho_d"] = r["olho_e"] = r["cabeca"]
+        saida.append(r)
+    return saida
 
 
 def rotacoes(pontos33):
@@ -105,6 +145,7 @@ def rotacoes(pontos33):
                 frente_ant[a + s] = (u, md.unit(f))
                 r[f"{a}_{s}"] = _base(u, f)
                 r[f"{b}_{s}"] = _base(v, malha.giro_minimo(u, v) @ r[f"{a}_{s}"] @ (0.0, 0.0, -1.0))
+        r["mandibula"] = r["olho_d"] = r["olho_e"] = r["cabeca"]
         saida.append(r)
     return saida
 
@@ -179,14 +220,15 @@ def melhor_ciclo(rot, de, ate, minimo, emenda):
     return melhor[1], melhor[2]
 
 
-def animacao(rot, desl, fps):
-    """O dicionário de uma animação do Bedrock: um quadro-chave por quadro, em ciclo."""
+def animacao(rot, desl, fps, ciclo=True, piscada=None):
+    """O dicionário de uma animação do Bedrock: um quadro-chave por quadro, em ciclo (ou uma vez só).
+    `piscada` (F,) de 0 a 1 (1 = fechado) encolhe as pupilas; sem ela quem pisca é `animacao_do_olhar`."""
     F, linhas = len(rot), {n: {} for n in OSSOS}
     ant = {}
     for k in range(F + 1):                                                # o último repete o primeiro: fecha o ciclo
-        r, t = rot[k % F], f"{k / fps:.4f}"
+        r, t = rot[k % F if ciclo else min(k, F - 1)], f"{k / fps:.4f}"
         for n, (pai, *_ ) in OSSOS.items():
-            if n == "raiz":
+            if n == "raiz" or n in OLHOS:
                 continue
             x, y, z = euler(r[pai].T @ r[n])
             e = np.array([x, y, z])
@@ -196,11 +238,14 @@ def animacao(rot, desl, fps):
                 e = min(outras, key=lambda o: np.abs(o - ant[n]).sum())
             ant[n] = e
             linhas[n][t] = [round(float(-e[0]), 2), round(float(-e[1]), 2), round(float(e[2]), 2)]
-        d = desl[k % F]
+        d = desl[k % F] if ciclo else desl[min(k, F - 1)]
         linhas["raiz"][t] = [round(float(-d[0]), 3), round(float(d[1]), 3), round(float(d[2]), 3)]
-    ossos = {n: {"rotation": v} for n, v in linhas.items() if n != "raiz"}
+    ossos = {n: {"rotation": v} for n, v in linhas.items() if n != "raiz" and n not in OLHOS}
     ossos["raiz"] = {"position": linhas["raiz"]}
-    return {"loop": True, "animation_length": round(F / fps, 4), "bones": ossos}
+    if piscada is not None:
+        alto = {f"{k / fps:.4f}": [1, round(float(1 - 0.95 * np.nan_to_num(piscada[k % F])), 2), 1] for k in range(F + 1)}
+        ossos.update({n: {"scale": alto} for n in OLHOS})
+    return {"loop": ciclo, "animation_length": round(F / fps, 4), "bones": ossos}
 
 
 def ler_animacao(anim):
@@ -210,7 +255,9 @@ def ler_animacao(anim):
     for t in tempos:
         r = {"raiz": np.eye(3)}
         for n, (pai, *_ ) in OSSOS.items():
-            if n != "raiz":
+            if n in OLHOS:
+                r[n] = r[pai]
+            elif n != "raiz":
                 a = anim["bones"][n]["rotation"][t]
                 r[n] = r[pai] @ de_euler((-a[0], -a[1], a[2]))
         d = anim["bones"]["raiz"]["position"][t]
@@ -222,6 +269,15 @@ def faces(n):
     """{face: {"uv", "uv_size"}} de um pedaço de braço ou perna, recortado do membro inteiro da textura do jogo.
 
     Com a uv em caixa, a tampa do pedaço de baixo cai no meio da manga: a ponta da mão saía azul no jogo."""
+    if n in OLHOS:
+        return {k: {"uv": list(CLARO), "uv_size": [1, 1]} for k in ("north", "south", "east", "west", "up", "down")}
+    if n in ("cabeca", "mandibula"):
+        linha, alto = (8, 6) if n == "cabeca" else (14, 2)
+        f = {k: {"uv": [u, linha], "uv_size": [8, alto]} for k, u in (("east", 0), ("north", 8), ("west", 16), ("south", 24))}
+        escuro = {"uv": list(ESCURO), "uv_size": [1, 1]}
+        f["up"] = {"uv": [8, 0], "uv_size": [8, 8]} if n == "cabeca" else escuro
+        f["down"] = escuro if n == "cabeca" else {"uv": [16, 0], "uv_size": [8, 8]}
+        return f
     (_, (w, h, d)), (u, v), espelho = OSSOS[n][2:]
     de_cima, base = v < 20, 16                                            # v do topo do membro inteiro na textura
     lado = base + d if de_cima else base + d + h
@@ -245,9 +301,7 @@ def geometria():
             o["parent"] = pai
         if caixa:
             (x, y, z), t = caixa
-            cubo = {"origin": [round(-(x + t[0]), 3), y, z], "size": list(t), "uv": list(uv)}
-            if n not in ("corpo", "cabeca"):
-                cubo["uv"] = faces(n)
+            cubo = {"origin": [round(-(x + t[0]), 3), y, z], "size": list(t), "uv": list(uv) if n == "corpo" else faces(n)}
             o["cubes"] = [cubo]
         ossos.append(o)
     return {"format_version": "1.12.0", "minecraft:geometry": [{
@@ -256,21 +310,46 @@ def geometria():
         "bones": ossos}]}
 
 
-def _entidade_cliente(nome):
+def animacao_do_olhar(pisca=True):
+    """Soma-se às outras: a cabeça e as pupilas vão para quem a entidade olha (o jogo dá o alvo), e ela pisca."""
+    lado = "math.clamp(query.target_y_rotation / 40.0, -1.0, 1.0) * -0.5"
+    alto = "math.clamp(query.target_x_rotation / 40.0, -1.0, 1.0) * -0.3"
+    ossos = {"cabeca": {"rotation": ["query.target_x_rotation * 0.7", "query.target_y_rotation * 0.7", 0.0]}}
+    for n in OLHOS:
+        ossos[n] = {"position": [lado, alto, 0.0]}
+        if pisca:
+            ossos[n]["scale"] = [1.0, "math.mod(query.life_time, 3.7) < 0.14 ? 0.05 : 1.0", 1.0]
+    return {"loop": True, "bones": ossos}
+
+
+def controlador(nome):
+    """Troca sozinho: parado ↔ anda, e ataque quando o jogo manda atacar."""
+    ataca = {"ataque": "variable.attack_time > 0.0"}
+    return {f"controller.animation.via.{nome}": {"initial_state": "parado", "states": {
+        "parado": {"animations": ["parado"], "transitions": [ataca, {"anda": "query.modified_move_speed > 0.1"}], "blend_transition": 0.2},
+        "anda": {"animations": ["anda"], "transitions": [ataca, {"parado": "query.modified_move_speed < 0.05"}], "blend_transition": 0.2},
+        "ataque": {"animations": ["ataque"], "transitions": [{"parado": "query.all_animations_finished"}], "blend_transition": 0.15}}}}
+
+
+def _entidade_cliente(nome, partes=("",), pisca=True):
     return {"format_version": "1.10.0", "minecraft:client_entity": {"description": {
         "identifier": f"via:{nome}", "materials": {"default": "zombie"},
         "textures": {"default": "textures/entity/zombie/zombie"}, "geometry": {"default": "geometry.via.zumbi"},
-        "animations": {"atuacao": f"animation.via.{nome}"}, "scripts": {"animate": ["atuacao"]},
+        "animations": ({"atuacao": f"animation.via.{nome}"} if partes == ("",) else
+                       {**{p: f"animation.via.{nome}.{p}" for p in partes}, "atuacao": f"controller.animation.via.{nome}"})
+        | {"olhar": "animation.via.olhar" if pisca else "animation.via.olhar_sem_piscar"},
+        "scripts": {"animate": ["atuacao", "olhar"]},
         "render_controllers": ["controller.render.via_zumbi"],
-        "spawn_egg": {"base_color": "#3B6B2F" if nome == "zumbi_palco" else "#7A2020", "overlay_color": "#9FD38A"}}}}
+        "spawn_egg": {"base_color": "#3B6B2F" if nome.endswith("_palco") else "#7A2020", "overlay_color": "#9FD38A"}}}}
 
 
 def _entidade_servidor(nome, velocidade):
     comuns = {
         "minecraft:collision_box": {"width": 0.6, "height": 1.95}, "minecraft:physics": {},
         "minecraft:health": {"value": 20, "max": 20}, "minecraft:nameable": {}, "minecraft:persistent": {},
-        "minecraft:type_family": {"family": ["via", "mob"]}}
-    if nome == "zumbi_palco":                                             # parado, só atua: para olhar de perto
+        "minecraft:type_family": {"family": ["via", "mob"]},
+        "minecraft:behavior.look_at_player": {"priority": 8, "look_distance": 12.0, "probability": 1.0}}
+    if nome.endswith("_palco"):                                             # parado, só atua: para olhar de perto
         comuns["minecraft:pushable"] = {"is_pushable": False, "is_pushable_by_piston": False}
         comuns["minecraft:damage_sensor"] = {"triggers": {"cause": "all", "deals_damage": False}}
         comuns["minecraft:movement"] = {"value": 0.0}
@@ -294,31 +373,48 @@ def _entidade_servidor(nome, velocidade):
 def _manifesto(nome, descricao, tipo, semente, depende=None):
     u = lambda s: str(uuid.uuid5(uuid.NAMESPACE_URL, f"via-movimento/{semente}/{s}"))
     m = {"format_version": 2,
-         "header": {"name": nome, "description": descricao, "uuid": u(tipo), "version": [1, 1, 0],
+         "header": {"name": nome, "description": descricao, "uuid": u(tipo), "version": [1, 2, 0],
                     "min_engine_version": [1, 16, 0]},
-         "modules": [{"type": tipo, "uuid": u(tipo + "-modulo"), "version": [1, 1, 0]}]}
+         "modules": [{"type": tipo, "uuid": u(tipo + "-modulo"), "version": [1, 2, 0]}]}
     if depende:
-        m["dependencies"] = [{"uuid": u(depende), "version": [1, 1, 0]}]
+        m["dependencies"] = [{"uuid": u(depende), "version": [1, 2, 0]}]
     return m
 
 
-def arquivos(animacoes, velocidade, titulo, semente):
-    """{"recursos"|"comportamento": {caminho: conteúdo}} dos dois pacotes."""
-    nomes = {"zumbi_palco": "Zumbi VIA (parado, atua)", "zumbi_vivo": "Zumbi VIA (anda e ataca)"}
+NOMES = {"zumbi_palco": "Zumbi VIA (parado, atua)", "zumbi_vivo": "Zumbi VIA (anda e ataca)",
+         "estalador_palco": "Estalador VIA (parado, atua)", "estalador_vivo": "Estalador VIA (anda e ataca)"}
+
+
+def arquivos(animacoes, velocidade, titulo, semente, piscadas=()):
+    """{"recursos"|"comportamento": {caminho: conteúdo}} dos dois pacotes.
+
+    `animacoes` = {entidade: animação} ou {entidade: {"parado", "anda", "ataque"}}; nome terminado em _palco fica
+    parado. `piscadas` = entidades cuja animação já traz a piscada do vídeo."""
+    nomes = {n: NOMES.get(n, n.replace("_", " ").capitalize()) for n in animacoes}
     j = lambda v: json.dumps(v, ensure_ascii=False, indent=1)
     textos = "".join(f"entity.via:{n}.name={t}\nitem.spawn_egg.entity.via:{n}.name=Gerar {t}\n" for n, t in nomes.items())
+    todas = {"animation.via.olhar": animacao_do_olhar(), "animation.via.olhar_sem_piscar": animacao_do_olhar(False)}
+    controles, partes = {}, {}
+    for n, a in animacoes.items():
+        if "bones" in a:
+            todas[f"animation.via.{n}"], partes[n] = a, ("",)
+        else:
+            todas.update({f"animation.via.{n}.{p}": x for p, x in a.items()})
+            controles.update(controlador(n))
+            partes[n] = tuple(a)
     rec = {"manifest.json": j(_manifesto(titulo, "Movimento extraído de vídeo (recursos)", "resources", semente)),
            "models/entity/via_zumbi.geo.json": j(geometria()),
-           "animations/via_zumbi.animation.json": json.dumps({"format_version": "1.8.0", "animations": {
-               f"animation.via.{n}": a for n, a in animacoes.items()}}, separators=(",", ":")),
+           "animations/via_zumbi.animation.json": json.dumps({"format_version": "1.8.0", "animations": todas}, separators=(",", ":")),
            "render_controllers/via_zumbi.render_controllers.json": j({"format_version": "1.8.0", "render_controllers": {
                "controller.render.via_zumbi": {"geometry": "Geometry.default", "materials": [{"*": "Material.default"}],
                                                "textures": ["Texture.default"]}}}),
            "texts/languages.json": j(["en_US", "pt_BR"]), "texts/en_US.lang": textos, "texts/pt_BR.lang": textos}
+    if controles:
+        rec["animation_controllers/via.animation_controllers.json"] = j({"format_version": "1.10.0", "animation_controllers": controles})
     com = {"manifest.json": j(_manifesto(titulo, "Movimento extraído de vídeo (comportamento)", "data", semente,
                                          "resources"))}
     for n in nomes:
-        rec[f"entity/{n}.entity.json"] = j(_entidade_cliente(n))
+        rec[f"entity/{n}.entity.json"] = j(_entidade_cliente(n, partes[n], n not in piscadas))
         com[f"entities/{n}.json"] = j(_entidade_servidor(n, velocidade))
     return {"recursos": rec, "comportamento": com}
 
@@ -341,7 +437,7 @@ def empacotar(pacotes, pasta, nome, titulo, leia):
             "buildDirs": [], "resources": [],
             "compile": [{"path": "main.js", "sourceType": "mod"}]}, indent=1))
         z.writestr(f"{nome}/main.js", "// As entidades e a animacao estao em minecraft_packs/.\n")
-        z.writestr(f"{nome}/mod.info", json.dumps({"name": titulo, "author": "VIA Movimento", "version": "1.1",
+        z.writestr(f"{nome}/mod.info", json.dumps({"name": titulo, "author": "VIA Movimento", "version": "1.2",
                                                     "description": "Zumbi com movimento extraido de video"}))
         z.writestr(f"{nome}/config.json", json.dumps({"enabled": True}))
         z.writestr(f"{nome}/LEIA.txt", leia)

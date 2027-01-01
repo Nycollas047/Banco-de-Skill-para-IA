@@ -490,6 +490,9 @@ def entrada(pasta, pessoa=1, estavel=True):
     else:
         peso = np.where((vis >= 0.5) & dentro, vis, 0.0)
         raios, fundo_px, mundo = npz[chave + "raios"], npz[chave + "fundo_px"], npz[chave + "mundo"]
+    if estavel:                                                # cabeça e dedos vêm daqui: no plano vale a imagem
+        import capturar
+        mundo = capturar.pela_imagem(mundo, estabilidade.suavizar_serie(npz[chave + "pontos"], peso), peso)
     mundo = nivelar_modelo(mundo, npz[chave + "base"])
     z = np.array([linhas[int(k)].get("chao", {}).get("distancia_m", np.nan) for k in q], float)
     if not np.isfinite(z).any():

@@ -18,6 +18,17 @@ varios.py (comando, várias pessoas e vídeo com cortes)
   └─ saida.py      vídeo de análise + folha; JSON por pessoa
 ```
 
+## Atalho: do vídeo ao jogo num comando (01/01, experimental)
+
+```bash
+python obter_modelos.py                                          # uma vez
+python capturar.py achar VIDEO --saida S                         # varre o vídeo: achados.png e achados.json
+python capturar.py tudo  VIDEO --saida S [--de 3.4 --ate 4.1]    # captura corpo + rosto e faz .icmod, .mcaddon, previa.mp4
+python mod.py RECEITA.json --saida S                             # junta várias capturas: parado, anda, ataque, boca
+```
+
+Leia primeiro [COMO-CAPTURAR.md](COMO-CAPTURAR.md): qual modo usar, como gravar e o que não prometer.
+
 ## Usar
 
 ```bash
@@ -481,7 +492,23 @@ câmera parada (0 a 18,2 s); o corte em 15,3 s foi a olho, porque ali ele para d
   Sem contato, a correção não prende o pé no chão. O passo também é lento demais para o limite atual por quadro.
 - Duvidoso: joelho esquerdo dobrado uns 25° o tempo todo. No rastreio cru os dois dobram parecido (30° e 25°); a
   correção esticou só o direito (3°), então a diferença entre as pernas pode ser dela, não do ator. A cabeça desce 11° fixos,
-  viés medido noutro vídeo. Altura de 1,65–1,70 m e lente supostas. Velocidade da entidade é chute.
+  viés medido noutro vídeo (versão antiga; ver QUEIXO). Altura de 1,65–1,70 m e lente supostas. Velocidade da entidade é chute.
+
+## Modo livre, rosto e mod por receita (`capturar.py`, `rosto.py`, `mod.py`, 01/01) — experimental
+
+- **Busca:** a VIA dá os cortes; cada plano é amostrado e recebe nota (corpo visto² × duração × movimento). Vídeo de
+  46 s com 34 cortes: 59 s em CPU. A nota ordena, não garante: olhe `achados.png`.
+- **Modo livre:** câmera mexendo e trechos de meio segundo. Esquerda/direita e altura vêm da imagem; a profundidade, do
+  modelo. Motivo: o 3D do modelo tombava cabeça e ombros 11° a 13° em quem estava reto (na garagem caiu para menos de 1°).
+  Desconta 20° do joelho, vício medido de 15° a 29° em pernas retas: agachamento sai raso demais.
+  Não há deslocamento nem contato dos pés.
+- **Rosto:** 468 pontos (Face Mesh) e pupila pelos pixels. Passa de 32° da câmera, boca e olhos viram "não medido":
+  em dois atores gritando de perfil ou para trás o modelo dizia boca fechada. Conferido a olho em 3 vídeos; sem gabarito.
+  O olhar vertical tem viés (marcou 0,3 a 0,6 em quem olhava para a câmera), por isso não vai para o mod.
+- **No jogo:** mandíbula e pupilas. O olhar segue quem a entidade olha (`query.target_*_rotation`) e ela pisca; não é o
+  olhar do vídeo. O estalador troca entre parado, anda e ataque por controlador de animação.
+- O mod do estalador é **montagem**: corpo do jogo (3,43 a 4,08 s e 4,5 a 5,28 s), boca da atriz (37,6 a 39,1 s e 41,7 a
+  43,6 s), andar do ator de zumbi. Ainda não aberto no jogo.
 
 ## Manequim padrão (`esqueleto.py`, 31/12) — experimental
 
