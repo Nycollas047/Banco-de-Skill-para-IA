@@ -1,207 +1,152 @@
-"""Régua para comparar modelos de pontos: folhas às cegas, com erros plantados para testar quem julga.
+#!/usr/bin/env python3
+"""Confere o rastreio contra juntas marcadas à mão (usado no anime, onde não há outra referência).
 
-  python gabarito.py montar VIDEO --folhas DIR --chave ARQUIVO.json [--de S --ate S] [--quadros 24]
-  python gabarito.py apurar ARQUIVO.json VEREDITO.json
+    python gabarito.py tomadas/anime_amv.json VIDEO --saida PASTA --modelos modelos
 
-Quem julga (um agente ou uma pessoa) vê o quadro limpo e dois esqueletos, A e B, sem saber qual é qual.
-Alguns membros são tirados do lugar de propósito: se o julgador não os marcar como errados, o julgamento
-dele vale pouco. A chave fica fora da pasta das folhas.
-
-VEREDITO.json: {"1": {"A": {"amarelo": "certo", "azul": "errado", "rosa": "nao_da", "verde": "certo"},
-                      "B": {...}}, "2": {...}}
+Mede, por tomada: distância de cada junta marcada, quantas caem a menos de 20% do tamanho de referência, trocas
+de lado, se a nota de visibilidade do modelo separa acerto de erro, e a conferência da VIA pelos pixels.
+Os números valem contra a marca de uma pessoa (ou do assistente), não contra a verdade.
 """
+from __future__ import annotations
+
 import argparse
 import json
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw
 
-import rastreio
-import saida
-import varios
-from detector import DetectorYolox
-
-MODELOS = ("full", "heavy")
-# cor na folha → (junta inicial, do meio, final). Braços e pernas esquerdos e direitos da própria pessoa.
-MEMBROS = {"amarelo": (11, 13, 15), "azul": (12, 14, 16), "rosa": (23, 25, 27), "verde": (24, 26, 28)}
-CORES = {"amarelo": (255, 225, 0), "azul": (0, 200, 255), "rosa": (255, 60, 220), "verde": (60, 255, 90)}
-LADO = 400
+ACERTO = 0.2                     # fração do tamanho de referência da tomada
+PARES = {11: 12, 13: 14, 15: 16, 23: 24, 25: 26, 27: 28}
+PARES.update({b: a for a, b in PARES.items()})
+LIGACOES = [(11, 12), (11, 13), (13, 15), (12, 14), (14, 16), (11, 23), (12, 24), (23, 24), (23, 25), (25, 27),
+            (24, 26), (26, 28), (0, 11), (0, 12)]
 
 
-def altura(r):
-    return varios.medida(r)[0]
+def errar(pontos, marcas, ref, lados):
+    """[(junta, erro_px, acertou, trocado)]. Sem `lados`, vale o ponto mais perto do par."""
+    linhas = []
+    for nome, alvo in marcas.items():
+        j = int(nome)
+        proprio = float(np.linalg.norm(pontos[j][:2] - alvo))
+        outro = float(np.linalg.norm(pontos[PARES[j]][:2] - alvo)) if j in PARES else np.inf
+        erro = proprio if lados else min(proprio, outro)
+        trocado = bool(lados and outro <= ACERTO * ref < proprio)
+        linhas.append((j, erro, erro <= ACERTO * ref, trocado))
+    return linhas
 
 
-def casar(a, b):
-    """O esqueleto de `b` que é a mesma pessoa que `a`, ou None."""
-    centro = varios.medida(a)[1]
-    perto = [(float(np.linalg.norm(varios.medida(r)[1] - centro)), i) for i, r in enumerate(b)]
-    if not perto:
+def resumir(linhas):
+    if not linhas:
         return None
-    dist, i = min(perto)
-    return b[i] if dist < 0.5 * altura(a) else None
+    erros = [e for _, e, _, _ in linhas]
+    return {"marcas": len(linhas), "acertos": sum(a for _, _, a, _ in linhas),
+            "erro_mediano_px": round(float(np.median(erros)), 1), "trocas_de_lado": sum(t for *_, t in linhas)}
 
 
-def escolher(pares, quantos, folga=8):
-    """Metade dos quadros em que os modelos mais discordam, metade espalhada pelo trecho."""
-    quadros = sorted(pares)
-
-    def discorda(k):
-        a, b = pares[k]
-        return float(np.linalg.norm(a["pontos"][11:29, :2] - b["pontos"][11:29, :2], axis=1).mean()) / altura(a)
-
-    def longe(k, ja):
-        return all(abs(k - j) >= folga for j in ja)
-
-    escolhidos = {}
-    for k in sorted(quadros, key=discorda, reverse=True):
-        if len(escolhidos) >= quantos // 2:
-            break
-        if longe(k, escolhidos):
-            escolhidos[k] = "discordam"
-    for k in [quadros[int(i)] for i in np.linspace(0, len(quadros) - 1, quantos * 3)]:
-        if len(escolhidos) >= quantos:
-            break
-        if longe(k, escolhidos):
-            escolhidos[k] = "espalhado"
-    return dict(sorted(escolhidos.items()))
-
-
-def estragar(pontos, membro, tamanho, rng):
-    """Tira do lugar o meio e a ponta de um membro, o bastante para qualquer olho atento notar."""
-    fora = pontos.copy()
-    _, meio, fim = MEMBROS[membro]
-    angulo = rng.uniform(0, 2 * np.pi)
-    passo = 0.3 * tamanho * np.array([np.cos(angulo), np.sin(angulo)])
-    fora[meio, :2] += passo * 0.7
-    fora[fim, :2] += passo
-    return fora
-
-
-def painel(quadro, canto, lado, pontos=None):
-    recorte = Image.fromarray(quadro).crop((int(canto[0]), int(canto[1]), int(canto[0] + lado), int(canto[1] + lado)))
-    img = recorte.resize((LADO, LADO), Image.BICUBIC)
-    if pontos is None:
-        return img
-    d = ImageDraw.Draw(img)
-    p = (pontos[:, :2] - canto) * (LADO / lado)
-    d.line([tuple(p[i]) for i in (11, 12, 24, 23, 11)], fill=(255, 255, 255), width=1)
-    for nome, juntas in MEMBROS.items():
-        d.line([tuple(p[i]) for i in juntas], fill=CORES[nome], width=3)
-        for i in juntas:
-            d.ellipse([*(p[i] - 4), *(p[i] + 4)], fill=CORES[nome])
-    return img
-
-
-def montar(a):
-    quadros, fps, _ = rastreio.ler_video(a.video, a.de, a.ate)
-    h, w = quadros[0].shape[:2]
-    detector = DetectorYolox(a.modelos)
-    por_modelo = {}
-    for nome in MODELOS:
-        trilhas, _, _ = varios.seguir_caixas(quadros, detector, rastreio.Modelo("corpo", a.modelos, nome), 2, 60)
-        por_modelo[nome] = {}
-        for t in trilhas:
-            for k, r in t.items():
-                por_modelo[nome].setdefault(k, []).append(r)
-    pares = {}
-    for k, lista in por_modelo["full"].items():
-        maior = max(lista, key=altura)
-        outro = casar(maior, por_modelo["heavy"].get(k, []))
-        if outro:
-            pares[k] = (maior, outro)
-    if not pares:
-        raise SystemExit("Nenhum quadro em que os dois modelos achem a mesma pessoa.")
-
-    rng = np.random.default_rng(a.semente)
-    escolhidos = escolher(pares, a.quadros)
-    ids = list(range(1, len(escolhidos) + 1))
-    plantar = {int(i): (str(rng.choice(["A", "B"])), str(rng.choice(list(MEMBROS))))
-               for i in rng.choice(ids, min(a.pegadinhas, len(ids)), replace=False)}
-    chave, linhas = {}, []
-    for i, (k, origem) in zip(ids, escolhidos.items()):
-        ordem = list(MODELOS) if rng.random() < 0.5 else list(MODELOS)[::-1]
-        dois = dict(zip(MODELOS, pares[k]))
-        todos = np.concatenate([r["pontos"][11:29, :2] for r in pares[k]] + [pares[k][0]["pontos"][:1, :2]])
-        lado = float(max(np.ptp(todos[:, 0]), np.ptp(todos[:, 1]))) * 1.35
-        canto = (todos.min(0) + todos.max(0)) / 2 - lado / 2
-        linha = Image.new("RGB", (LADO * 3 + 20, LADO + 30), saida.FUNDO)
-        d = ImageDraw.Draw(linha)
-        linha.paste(painel(quadros[k], canto, lado), (0, 30))
-        d.text((8, 4), f"quadro {i} (limpo)", fill="white", font=saida.fonte(20, True))
-        for j, (letra, modelo) in enumerate(zip("AB", ordem), start=1):
-            r = dois[modelo]
-            pontos = r["pontos"]
-            if plantar.get(i, ("", ""))[0] == letra:
-                pontos = estragar(pontos, plantar[i][1], altura(r), rng)
-            linha.paste(painel(quadros[k], canto, lado, pontos), (j * (LADO + 10), 30))
-            d.text((j * (LADO + 10) + 8, 4), f"{i}{letra}", fill="white", font=saida.fonte(20, True))
-        linhas.append(linha)
-        vistos = {m: {nome: bool(all(dois[m]["visivel"][j] >= 0.5 and 0 <= dois[m]["pontos"][j, 0] < w
-                                      and 0 <= dois[m]["pontos"][j, 1] < h for j in juntas))
-                      for nome, juntas in MEMBROS.items()} for m in MODELOS}
-        chave[str(i)] = {"q": int(k), "t": round(a.de + k / fps, 2), "origem": origem,
-                         "A": ordem[0], "B": ordem[1], "plantado": plantar.get(i), "visto": vistos}
-
-    folhas = Path(a.folhas)
-    folhas.mkdir(parents=True, exist_ok=True)
-    for n in range(0, len(linhas), 4):
-        grupo = linhas[n:n + 4]
-        folha = Image.new("RGB", (grupo[0].width, sum(x.height + 8 for x in grupo)), (90, 90, 100))
-        for j, x in enumerate(grupo):
-            folha.paste(x, (0, j * (x.height + 8)))
-        folha.save(folhas / f"folha_{n // 4 + 1:02d}.png")
-    Path(a.chave).parent.mkdir(parents=True, exist_ok=True)
-    Path(a.chave).write_text(json.dumps(chave, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(f"{len(chave)} quadros, {len(plantar)} pegadinhas, {(len(linhas) + 3) // 4} folhas")
-
-
-def apurar(chave, veredito):
-    """Conta acertos por modelo e quantas pegadinhas o julgador pegou. Membros plantados ficam fora da comparação."""
-    fora = {m: {"certo": 0, "errado": 0, "nao_da": 0, "errado_dito_visivel": 0, "visivel_julgado": 0}
-            for m in MODELOS}
-    pegas, plantadas = 0, 0
-    for i, c in chave.items():
-        for letra in "AB":
-            modelo = c[letra]
-            for membro in MEMBROS:
-                nota = veredito.get(i, {}).get(letra, {}).get(membro)
-                if c.get("plantado") and list(c["plantado"]) == [letra, membro]:
-                    plantadas += 1
-                    pegas += nota == "errado"
-                    continue
-                if nota not in ("certo", "errado", "nao_da"):
-                    continue
-                fora[modelo][nota] += 1
-                if c["visto"][modelo][membro] and nota != "nao_da":
-                    fora[modelo]["visivel_julgado"] += 1
-                    fora[modelo]["errado_dito_visivel"] += nota == "errado"
-    return {"pegadinhas_pegas": pegas, "pegadinhas": plantadas, "modelos": fora}
+def _caixa_das_marcas(marcas):
+    p = np.array([v for m in marcas for v in m["pontos"].values()], float)
+    (x0, y0), (x1, y1) = p.min(0), p.max(0)
+    return ((x0 + x1) / 2, (y0 + y1) / 2, 1.4 * max(x1 - x0, y1 - y0))
 
 
 def main(argv=None):
-    a = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    sub = a.add_subparsers(dest="comando", required=True)
-    m = sub.add_parser("montar")
-    m.add_argument("video")
-    m.add_argument("--folhas", required=True)
-    m.add_argument("--chave", required=True)
-    m.add_argument("--modelos", default=str(Path(__file__).parent / "modelos"))
-    m.add_argument("--de", type=float, default=0.0)
-    m.add_argument("--ate", type=float)
-    m.add_argument("--quadros", type=int, default=24)
-    m.add_argument("--pegadinhas", type=int, default=6)
-    m.add_argument("--semente", type=int, default=7)
-    n = sub.add_parser("apurar")
-    n.add_argument("chave")
-    n.add_argument("veredito")
-    a = a.parse_args(argv)
-    if a.comando == "montar":
-        montar(a)
-    else:
-        ler = lambda p: json.loads(Path(p).read_text(encoding="utf-8"))
-        print(json.dumps(apurar(ler(a.chave), ler(a.veredito)), ensure_ascii=False, indent=1))
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("tomadas")
+    p.add_argument("video")
+    p.add_argument("--saida", required=True)
+    p.add_argument("--modelos", default=str(Path(__file__).parent / "modelos"))
+    a = p.parse_args(argv)
+    from PIL import Image, ImageDraw
+
+    import detector
+    import esqueleto as es
+    import malha
+    import medidas as md
+    import rastreio
+    import saida
+    import testemunha
+    import varios
+    especificacao = json.loads(Path(a.tomadas).read_text(encoding="utf-8"))
+    det = detector.DetectorYolox(a.modelos)
+    modelo = rastreio.Modelo("corpo", a.modelos, "heavy")
+    boneco = es.Boneco(malha.Molde(a.modelos), "anime")
+    relato, cenas, visibilidade = {}, [], {"acerto": [], "erro": []}
+    for tomada in especificacao["tomadas"]:
+        quadros, fps, _ = rastreio.ler_video(a.video, tomada["de_s"], tomada["ate_s"])
+        achados = det.caixas(Image.fromarray(quadros[0]))
+        partidas = {"automatico": None, "alvo_marcado": _caixa_das_marcas(tomada["marcas"])}
+        if achados:
+            x0, y0, x1, y1 = max((c for _, c in achados), key=lambda c: (c[2] - c[0]) * (c[3] - c[1]))
+            partidas["automatico"] = ((x0 + x1) / 2, (y0 + y1) / 2, 1.25 * max(x1 - x0, y1 - y0))
+        marcas = {min(int(round((m["t_s"] - tomada["de_s"]) * fps)), len(quadros) - 1): m["pontos"]
+                  for m in tomada["marcas"]}
+        resultados, medidas = {}, {}
+        for modo, inicio in partidas.items():
+            res = rastreio.rastrear(modelo, quadros, inicio=inicio)
+            if tomada.get("vista"):
+                res = [md.corrigir_lados(r, tomada["vista"])[0] for r in res]
+            linhas = []
+            for k, pontos in marcas.items():
+                if res[k]["presenca"] < 0.5:      # sem corpo no quadro marcado: conta como erro
+                    linhas += [(int(j), float(tomada["ref_px"]), False, False) for j in pontos]
+                    continue
+                novas = errar(res[k]["pontos"], pontos, tomada["ref_px"], tomada["lados"])
+                linhas += novas
+                for j, _, acertou, _ in novas:
+                    visibilidade["acerto" if acertou else "erro"].append(float(res[k]["visivel"][j]))
+            resultados[modo], medidas[modo] = res, resumir(linhas)
+        res = resultados["alvo_marcado"]
+        novos = varios.quadros_novos(quadros)
+        trilha = {k: r for k, r in enumerate(res) if r["presenca"] >= 0.5 and k in novos}
+        via = varios.calibrar(quadros, trilha, sorted(novos))
+        relato[tomada["nome"]] = {**medidas, "quadros": len(quadros), "desenhos_novos": len(novos),
+                                  "sem_corpo": int(sum(r["presenca"] < 0.5 for r in res)),
+                                  "via": {k: v for k, v in (via or {}).items() if k != "sobra_por_quadro_px"}}
+        print(tomada["nome"], json.dumps(medidas, ensure_ascii=False))
+        print(testemunha.linha(tomada["nome"], via))
+        rotacoes, anterior = [], None
+        for r in res:
+            mundo = md.alinhar_no_plano(r["mundo"], r["pontos"][:33, :2].astype(float))
+            anterior = boneco.rotacoes(mundo, r["visivel"], anterior, 0.35)
+            rotacoes.append(anterior)
+        cenas += [(tomada["nome"], quadros[k], res[k], marcas.get(k), rotacoes[k], k) for k in range(len(quadros))]
+
+    corpos = [boneco.partes(boneco.posar(c[4])[0], c[2]["visivel"]) if c[2]["presenca"] >= 0.5 else [] for c in cenas]
+    v = np.concatenate([q.reshape(-1, 3) for partes in corpos for _, _, q, _ in partes])
+    altura = 480
+    escala = min((es.PAINEL[0] / 2 - 8) / float(np.abs(v[:, [0, 2]]).max()), (altura - 60) / float(-v[:, 1].min()))
+
+    def desenhar(i):
+        nome, quadro, r, marca, _, k = cenas[i]
+        foto = Image.fromarray(quadro).copy()
+        d = ImageDraw.Draw(foto)
+        if r["presenca"] >= 0.5:
+            pts = r["pontos"][:33, :2]
+            for m, n in LIGACOES:
+                visto = min(r["visivel"][m], r["visivel"][n]) >= 0.5
+                d.line([tuple(pts[m]), tuple(pts[n])], fill=(0, 255, 0) if visto else (150, 150, 150), width=3)
+        for x, y in (marca or {}).values():
+            d.ellipse([x - 5, y - 5, x + 5, y + 5], outline=(255, 230, 0), width=2)
+        d.text((8, 6), f"{nome} · quadro {k}", fill=(255, 255, 0), font=saida.fonte(16, True))
+        tela = Image.new("RGB", (foto.width + 2 * es.PAINEL[0], altura), saida.FUNDO)
+        tela.paste(foto, (0, (altura - foto.height) // 2))
+        for n, vista in enumerate(("frente", "lado")):
+            tela.paste(es.painel(corpos[i], f"anime · {vista}", vista, escala, altura),
+                       (foto.width + n * es.PAINEL[0], 0))
+        return tela
+
+    pasta = Path(a.saida)
+    pasta.mkdir(parents=True, exist_ok=True)
+    com_marca = [i for i, c in enumerate(cenas) if c[3]]
+    saida.gravar_video(pasta / "anime.mp4", desenhar, len(cenas), 10.0)
+    folha = Image.new("RGB", (desenhar(0).width, altura * len(com_marca)))
+    for n, i in enumerate(com_marca):
+        folha.paste(desenhar(i), (0, n * altura))
+    folha.save(pasta / "marcados.png")
+    relato["visibilidade_mediana"] = {k: round(float(np.median(v)), 2) if v else None for k, v in visibilidade.items()}
+    (pasta / "gabarito.json").write_text(json.dumps(relato, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(json.dumps(relato["visibilidade_mediana"]), f"saída em {pasta}")
+    return relato
 
 
 if __name__ == "__main__":

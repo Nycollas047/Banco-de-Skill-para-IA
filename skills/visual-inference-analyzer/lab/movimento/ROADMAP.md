@@ -269,6 +269,11 @@ Feito (`esqueleto.py`): esqueleto de tamanho fixo, perfis realista/anime/cartoon
 híbrida e BVH. É a base do descritor genérico (etapa 7). Falta: abrir o BVH num programa de animação, dedos,
 posição no espaço (pulo), e o anime.
 
+## Anime (etapa 8c, 31/12)
+
+Primeira versão: `gabarito.py` e `tomadas/anime_amv.json` (números no README). Falta: avaliação do Nyck, inclinação
+da câmera, mais trechos e o caso do corte que a varredura não vê.
+
 ## Próximas etapas
 
 ```

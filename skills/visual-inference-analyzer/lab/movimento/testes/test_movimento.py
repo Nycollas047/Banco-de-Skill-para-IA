@@ -1306,3 +1306,14 @@ def test_boneco_padrao_nao_estica_e_o_bvh_volta_igual(molde, tmp_path):
     nomes, _, _, lidos = es.ler_bvh(tmp_path / "a.bvh")
     _, p = b.posar(poses[2])
     assert np.allclose(lidos[2], [es._C @ p[n] * es.METROS_POR_UNIDADE * 100 for n in nomes], atol=0.01)
+
+
+def test_gabarito_conta_acerto_troca_de_lado_e_aceita_qualquer_lado_quando_nao_se_sabe():
+    import gabarito as gb
+    pontos = np.zeros((33, 2))
+    pontos[11], pontos[12] = (100, 100), (200, 100)
+    com_lado = gb.errar(pontos, {"11": (198, 100)}, ref=50, lados=True)
+    sem_lado = gb.errar(pontos, {"11": (198, 100)}, ref=50, lados=False)
+    assert com_lado[0][2:] == (False, True)          # errou, e porque o lado veio trocado
+    assert sem_lado[0][2:] == (True, False) and sem_lado[0][1] == 2.0
+    assert gb.resumir(com_lado + sem_lado) == {"marcas": 2, "acertos": 1, "erro_mediano_px": 50.0, "trocas_de_lado": 1}

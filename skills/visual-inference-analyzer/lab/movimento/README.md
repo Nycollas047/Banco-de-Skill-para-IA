@@ -376,3 +376,26 @@ Para que serve: o boneco não estica nem encolhe de um quadro para outro, como u
 
 Limites: sem posição no espaço (o quadril só sobe e desce para o pé ficar no chão, então pulo não aparece); sem
 dedos; as proporções "anime" e "cartoon" são escolhas de desenho; rotação vinda de profundidade estimada.
+
+## Anime (etapa 8c, 31/12) — experimental
+
+`python gabarito.py tomadas/anime_amv.json VIDEO --saida PASTA --modelos modelos` compara o rastreio com juntas
+marcadas à mão, em três trechos de um AMV (7 quadros, 48 marcas do assistente, erro de marcação de uns 10 px,
+feitas depois de ver o esqueleto em miniatura).
+
+| trecho | acertos (até 20% do tronco/ombros): automático → alvo marcado | erro mediano (px, alvo marcado) |
+| --- | --- | --- |
+| de lado | 16 → 19 de 21 | 17 |
+| de costas | 8 → 8 de 10 | 11 |
+| correndo, visto de cima | 7 → 9 de 17 | 15 |
+
+- A nota "tem corpo" não serve em desenho: monstro sem corpo humano saiu com 100%. A visibilidade por junta ajuda:
+  mediana 1,00 nos acertos e 0,61 nos erros (amostra pequena).
+- Visto de cima o boneco sai deitado: o 3D é da câmera, e a inclinação dela não é conhecida. Sem grade de chão
+  nestes trechos.
+- Cerca de metade dos quadros repete o desenho anterior (animação "de dois em dois"): velocidade precisa ignorá-los.
+- Não testado: rosto, mãos, dedos, cabelo e capa.
+
+**Achado na VIA (não corrigido):** `--video --scan` deixou passar os cortes de 5:04,5 e 5:05,0. Os dois planos têm
+fundo claro parecido e a correlação fica em 0,63 a 0,66, acima do limite de corte (0,50). Mudar o limite pede teste
+em outros vídeos.
