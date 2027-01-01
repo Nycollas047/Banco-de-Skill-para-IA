@@ -418,7 +418,7 @@ def guardar_blocos(v, pesos, avisos, quadros, fps, nome, descricao, serve, ciclo
     return c
 
 
-def extrair(video, de, ate, nome, descricao, serve, ciclo, pasta, modelos, forca=1.0, inclinacao=0.0, com_maos=False, tombo=0.0):
+def extrair(video, de, ate, nome, descricao, serve, ciclo, pasta, modelos, forca=1.0, inclinacao=0.0, com_maos=False, tombo=0.0, marcha=False):
     import capturar
     pasta = Path(pasta)
     interno = pasta / "_interno" / nome
@@ -428,7 +428,7 @@ def extrair(video, de, ate, nome, descricao, serve, ciclo, pasta, modelos, forca
     if com_maos:
         import maos
         maos_ = maos.no_corpo(quadros, npz["pontos_px"], npz["pesos"], modelos)
-    c, bruto, _ = cl.de_captura(npz, nome, descricao, serve, ciclo, forca, f"vídeo {Path(video).name}, {de} a {ate} s", inclinacao=inclinacao, maos=maos_, tombo=tombo)
+    c, bruto, _ = cl.de_captura(npz, nome, descricao, serve, ciclo, forca, f"vídeo {Path(video).name}, {de} a {ate} s", inclinacao=inclinacao, maos=maos_, tombo=tombo, marcha=marcha)
     gravar_no_banco(c, pasta)
     ver_clipe(c, pasta / f"{nome}.mp4", None if ciclo else quadros, None if ciclo else bruto, float(npz["fps"]), cara=manequim(modelos, c))
     print(f"{nome}: {len(c['poses'])} poses, tremor {c['tremor_graus']['video']}° → {c['tremor_graus']['clipe']}°")
@@ -560,6 +560,7 @@ def main(argv=None):
     a.add_argument("--neutro", type=float, help="em 'rosto': segundo do vídeo, dentro do trecho, em que o rosto está relaxado")
     a.add_argument("--inclinacao", type=float, default=0.0, help="em 'extrair': graus que a câmera do VÍDEO aponta para baixo")
     a.add_argument("--tombo", type=float, default=0.0, help="em 'extrair': graus que a câmera do VÍDEO está torta para o lado (roll_deg da VIA)")
+    a.add_argument("--marcha", action="store_true", help="em 'extrair': é alguém ANDANDO; completa as pernas no ritmo do vídeo (não use para mancar, correr ou zumbi)")
     a.add_argument("--parte", choices=("mao", "corpo", "rosto"), help="em 'esfera': mao ou corpo; em 'blocos': corpo ou rosto")
     a.add_argument("--caixa", help="em 'blocos': onde ele está no primeiro quadro (rosto: no instante neutro), em pixels do vídeo")
     a.add_argument("--virado", type=float, default=0.0, help="em 'blocos': 0 de frente, 90 andando para a direita da tela, -90 para a esquerda")
@@ -600,7 +601,7 @@ def main(argv=None):
         elif a.comando == "rosto":
             extrair_rosto(a.alvo[0], a.de, a.ate, a.nome, a.descricao, a.serve.split(","), pasta, a.modelos, a.neutro, a.limpeza)
         else:
-            extrair(a.alvo[0], a.de, a.ate, a.nome, a.descricao, a.serve.split(","), a.ciclo, pasta, a.modelos, a.limpeza, a.inclinacao, a.maos, a.tombo)
+            extrair(a.alvo[0], a.de, a.ate, a.nome, a.descricao, a.serve.split(","), a.ciclo, pasta, a.modelos, a.limpeza, a.inclinacao, a.maos, a.tombo, a.marcha)
     elif a.comando == "mao3d":
         exportar_maos(a.alvo, a.banco, a.saida, a.modelos)
     elif a.comando == "corpo3d":

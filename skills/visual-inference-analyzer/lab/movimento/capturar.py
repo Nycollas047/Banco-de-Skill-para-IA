@@ -281,7 +281,7 @@ def trecho(video, de, ate, pasta, modelos, com_rosto=True):
         *_, curvas, relato["rosto"] = rosto.capturar(quadros, fps, modelos, cabecas)
     relato.update(video=str(Path(video).resolve()), de_s=de, ate_s=ate, fps=fps, quadros=len(quadros), estimativa=True, modo="livre (sem chão)")
     pasta.mkdir(parents=True, exist_ok=True)
-    np.savez(pasta / "captura.npz", pontos33=pontos, pesos=pesos, pontos_px=px, via_sobra=sobra, fps=fps, **{f"rosto_{k}": v for k, v in curvas.items()})
+    np.savez(pasta / "captura.npz", pontos33=pontos, pesos=pesos, pontos_px=px, via_sobra=sobra, fps=fps, tamanho=quadros[0].shape[1::-1], **{f"rosto_{k}": v for k, v in curvas.items()})
     (pasta / "captura.json").write_text(json.dumps(relato, ensure_ascii=False, indent=1), encoding="utf-8")
     for p in relato["partes_inventadas"]:
         print(f"ATENÇÃO: {p} quase não aparecem; o que sair deles é invenção do modelo")

@@ -3257,3 +3257,67 @@ def test_comando_corpo3d_recusa_com_explicacao(corpo3, tmp_path):
             via_mov.main(["corpo3d", *alvo, "--saida", str(tmp_path), "--modelos", str(MODELOS)])
     p = via_mov.partes_do_pedido(["maos=mao_punho"], via_mov.abrir_banco(None))
     assert p["corpo"]["duracao_s"] == p["maos"]["duracao_s"] and not p["corpo"]["poses"][0].get("braco_d")
+
+
+# ---------------------------------------------------------------- pernas de quem anda
+
+def _filmar(clipe, virado, fps=30, dura=2.0, anda=1.0, comeco=0.0, ruido=0.0):
+    """Pontos na imagem (720 × 1280, lente 0,72) do boneco andando: 0 = vem para a câmera, 90 = de lado, 180 = vai embora."""
+    import minecraft as mc
+    rng, px = np.random.default_rng(3), []
+    a = np.radians(virado)
+    for k in range(int(dura * fps)):
+        t = k / fps
+        r, d = cl.para_rotacoes(cl.avaliar(clipe, comeco + t)[0])
+        P, p = mc.montar(r, d), np.zeros((33, 3))
+        ponta = lambda o, q: P[o][1] + P[o][0] @ q
+        for l, s, i in (("d", 1, 1), ("e", -1, 0)):
+            p[11 + i], p[23 + i] = ponta("corpo", (s * 4, 10, 0)), ponta("corpo", (s * 2, 0, 0))
+            p[27 + i], p[31 + i] = ponta(f"canela_{l}", (0, -6, 0)), ponta(f"canela_{l}", (0, -6, -3))
+            p[7 + i] = ponta("cabeca", (s * 3, 5, 0))
+        p[0] = ponta("cabeca", (0, 5, -5))
+        p *= 0.49 / 10                                                       # tronco do boneco = régua
+        x, z = -p[:, 0] * np.cos(a) - p[:, 2] * np.sin(a), 4.0 + p[:, 2] * np.cos(a) - p[:, 0] * np.sin(a)
+        x, z = x + anda * t * np.sin(a) - (1 if virado == 90 else 0), z - anda * t * np.cos(a) + (1.5 if virado == 180 else 1.5 * (virado == 0)) - 1.5 * (virado == 180)
+        f = 0.72 * 1280
+        px.append(np.stack((360 + f * x / z, 640 + f * (1.3 - p[:, 1]) / z), 1))
+    return np.array(px) + rng.normal(0, ruido, (len(px), 33, 2))
+
+
+@pytest.mark.parametrize("virado,vista", [(0, "de frente"), (180, "de costas"), (90, "de lado")])
+def test_ritmo_fase_e_avanco_de_quem_anda(virado, vista):
+    """O clipe filmado é outro andar, com outras curvas: serve de resposta conhecida."""
+    import marcha
+    import via_mov
+    andar = via_mov.abrir_banco(None)["andar_normal"]                          # 1,0 s por passada
+    for comeco in (0.0, 0.35):
+        m = marcha.achar(_filmar(andar, virado, comeco=comeco, ruido=1.0), 30, (720, 1280))
+        assert m["vista"] == vista and m["periodo_s"] == pytest.approx(1.0, abs=0.04)
+        assert m["avanco_m_s"] == pytest.approx(1.0, abs=0.12)
+        t = np.arange(60) / 30
+        certo = cl.avaliar(andar, comeco + t)
+        cru = np.zeros_like(certo)                                          # o pior caso: perna dura
+        novo, avisos = marcha.aplicar(cru, {**m, "avanco_m_s": None}, 30)
+        for l in "de":
+            for c in ((f"joelho_{l}", "dobra"), (f"perna_{l}", "frente")):
+                i = cl.COLUNA[c]
+                assert np.abs(novo[:, i] - certo[:, i]).mean() < 0.6 * np.abs(cru[:, i] - certo[:, i]).mean()
+                assert np.corrcoef(novo[:, i], certo[:, i])[0, 1] > 0.75         # a perna certa, na hora certa
+        assert "NÃO são medida" in avisos[0]
+
+
+def test_marcha_recusa_quem_nao_anda():
+    import marcha
+    import via_mov
+    b = via_mov.abrir_banco(None)
+    with pytest.raises(SystemExit, match="ritmo"):
+        marcha.achar(_filmar(b["parado_respira"], 0, anda=0, ruido=1.0), 30, (720, 1280))
+    with pytest.raises(SystemExit, match="passada inteira"):
+        marcha.achar(_filmar(b["andar_normal"], 0, dura=0.7), 30, (720, 1280))
+    assert marcha.avanco(_filmar(b["andar_normal"], 0, anda=0), 30, (720, 1280), "de frente") is None           # esteira: não inventa velocidade
+
+
+def test_ciclo_da_marcha_tem_o_tamanho_da_passada():
+    v = np.random.default_rng(1).normal(0, 1, (70, len(cl.CURVAS)))
+    c, i = cl.fechar_ciclo(v, 30, quadros=34)
+    assert len(c) == 34 and 0 <= i <= 33

@@ -21,3 +21,8 @@
   operações refeitas em NumPy seguem o que o MediaPipe publica (Apache-2.0); o código é próprio.
 - Formas de expressão (`expressoes/*.target.gz`, MakeHuman/MPFB): CC0 1.0. Só os dados; o código GPL do MPFB não entra.
 - Nenhum desses arquivos vai para o repositório: `obter_modelos.py` os baixa e confere.
+
+## Curvas de andar (`marcha.py`)
+
+Valores médios arredondados por nós a partir de descrições públicas de marcha normal (quadril de cerca de +30° a -10°; joelho com 15 a 20° no apoio e
+60° no balanço; apoio em 60% do ciclo): PMC555760, tabela 3, e os resumos de marcha normal da Universidade do Missouri. São números, não gráficos copiados.

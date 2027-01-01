@@ -55,6 +55,19 @@ python via_mov.py mao3d --saida S                          # paradas
 python via_mov.py mao3d mao_punho minha_mao --banco meu_banco --saida S   # com a animação de cada clipe
 ```
 
+### Alguém andando: `--marcha`
+
+```
+python via_mov.py extrair VIDEO --de 1 --ate 3 --nome andar_meu --serve andar --descricao "..." --ciclo --marcha --banco meu_banco
+```
+
+De frente ou de costas, a captura erra a profundidade e a perna sai dura. `--marcha` mede no vídeo o ritmo, que pé está na frente e o avanço,
+e **completa** quadril e joelho com curvas de andar comum, com o pé preso ao chão.
+
+- Câmera parada, a pessoa inteira no quadro, e pelo menos uma passada e meia (uns 2 s).
+- Não use para mancar, arrastar, correr ou zumbi: apagaria o jeito próprio. Sem ritmo de andar, o comando recusa.
+- Diga à pessoa que as pernas foram completadas; não são medida.
+
 ### O personagem 3D inteiro, separado ou junto
 
 ```

@@ -1053,3 +1053,12 @@ aprovação e fazer O-1 a O-3; nas mãos, usar o detector de palma no lugar da b
   Erro achado ali: a prévia usava todos os pesos e o arquivo só quatro por vértice (2,6 mm); agora os dois usam quatro.
 - **Câmera torta.** `extrair --tombo`, com o sinal do `roll_deg` da VIA.
 - Falta: abrir numa engine (Godot, Unity ou Unreal); medir tornozelo e ombro no vídeo em vez de completar; pele e cabelo.
+
+## Pernas de quem anda (01/01/2027, pergunta do Nyck sobre gait e foot locking)
+
+- Causa da perna dura: de frente, o modelo de pontos erra a profundidade. Na garagem a coxa direita ficou entre -39° e 0° (nunca à frente).
+- O ritmo aparece na imagem. `marcha.py` mede período, pé da frente e avanço; completa o resto com curvas de andar comum.
+- Resposta conhecida (boneco filmado por câmera simulada): período até 3%, fase até 8% do ciclo de frente, 2% de costas e 1% de lado.
+- Garagem: escorregão por passo de 40 para 10 cm. Um ator de zumbi foi recusado, como devia.
+- Errei no caminho: conferi a velocidade com o tamanho do vídeo original em vez do reduzido, e a ponta do pé atrasava a fase de frente.
+- Falta: vídeo de lado, correr, mancar, subir degrau; tornozelo (calcanhar e ponta) ainda não entra no clipe.

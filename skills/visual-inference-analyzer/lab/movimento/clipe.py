@@ -382,11 +382,12 @@ def nivelar(graus, tombo=0.0):
 
 
 def de_captura(npz, nome, descricao, serve_para, ciclo=False, forca=1.0, fonte="", virar_para_frente=True,
-               inclinacao=0.0, desviar=True, maos=None, tombo=0.0):
+               inclinacao=0.0, desviar=True, maos=None, tombo=0.0, marcha=False):
     """Captura do capturar.py (captura.npz) → clipe limpo.
 
     `inclinacao` = graus que a câmera aponta para baixo. Sem ela, quem foi filmado de cima sai deitado para trás.
     `tombo` = graus que ela está torta para o lado (ver `nivelar`).
+    `marcha` = quem foi filmado está andando: completa coxa e joelho no ritmo visto na imagem (marcha.py).
     `desviar` = afasta os membros que a captura pôs dentro do corpo."""
     import minecraft as mc
     fps = float(npz["fps"])
@@ -430,11 +431,21 @@ def de_captura(npz, nome, descricao, serve_para, ciclo=False, forca=1.0, fonte="
         pesos.update(maos[1])
     limpo, conf, avisos = limpar(v, pesos, fps, forca)
     avisos += maos[2] if maos else []
-    inicio = 0
+    inicio, ritmo = 0, None
+    if marcha:
+        import marcha as mr
+        ritmo = mr.achar(npz["pontos_px"], fps, npz["tamanho"] if "tamanho" in npz.files else None)
+        limpo, novos = mr.aplicar(limpo, ritmo, fps)
+        conf.update({f"{j}_{l}": 0.0 for j in ("perna", "joelho") for l in "de"})      # foram completadas: nada aqui é medida
+        avisos += novos
     if ciclo:
-        limpo, inicio = fechar_ciclo(limpo, fps)
+        limpo, inicio = fechar_ciclo(limpo, fps, quadros=int(round(ritmo["periodo_s"] * fps)) if ritmo else None)
         for (j, a), i in COLUNA.items():
             limpo[:, i] = np.clip(limpo[:, i], *LIMITES[j.split("_")[0]][a])
+    if ritmo and ciclo:                                          # pé apoiado não desliza: a velocidade sai das próprias pernas
+        import solido
+        vel = solido.escorrega(limpo, len(limpo) / fps, 0.0)[1]
+        limpo = solido.prender_pes(limpo, len(limpo) / fps, vel)
     if desviar:
         import solido
         limpo, mexeu = solido.afastar(limpo, fps, ciclo)
@@ -444,7 +455,7 @@ def de_captura(npz, nome, descricao, serve_para, ciclo=False, forca=1.0, fonte="
              "duracao_s": dura, "fonte": fonte, "estimativa": True,
              "origem": {"quadro": inicio, "quadros": len(limpo) - (not ciclo), "giro_camera": round(giro_camera, 1)},
              "confianca": {j: conf[j] for j in PONTOS}, "avisos": avisos,
-             "tremor_graus": {"video": round(tremor(rot, fps), 1)}, "poses": poses}
+             "tremor_graus": {"video": round(tremor(rot, fps), 1)}, **({"marcha": ritmo} if ritmo else {}), "poses": poses}
     pronto = [para_rotacoes(x)[0] for x in avaliar(clipe, np.arange(0, dura, 1 / fps))]
     clipe["tremor_graus"]["clipe"] = round(tremor(pronto, fps), 1)
     clipe["velocidade_m_s"] = velocidade(clipe) if ciclo else 0.0
@@ -474,14 +485,15 @@ def de_curvas(v, fps, nome, descricao, serve_para, ciclo=False, forca=1.0, fonte
     return clipe
 
 
-def fechar_ciclo(v, fps, minimo_s=0.5):
-    """(ciclo, quadro em que ele começa): o pedaço de `v` cujas pontas mais se parecem (em pose e velocidade), com a sobra espalhada pelo ciclo todo."""
+def fechar_ciclo(v, fps, minimo_s=0.5, quadros=None):
+    """(ciclo, quadro em que ele começa): o pedaço de `v` cujas pontas mais se parecem (em pose e velocidade), com a sobra espalhada pelo ciclo todo.
+    `quadros` = o tamanho do ciclo, quando já se sabe."""
     F, m = len(v), 3
     minimo = max(8, min(int(minimo_s * fps), F - m - 1))
     corpo = [i for (j, _), i in COLUNA.items() if j.split("_")[0] not in SEM_GRAUS]
     melhor = None
-    for i in range(0, F - minimo - m):
-        for k in range(i + minimo, F - m):
+    for i in range(0, F - (quadros or minimo) - m):
+        for k in ([i + quadros] if quadros and i + quadros < F - m else [] if quadros else range(i + minimo, F - m)):
             erro = np.sqrt(((v[i:i + m, corpo] - v[k:k + m, corpo]) ** 2).mean()) * (1 + 0.3 * (1 - (k - i) / F))
             if melhor is None or erro < melhor[0]:
                 melhor = (erro, i, k)
