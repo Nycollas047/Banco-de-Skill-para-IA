@@ -24,6 +24,22 @@ Três coisas diferentes: **grade** (malha), **guia** (linha que orienta) e **mé
 
 `draw`: `box` (volume) ou `cylinder` (anéis nos pés, meio e topo). `chin` dá a altura em cabeças. `floor_square` só serve em 1 ponto.
 
+## Cena sem aresta reta: círculo, caminhada e rolagem
+
+Mapa de grama, praia ou pedra não tem reta. Três pistas resolvem, nesta ordem:
+
+| Pista | O que marcar | O que sai |
+|---|---|---|
+| **Círculo deitado** (tampa, anel pintado, boca de barril) | `"circles": [{"name": "tampa", "ellipse": [cx, cy, largura, altura]}]`, em % | ângulo de cima **naquele ponto**, quase sem depender da lente |
+| **Rolagem** | `perspective.py A.png --scroll B.png C.png` (quadros seguidos) | `slides_flat` = pintura que desliza; `camera_moves` = câmera que anda; `map_shift` de cada quadro |
+| **Alguém andando** para o fundo | `"walk": [{"at": [x, y], "size": px, "map_shift": [x, y]}]`, 4 passos ou mais | distância até o horizonte e, junto com um círculo do **mesmo mapa**, a lente |
+
+- Marque a borda de **cima** do objeto. Incluir a espessura aumenta o ângulo: numa tampa real, 49 graus viraram 43.
+- Meça dois objetos no mesmo mapa. `circles_agree` diz se contam a mesma câmera.
+- Em `walk`, use a **cabeça** (redonda), não a altura: correndo, a altura muda 10% de um passo para outro.
+- Em `slides_flat` o centro óptico anda com a pintura. Não suponha que ele está no meio da tela.
+- Limite: a ferramenta não sabe se o objeto é mesmo redondo e nivelado. Pintura à mão pode errar alguns graus.
+
 ## Qual projeção, qual grade, qual erro
 
 | `type` | Retas | Tamanho da mesma figura | Erro típico |
@@ -63,5 +79,8 @@ Atmosfera no longe é escolha de clima, não obrigação: em noite, interior ou 
 
 Curvilínea (4, 5 e 6 pontos, olho de peixe), anatomia (Loomis, Reilly, Asaro, 8 cabeças como norma), gesto e pose. A ferramenta não os desenha nem
 julga. Oito cabeças é convenção de desenho, não regra: personagem de 3 cabeças é estilo.
+
+Círculo, caminhada e rolagem: **experimental**. 45 discos sintéticos com câmera conhecida: erro mediano 0,2 grau, maior 3,2. Num trailer comprimido em
+360p, pares de objetos do mesmo mapa concordaram em até 3 graus; não há gabarito do jogo.
 
 Situação: testado em 7 projeções sintéticas (tipo certo em todas) e aberto em cenas de um jogo real. Não validado com pessoas.

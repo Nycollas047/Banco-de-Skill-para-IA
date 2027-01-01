@@ -24,7 +24,7 @@ Objetivo: extrair movimento de vídeo para animar e dar comportamento a bonecos 
 
 1. Conferir no jogo: o rosto novo (segunda geometria), a porta, passagens, passo que segue a velocidade, morte e a velocidade real de cada mob.
 2. Camadas pela árvore: gesto disparado por estado do jogo (hoje a receita já traz o instante do gesto).
-3. Câmera de cima: testar captura entre 30° e 60° e com perspectiva de câmera próxima.
+3. Câmera de cima: câmera do Reloaded medida (22° a 43°, por mapa); falta testar captura entre 30° e 60° e com câmera próxima.
 3. Mais clipes no banco: pular, girar no lugar, subir, sentar, susto.
 4. Exportar para outros motores (BVH ou glTF a partir do clipe).
 5. **Próxima: mãos e dedos no clipe**, pelo mesmo caminho do rosto (a esfera já mede a direção da palma); depois pés e coluna dobrável no rig.

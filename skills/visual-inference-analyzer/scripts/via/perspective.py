@@ -126,10 +126,13 @@ def solve(luma: np.ndarray, spec: dict[str, Any], reach: float) -> dict[str, Any
     height, width = luma.shape
     centre, diagonal = np.array([width / 2, height / 2]), math.hypot(width, height)
     to_px = np.array([width / 100, height / 100])
-    lines = spec.get("lines")
-    if not isinstance(lines, dict) or not set(lines) <= set(COLOURS) or not lines:
-        raise ValidationError("bad_marks", "'lines' must be an object with the directions x, z and up.")
+    round_things = {k: spec[k] for k in ("circles", "walk") if spec.get(k)}
+    lines = spec.get("lines", {} if round_things else None)
+    if not isinstance(lines, dict) or not set(lines) <= set(COLOURS) or not (lines or round_things):
+        raise ValidationError("bad_marks", "'lines' must be an object with the directions x, z and up. Without straight edges, give 'circles' or 'walk'.")
     out: dict[str, Any] = {"directions": {}, "_h": {}, "_segments": {}}
+    if round_things:
+        _without_edges(out, luma, round_things, reach)
     for name, marks in lines.items():
         kept, errors, refused = [], [], 0
         for mark in marks:
@@ -237,6 +240,22 @@ def solve(luma: np.ndarray, spec: dict[str, Any], reach: float) -> dict[str, Any
     elif figures:
         out["figures"] = "unknown: needs converging x, z and up"
     return out
+
+
+def _without_edges(out: dict[str, Any], luma: np.ndarray, marks: dict[str, Any], reach: float) -> None:
+    """Tilt from round things on the floor, horizon from a walking figure, and the lens when both are there."""
+    height, width = luma.shape
+    if "circles" in marks:
+        out["circles"], out["_ellipses"] = projection.circles(luma, marks["circles"], reach)
+    if "walk" in marks:
+        out["walk"] = projection.horizon_from_walk(marks["walk"], (width, height))
+    sure = [c for c in out.get("circles", []) if c["state"] == "measured"]
+    if len(sure) > 1:
+        tilts = [c["looks_down_here_deg"] for c in sure]
+        out["circles_agree"] = {"spread_deg": round(max(tilts) - min(tilts), 1), "reads_as": (
+            "same camera" if max(tilts) - min(tilts) <= 4 else "they disagree: one is not round or not level, or they are far apart in a wide view")}
+    if sure and out.get("walk", {}).get("state") == "measured":
+        out["lens_from_circle_and_walk"] = projection.lens(float(np.median([c["looks_down_here_deg"] for c in sure])), out["walk"]["horizon_above_picture_heights"], height / width)
 
 
 def _doubt(camera: dict[str, Any], segments: dict[str, list], points: dict[str, np.ndarray], centre: np.ndarray, diagonal: float) -> None:
@@ -445,6 +464,10 @@ def draw(image: Image.Image, result: dict[str, Any], svg: str | None, png: str |
     if "_horizon" in result and abs(result["_horizon"][1]) > 1e-9:
         a, b, c = result["_horizon"]
         shapes.append(("line", "#ffe14d", thick * 0.8, [(x, -(c + a * x) / b) for x in (-pad_x, width + pad_x)], f"{thick * 4} {thick * 3}"))
+    for e in result.get("_ellipses", []):
+        if e is not None:
+            x, y, *_ = projection._outline(e, np.linspace(0, 2 * math.pi, 121))
+            shapes.append(("line", "#ff4fd8", max(1.5, thin * 1.6), list(zip(x.tolist(), y.tolist())), None))
     for f in seed:
         box = box_corners(f["_base"], f["_top"], 0.28 * float(np.hypot(*(f["_top"] - f["_base"]))), points)
         if box and f["_as"] == "cylinder":
@@ -594,14 +617,18 @@ def analyze(image_path: str, spec: dict[str, Any], *, reach: float = 6.0, svg: s
         "shrinks with distance as this horizon demands; a trend from 1.0 means figure and scenery follow different cameras. "
         "Poses and marks alone move it by several percent."
     )
-    answer["drawing_key"] = "thick red, blue, green = edges used (x, z, up); thin = towards the vanishing point; yellow = horizon; white = floor squares; pink = box a figure should fill"
+    if "circles" in result:
+        answer["circles_read_as"] = ("looks_down_here_deg: angle between the line of sight and the floor at that object. range_deg covers lenses from 53 degrees wide to "
+                                     "parallel, an unknown optical centre, and parts of the outline left out. It holds only if the object is round and level.")
+    answer["drawing_key"] = "thick red, blue, green = edges used (x, z, up); thin = towards the vanishing point; pink ellipse = outline used; yellow = horizon; white = floor squares; pink = box a figure should fill"
     return answer
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="perspective", description=__doc__.split("\n\n")[0])
     parser.add_argument("image")
-    parser.add_argument("marks", nargs="?", help='JSON: {"lines": {"x": [[x1,y1,x2,y2],...], "z": [...], "up": [...]}, "figures": [{"who","at","feet":[x,y],"top":[x,y]}]}, in percent; a line may also be a number printed by --find')
+    parser.add_argument("marks", nargs="?", help='JSON: {"lines": {"x": [[x1,y1,x2,y2],...], "z": [...], "up": [...]}, "figures": [{"who","at","feet":[x,y],"top":[x,y]}], "circles": [{"name","ellipse":[cx,cy,width,height]}], "walk": [{"at":[x,y],"size":px,"map_shift":[x,y]}]}, in percent; a line may also be a number printed by --find')
+    parser.add_argument("--scroll", nargs="+", metavar="PICTURE", help="next frames of the same shot: says if the backdrop is a flat picture sliding or a camera moving, and gives map_shift for 'walk'")
     parser.add_argument("--find", action="store_true", help="list the straight edges of the picture with numbers; --svg or --png draws them")
     parser.add_argument("--snap", type=float, default=6.0, help="how far a mark may move to find the edge, px")
     parser.add_argument("--min-length", type=float, default=4.5, help="shortest edge --find lists, in percent of the diagonal; use the same value with numbered marks")
@@ -611,6 +638,18 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if not 1.0 <= args.min_length <= 50.0:
             raise ValidationError("bad_value", "--min-length goes from 1 to 50.")
+        if args.scroll:
+            if args.find or args.marks:
+                raise ValidationError("bad_value", "--scroll goes alone: IMAGE --scroll NEXT.png [NEXT2.png ...].")
+            from via.core import load_and_prepare_image
+
+            names = [args.image, *args.scroll]
+            with protected_inputs([Path(p) for p in names]):
+                pictures = [to_luma(np.asarray(load_and_prepare_image(Path(p))[0].convert("RGB"))) for p in names]
+                if len({p.shape for p in pictures}) > 1:
+                    raise ValidationError("bad_value", "--scroll needs pictures of the same size.")
+                print(json.dumps({"kind": "backdrop_scroll", **projection.scroll(pictures)}, ensure_ascii=False, indent=2, allow_nan=False))
+            return 0
         if args.find == (args.marks is not None):
             raise ValidationError("bad_value", "Give a marks file, or --find without one.")
         with protected_inputs([Path(p) for p in (args.image, args.marks) if p]):

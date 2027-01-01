@@ -122,3 +122,17 @@ O movimento fica igual ao real; o que se ajusta é a **leitura**. Veja com `ver 
 5. Para conferir contra vídeo, `revisar` com um agente ([AGENTE.md](AGENTE.md)).
 
 Os números deste guia são ponto de partida de animador, não medida de vídeo, salvo quando diz `medir`.
+
+## Câmera medida num jogo real (Digimon World: Reloaded, trailer em 360p, 01/01/2027)
+
+| Mapa | `--camera` |
+| --- | --- |
+| sala de gelo | 22 a 25 |
+| arena dos corais | 30 |
+| cidade dos circuitos | 35 a 38 |
+| gramado da arena | 43 |
+
+- Não existe uma câmera só: cada mapa tem a sua. Teste o clipe em 25 e em 45 antes de dar por pronto.
+- O cenário é uma pintura que desliza: o boneco anda, a inclinação não muda.
+- No mapa de gelo o personagem encolhe uns 30% por altura de tela. Dentro do próprio corpo isso dá menos de 5%, então a prévia sem perspectiva serve.
+- O ângulo sai de `scripts/perspective.py` (círculo no chão); veja o guia de perspectiva da VIA.
