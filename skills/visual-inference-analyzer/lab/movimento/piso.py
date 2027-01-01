@@ -61,11 +61,12 @@ class CameraInclinada:
     def no_espaco(self, pontos, distancia, profundidade):
         """(direita, acima do piso, para longe) em metros. "Para cima" é a normal do piso, não a vertical da tela.
 
-        Direita e altura saem do plano vertical à `distancia` (como os números do vídeo), porque o erro de
-        profundidade num raio que desce vira erro de altura. "Para longe" usa a `profundidade` estimada de cada ponto
+        Direita e altura saem do plano vertical à `distancia` (um número, ou um por ponto: ver
+        `chao.distancia_do_ponto`). A `profundidade` não entra neles, porque o erro de profundidade num raio que
+        desce vira erro de altura. "Para longe" usa a `profundidade` estimada de cada ponto
         ao longo do eixo da câmera: é o que endireita quem está em pé sob uma câmera inclinada."""
         r = self.raio(pontos)
-        x = r * (float(distancia) / (r @ self.g))[..., None]
+        x = r * (np.asarray(distancia, float) / (r @ self.g))[..., None]
         longe = np.asarray(profundidade, float) * (r @ self.g)
         return np.stack((x @ np.cross(-self.n, self.g), x @ self.n + self.h, longe), -1)
 

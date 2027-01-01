@@ -302,7 +302,7 @@ def medir_chao(quadros, trilhas, especificacao, inicio_s, fps):
                 z = limite
             elif limite and z > limite:     # além disto o pé ficaria abaixo do piso: o pé no piso manda
                 z = limite
-            partes = chao.alturas(camera, matriz, z, t[k], visto[k])
+            partes = chao.alturas(camera, matriz, z, t[k], visto[k], pontos[k])
             if inclinacao_do_tronco(pontos[k]) > DEITADO_GRAUS:   # deitado não é um plano em pé: só os pés valem
                 partes = {n: v for n, v in partes.items() if n.startswith("pé")}
             massa = centro_de_massa(t[k]["pontos"][:33, :2])
@@ -605,7 +605,7 @@ def desenhista_volumes(quadros, trilhas, recusas, cada, medicao=None, montar=vol
             visto = volumes.vistos(trilhas[i][k], w, h)
             pes = tridimensional[i][k][[j for j in volumes.PES_INDICES if visto[j]]] * escala
             baixo = pe_mais_baixo(partes)
-            apoio_vista = {"no_piso": chao.para_o_piso(camera, matriz, z, trilhas[i][k]["pontos"][[23, 24], :2].mean(0),
+            apoio_vista = {"no_piso": chao.para_o_piso(camera, matriz, z, tridimensional[i][k][[23, 24]].mean(0),
                                                        escala),
                            "pes": pes, "pe_m": baixo[0] if baixo else None}
             for nome, valor in escolhidas:
@@ -723,8 +723,9 @@ def main(argv=None):
                    help="modelo de pontos: heavy erra menos e leva cerca de 4 vezes mais por esqueleto")
     a.add_argument("--altura-minima", type=int, default=60)
     a.add_argument("--inclinacao-maxima", type=float, default=60.0)
-    a.add_argument("--desenho", choices=("volumes", "malha", "palitos"), default="volumes",
-                   help="malha = corpo humano base do MPFB (arquivos baixados por obter_modelos.py)")
+    a.add_argument("--desenho", choices=("volumes", "malha", "palito3d", "palitos"), default="volumes",
+                   help="malha = corpo humano base do MPFB (arquivos baixados por obter_modelos.py); "
+                        "palito3d = ossos finos com as vistas de lado e de cima; palitos = só linhas no vídeo")
     a.add_argument("--sem-segunda-opiniao", action="store_true",
                    help="não rodar o outro modelo de pontos (mais rápido, sem o sinal 'modelos discordam')")
     a.add_argument("--chao", help="obrigatório: JSON das tomadas (grade de perspectiva); ver tomadas/")
@@ -855,7 +856,7 @@ def main(argv=None):
             pessoa["pes_contra_a_grade"] = medida_pes
             print(coerencia.resumo_chao(f"P{pessoa['id']}", medida_pes))
     linhas_ = [(pessoa["id"] - 1, linha) for pessoa in pessoas for linha in pessoa["quadros"]]
-    if a.desenho in ("volumes", "malha"):
+    if a.desenho != "palitos":
         for i, linha in linhas_:
             desvio = volumes.cabeca_no_limite(volumes.pontos_3d(trilhas[i][linha["q"]]))[1]
             linha["cabeca_movida_no_desenho_troncos"] = round(desvio, 3)
@@ -865,8 +866,9 @@ def main(argv=None):
                   f"(~5 cm) em {(movidas > 0.10).sum()} de {movidas.size} quadros-pessoa; cabeça para frente/trás "
                   "vista de lado não é medida confiável (as medidas não mudam)")
     gravar_dados()
-    if a.desenho in ("volumes", "malha"):
-        montar = malha.Molde(a.modelos).corpo if a.desenho == "malha" else volumes.corpo
+    if a.desenho != "palitos":
+        montar = (malha.Molde(a.modelos).corpo if a.desenho == "malha"
+                  else volumes.palito if a.desenho == "palito3d" else volumes.corpo)
         desenhar = desenhista_volumes(quadros, trilhas, recusas, a.cada, medicao, montar, estados, contatos, camera_trechos, cobertura, corte)
     else:
         desenhar = desenhista(quadros, trilhas, recusas, a.cada)

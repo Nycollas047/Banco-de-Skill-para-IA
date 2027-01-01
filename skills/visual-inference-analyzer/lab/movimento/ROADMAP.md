@@ -277,7 +277,8 @@ da câmera, mais trechos e o caso do corte que a varredura não vê.
 ## Ida e volta na garagem (31/12, vídeo do usuário)
 
 Feito: sinal do "acordo tela × 3D" corrigido para a vista de frente; conferência dos pés contra a grade do piso
-(75 de 75 no pé da frente, erro mediano 7 cm). Falta: um trecho andando de lado (joelho) e conferir a malha nas
+(92 de 92 no pé da frente, erro mediano 8 cm); altura dos pés e vista de lado na distância de cada ponto;
+desenho em palito com vistas (`palito3d`). Aberto: o 3D do modelo dobra o joelho de quem vem de frente. Falta: um trecho andando de lado (joelho) e conferir a malha nas
 viradas, que a VIA já marca.
 
 ## Próximas etapas

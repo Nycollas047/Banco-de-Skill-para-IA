@@ -1357,3 +1357,36 @@ def test_pes_contra_a_grade_separa_profundidade_certa_de_invertida():
     assert (certa["erro_mediano_m"], certa["um_pe_a_frente"], certa["lado_certo"]) == (0.0, 20, 20)
     assert coerencia.contra_o_chao(trilha(-1), range(20), grades)["lado_certo"] == 0
     assert coerencia.contra_o_chao(trilha(1), range(5), grades) is None
+
+
+def test_pe_que_vai_para_tras_continua_no_piso():
+    """Pessoa andando: cada pé à sua distância. Calcular tudo no plano do tronco fazia o de trás flutuar."""
+    cam, (direita, frente, n) = _camera_sintetica()
+    base = -cam.h * n + 3.0 * frente
+    corpo = np.array([base + 0.9 * n - 0.1 * direita, base + 0.9 * n + 0.1 * direita,      # quadris
+                      base + 0.4 * frente - 0.1 * direita, base - 0.4 * frente + 0.1 * direita])   # pés no piso
+    tela = cam.projetar(corpo)
+    quadril = corpo[:2].mean(0)
+    pontos = np.column_stack((tela, (corpo[:, 2] / quadril[2] - 1) * cam.f))          # z em pixels, como no corpo
+    centro = pontos[:2].mean(0)
+    so_plano = chao.para_o_piso(cam, np.eye(3), 3.0, centro[:2])(pontos)
+    assert -so_plano[2, 1] > 0.15 and -so_plano[3, 1] < -0.15      # o de trás flutua, o da frente afunda
+    com_fundo = chao.para_o_piso(cam, np.eye(3), 3.0, centro)(pontos)
+    assert np.abs(com_fundo[2:, 1]).max() < 0.03
+    assert np.allclose(-com_fundo[:2, 1], 0.9, atol=0.03)
+    for i in (2, 3):
+        d = chao.distancia_do_ponto(cam, np.eye(3), 3.0, centro, pontos[i])
+        assert abs(cam.altura(tela[i], d)) < 0.03
+
+
+def test_palito_tem_pernas_e_pes_como_o_manequim():
+    p = np.zeros((33, 3))
+    p[[11, 12], :2], p[[23, 24], :2] = [[120, 100], [80, 100]], [[112, 200], [88, 200]]
+    p[[0, 7, 8], :2] = [[100, 60], [115, 62], [85, 62]]
+    p[0, 2] = -20
+    for i in (13, 15, 17, 19, 14, 16, 18, 20, 25, 27, 29, 31, 26, 28, 30, 32):
+        p[i] = (130 if i % 2 else 70, 140 + i * 6, i % 3)
+    partes, (_, _, tronco) = volumes.palito(p, np.ones(33, bool))
+    nomes = {n for n, *_ in partes}
+    assert {"coxa_e", "canela_e", "pe_e", "coxa_d", "canela_d", "pe_d", "peito", "bacia", "cabeca"} <= nomes
+    assert nomes <= set(volumes.PONTOS_DA_PARTE) and tronco == 100

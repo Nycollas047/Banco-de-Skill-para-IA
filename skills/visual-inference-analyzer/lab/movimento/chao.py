@@ -66,8 +66,8 @@ class Camera:
 
     def no_espaco(self, pontos, distancia, profundidade):
         """(direita, acima do piso, para longe) em metros. Direita e altura saem do plano vertical à `distancia`
-        (como os números do vídeo); "para longe" sai da profundidade estimada de cada ponto."""
-        p, z = self.nivelar(pontos), float(distancia)
+        (um número, ou um por ponto); "para longe" sai da profundidade estimada de cada ponto."""
+        p, z = self.nivelar(pontos), np.asarray(distancia, float)
         longe = np.broadcast_to(np.asarray(profundidade, float), p.shape[:-1])
         return np.stack(((p[..., 0] - self.cx) * z / self.f, self.h - (p[..., 1] - self.hy) * z / self.f, longe), -1)
 
@@ -284,10 +284,11 @@ def altura_de(camera, matriz, z, p):
     return h, p, transferir(matriz, chao)
 
 
-def alturas(camera, matriz, z, r, visto):
+def alturas(camera, matriz, z, r, visto, pontos3d=None):
     """{parte: (metros acima do chão, ponto na tela, ponto do chão abaixo na tela)} das partes vistas.
 
-    Pé usa o ponto mais baixo (tornozelo, calcanhar ou ponta); mão e quadril, a média.
+    Pé usa o ponto mais baixo (tornozelo, calcanhar ou ponta); mão e quadril, a média. Com `pontos3d`, pé e mão
+    são medidos à própria distância (`distancia_do_ponto`), não no plano do tronco.
     """
     volta = np.linalg.inv(matriz)
     saida = {}
@@ -296,9 +297,14 @@ def alturas(camera, matriz, z, r, visto):
         if not vistos:
             continue
         p = r["pontos"][vistos, :2]
-        p = p[np.argmax(p[:, 1])] if nome.startswith("pé") else p.mean(0)
+        baixo = int(np.argmax(p[:, 1]))
+        p = p[baixo] if nome.startswith("pé") else p.mean(0)
+        distancia = z
+        if pontos3d is not None and nome != "quadril":
+            alvo = pontos3d[vistos][baixo] if nome.startswith("pé") else pontos3d[vistos].mean(0)
+            distancia = float(distancia_do_ponto(camera, matriz, z, pontos3d[[23, 24]].mean(0), alvo))
         ref = transferir(volta, p)
-        h, chao = camera.abaixo(ref, z)
+        h, chao = camera.abaixo(ref, distancia)
         saida[nome] = (h, p, transferir(matriz, chao))
     return saida
 
@@ -387,19 +393,40 @@ def preparar(quadros, especificacao, inicio_s, fps, trilhas):
     return saida, relatos
 
 
+def distancia_do_ponto(camera, matriz, z, centro, pontos):
+    """Distância horizontal de cada ponto do corpo: a do tronco (`z`) mais quanto ele está à frente ou atrás.
+
+    `centro` (o quadril) e `pontos` são (x, y, fundo) em pixels do vídeo. Sem isto, o pé que vai para trás
+    aparece mais alto na tela e sai como se estivesse no ar. Depende da profundidade estimada pelo modelo.
+    """
+    volta = np.linalg.inv(matriz)
+    centro = np.asarray(centro, float)
+    profundidade = z / camera.de_profundidade(transferir(volta, centro[:2]), 1.0)
+
+    def longe(p):
+        p = np.asarray(p, float)
+        ref = transferir(volta, p[..., :2])
+        return camera.no_espaco(ref, z, profundidade * (1 + p[..., 2] / camera.f))[..., 2]
+    return np.maximum(z + longe(pontos) - longe(centro), 0.3)
+
+
 def para_o_piso(camera, matriz, z, centro, escala=1.0):
     """Função que leva o corpo desenhado na tela (x, y e fundo estimado) a metros alinhados ao piso.
 
     Saída (direita, para BAIXO com o piso em 0, para longe), a mesma orientação da tela. `z` é a distância
     horizontal da pessoa, `centro` um ponto dela na tela do vídeo, `escala` o quanto a tela ampliou o vídeo.
+    Com `centro` em (x, y, fundo), cada ponto usa a própria distância (`distancia_do_ponto`); só com (x, y),
+    todos ficam no plano vertical à distância `z`.
     """
     volta = np.linalg.inv(matriz)
-    profundidade = z / camera.de_profundidade(transferir(volta, centro), 1.0)
+    centro = np.asarray(centro, float)
+    profundidade = z / camera.de_profundidade(transferir(volta, centro[:2]), 1.0)
 
     def converter(pontos):
-        p = np.asarray(pontos, float)
-        ref = transferir(volta, p[..., :2] / escala)
-        metros_ = camera.no_espaco(ref, z, profundidade * (1 + p[..., 2] / escala / camera.f))
+        p = np.asarray(pontos, float)[..., :3] / escala
+        distancia = distancia_do_ponto(camera, matriz, z, centro, p) if centro.size == 3 else z
+        ref = transferir(volta, p[..., :2])
+        metros_ = camera.no_espaco(ref, distancia, profundidade * (1 + p[..., 2] / camera.f))
         return metros_ * (1, -1, 1)
     return converter
 

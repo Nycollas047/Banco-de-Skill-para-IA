@@ -233,6 +233,44 @@ def corpo(p, visto, dentro=None):
     return partes, ((ombros + quadril) / 2, eixos, tronco)
 
 
+def palito(p, visto, dentro=None):
+    """O mesmo corpo em palitos (ossos finos, juntas e pé com calcanhar e ponta), para ler a perna sem volume.
+
+    Mesmas partes, cores e vistas do manequim: muda só a espessura.
+    """
+    p, _ = cabeca_no_limite(p)
+    ombros, quadril = (p[11] + p[12]) / 2, (p[23] + p[24]) / 2
+    tronco = float(np.linalg.norm(ombros - quadril))
+    eixos = md.triedro(ombros - quadril, p[11] - p[12], 1.0)
+
+    def osso(*pontos):
+        r = .03 * tronco
+        return [q for a, b in zip(pontos, pontos[1:]) if np.linalg.norm(b - a) > 1e-6
+                for q in cilindro(a, b, r, r, 6, 2)]
+
+    cabeca = (p[7] + p[8]) / 2
+    torso_visto = bool(visto[[11, 12]].all() or visto[[11, 12, 23, 24]].sum() >= 3)
+    cabeca_vista = bool(visto[[0, 7, 8]].sum() >= 2)
+    partes = [("peito", torso_visto, osso(p[11], p[12]) + osso(ombros, quadril), []),
+              ("bacia", bool(visto[[23, 24]].any()), osso(p[23], p[24]), []),
+              ("cabeca", cabeca_vista, esfera(cabeca, .14 * tronco, 8, 5), []),
+              ("nariz", cabeca_vista, osso(cabeca, p[0]), []),
+              ("pescoco", cabeca_vista and torso_visto, osso(ombros, cabeca), [])]
+    for nome, (i, j, _, _) in CILINDROS.items():
+        partes.append((nome, bool(visto[i] and visto[j]), osso(p[i], p[j]), []))
+    for nome, (i, _) in JUNTAS.items():
+        partes.append((nome, bool(visto[i]), esfera(p[i], .055 * tronco, 8, 4), []))
+    for nome, (punho, ind, mind) in MAOS.items():
+        partes.append((nome, bool(visto[punho] and visto[ind]), osso(p[punho], (p[ind] + p[mind]) / 2), []))
+    for nome, (tornozelo, calcanhar, ponta) in PES.items():
+        partes.append((nome, bool(visto[tornozelo] and visto[ponta]),
+                       osso(p[tornozelo], p[calcanhar], p[ponta], p[tornozelo]), []))
+    partes = [parte for parte in partes if parte[2]]
+    if dentro is not None:
+        partes = [parte for parte in partes if parte[1] or dentro[list(PONTOS_DA_PARTE[parte[0]])].any()]
+    return partes, ((ombros + quadril) / 2, eixos, tronco)
+
+
 LUZ = md.unit(np.array([-0.45, -0.65, -0.6]))            # de cima, da esquerda, do lado de quem olha
 
 

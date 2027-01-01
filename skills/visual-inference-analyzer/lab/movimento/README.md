@@ -297,14 +297,31 @@ com 0,45 m, um tamanho comum (indício, não prova).
 | Medida | Resultado |
 | --- | --- |
 | frente/costas corrigido pela vista declarada | 1 quadro |
-| pés contra a grade: erro mediano | 7 cm (137 quadros) |
-| pés contra a grade: pé da frente certo | 75 de 75 |
+| pés contra a grade: erro mediano | 8 cm (154 quadros) |
+| pés contra a grade: pé da frente certo | 92 de 92 |
 | pontos conferidos pela VIA / sobra mediana | 84% / 2,0 px |
 | quadros que a VIA manda olhar | viradas (140 a 159) e 279 |
 
 **Bug corrigido aqui:** o "acordo tela × 3D" da coerência estava com o sinal trocado para quem está **de frente**
 (no 3D do modelo, z menor é mais perto, de frente ou de costas). O teste sintético deu -0,99 em dados certos; neste
 vídeo o valor era -0,29 e passou a 0,86. Os números do Dark Souls não mudam, porque lá a vista é só de costas.
+
+**Perna estranha, causa 1 (corrigida):** a vista de lado e a altura dos pés punham todo ponto na distância do
+tronco, então o pé de trás flutuava e o da frente afundava. Agora pé, mão e desenho usam a distância de cada ponto
+(`chao.distancia_do_ponto`). Depois disso a altura depende da profundidade estimada pelo modelo.
+
+| Dois pés apoiados, o mais alto | antes (mediana / p95) | depois |
+| --- | --- | --- |
+| garagem | 6 / 23 cm | 4 / 15 cm |
+| sala (14 a 22 s) | 4 / 21 cm | 4 / 15 cm |
+| salto na mesa | 10 / 16 cm | 9 / 15 cm |
+
+**Perna estranha, causa 2 (aberta):** na ida, o joelho esquerdo dobra 41° (mediana) no 3D do modelo e 2° no plano da
+tela; a coxa esquerda sai com 38 cm e a direita com 32. É profundidade inventada pelo modelo (provável; falta um
+trecho de lado para confirmar).
+
+`--desenho palito3d` desenha ossos finos com as mesmas vistas do manequim; `palitos` continua só com as linhas no
+vídeo.
 
 **Não confiar:** dobra do joelho com a câmera de frente ou de costas. Na ida o percentil 95 foi 80° (esquerdo) e
 41° (direito); na volta, 15° e 21°. Sem um trecho de lado não há como saber qual está certo.
