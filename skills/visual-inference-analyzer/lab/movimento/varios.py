@@ -524,8 +524,9 @@ def quadros_novos(quadros):
     Repetido é o que mudou pouco na tela (média até 0,5) E bem menos que os vizinhos (um quarto do que mudam os
     mais movimentados em meio segundo). Só a média não serve: num vídeo escuro com a pessoa pequena ela fica sempre
     abaixo de 0,5, e o clipe inteiro era dado como parado: sem contato, sem coerência e sem conferência da VIA.
+    Olha 1 pixel em 4 (era 1 em 64, e um movimento pequeno passava entre eles).
     """
-    muda = np.array([np.abs(b[::8, ::8].astype(np.int16) - a[::8, ::8]).mean() for a, b in zip(quadros, quadros[1:])])
+    muda = np.array([np.abs(b[::2, ::2].astype(np.int16) - a[::2, ::2]).mean() for a, b in zip(quadros, quadros[1:])])
     novos = {0}
     for k, m in enumerate(muda, 1):
         perto = np.percentile(muda[max(0, k - 16):k + 15], 75)

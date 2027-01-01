@@ -460,8 +460,8 @@ câmera parada (0 a 18,2 s); o corte em 15,3 s foi a olho, porque ali ele para d
 - Perda do rig: mãos (a mão pendurada do ator some), dedos, pés e coluna.
 - **Falha achada depois da entrega, corrigida:** `quadros_novos` media a mudança média da tela inteira e deu 205 dos
   207 quadros como repetidos (vídeo escuro, ator pequeno). VIA, coerência e contato ficaram desligados, só com uma
-  linha no terminal. Agora compara com os quadros vizinhos: 5 repetidos; Dark Souls (124 e 102), anime (66) e garagem
-  (0) não mudaram. Refeito: VIA confere 94% dos pontos, sobra mediana 0,73 px (96% e 0,79 px no clareado); nenhuma
+  linha no terminal. Agora compara com os quadros vizinhos e olha 1 pixel em 4: 2 repetidos; Dark Souls (124 e 102), anime (66) e garagem
+  (0) não mudaram. Refeito: VIA confere 94% dos pontos, sobra mediana 0,72 px; nenhuma
   perna cruzada, acordo tela × 3D 0,64. Os pontos da captura são os mesmos, então o mod não mudou.
 - **Aberto:** contato dos pés sai todo "não sei": o detector precisa de textura no piso, e aqui ele é liso e escuro.
   Sem contato, a correção não prende o pé no chão. O passo também é lento demais para o limite atual por quadro.
