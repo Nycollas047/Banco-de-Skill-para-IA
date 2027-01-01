@@ -1781,7 +1781,7 @@ def test_minecraft_pacotes_completos(tmp_path):
             assert d["identifier"] == ler(f"t_comportamento/entities/{n}.json")["minecraft:entity"]["description"]["identifier"]
             assert set(animacoes[d["animations"]["atuacao"]]["bones"]) <= ossos
         assert ler("t_comportamento/manifest.json")["dependencies"][0]["uuid"] == ler("t_recursos/manifest.json")["header"]["uuid"]
-    assert not any(n.endswith(".png") for n in nomes)                                # nenhum arquivo da Mojang
+    assert [n for n in nomes if n.endswith(".png")] == ["t_recursos/textures/entity/via_rosto.png"]  # só a paleta nossa, nada da Mojang
     with zipfile.ZipFile(tmp_path / "t.icmod") as z:
         conf = json.loads(z.read("t/build.config"))["defaultConfig"]
         assert any(n.startswith("t/" + conf["resourcePacksDir"]) for n in z.namelist())
@@ -1949,7 +1949,7 @@ def test_mod_com_boca_olhos_e_troca_de_estado(tmp_path):
     with zipfile.ZipFile(tmp_path / "t.mcaddon") as z:
         ler = lambda fim: json.loads(z.read(next(n for n in z.namelist() if n.endswith(fim))))
         animacoes = ler("via_zumbi.animation.json")["animations"]
-        ossos = {b["name"] for b in ler("geo.json")["minecraft:geometry"][0]["bones"]}
+        ossos = {b["name"] for g in ("zumbi", "rosto") for b in ler(f"via_{g}.geo.json")["minecraft:geometry"][0]["bones"]}
         estados = ler("animation_controllers.json")["animation_controllers"]["controller.animation.via.b_vivo"]["states"]
         cliente = ler("b_vivo.entity.json")["minecraft:client_entity"]["description"]
     for a in animacoes.values():
@@ -2414,3 +2414,135 @@ def test_expressao_conhecida_do_manequim_volta_pelo_rastreador():
     assert um["olho_e", "fecha"] > 0.6 and um["olho_e", "fecha"] > um["olho_d", "fecha"] + 0.3
     parado = mede({}, 8)
     assert max(abs(x) for x in parado.values()) < 0.35
+
+
+def _curvas(**graus):
+    import clipe as cl
+    v = np.zeros(len(cl.CURVAS))
+    for n, x in graus.items():
+        j, a = n.split("__")
+        v[cl.COLUNA[j, a]] = x
+    return v
+
+
+def test_blocos_recupera_pose_conhecida():
+    """Desenha o boneco em poses conhecidas, com ruído e fundo cinza, e pede os ângulos de volta."""
+    import blocos as B
+    import clipe as cl
+    sorte, quadros, certo = np.random.default_rng(3), [], []
+    cam = B.Camera(80, 0.0, 120.0)
+    cor = np.full((B.FUNDO + 1, 3), 120.0)
+    for i, (*_, c) in enumerate(B.PECAS):
+        cor[i * 6:i * 6 + 6] = np.array(B.CORES[c]) * np.array([.9, .9, .6, 1.1, 1, 1])[:, None]
+    for k in range(10):
+        s = np.sin(k / 9 * np.pi)
+        v = _curvas(coluna__inclina=8 + 6 * s, braco_d__frente=70 + 20 * s, braco_e__frente=70 - 30 * s, perna_d__frente=25 * s,
+                    perna_e__frente=-20 * s, joelho_e__dobra=25 * s, cabeca__inclina=-10 * s)
+        m = B.desenhar(v, cam, 3.0, 60, 75, (120, 140))
+        quadros.append((cor[m] + sorte.normal(0, 6, (140, 120, 1))).clip(0, 255).astype(np.uint8))
+        certo.append(v)
+    livres = [c for c in B.LIVRES if c[1] in ("inclina", "frente", "dobra")]
+    saiu, rel, _ = B.seguir(quadros, 0, 86, 75 - 60, 75 + 36, 60, livres=livres, passo_px=1, avisar=lambda *_: None,
+                            pose={("braco_d", "frente"): 60, ("braco_e", "frente"): 60})
+    for c, folga in ((("coluna", "inclina"), 5), (("perna_d", "frente"), 7), (("perna_e", "frente"), 7), (("cabeca", "inclina"), 9)):
+        assert np.median(np.abs(saiu[:, cl.COLUNA[c]] - np.array(certo)[:, cl.COLUNA[c]])) < folga, c
+    assert np.median(rel["acordo"]) > 0.6
+
+
+def test_blocos_acordo_acusa_boneco_fora_do_lugar():
+    import blocos as B
+    cor = np.array([B.CORES[c] for *_, c in B.PECAS for _ in range(6)] + [(120, 120, 120)] * (B.FUNDO + 1 - 6 * len(B.PECAS)), float)
+    cam = B.Camera(0, 0, 120)
+    r = B.Rastreador([cor[B.desenhar(_curvas(), cam, 3, 60, 75, (120, 140))].astype(np.uint8)], cam, B.LIVRES, B.custo_de_fundo(), B.CORES, 1)
+    certo = np.concatenate(([3, 60, 75], np.zeros(len(B.LIVRES))))
+    baixo = certo + np.r_[0, 0, 14, np.zeros(len(B.LIVRES))]
+    assert B._acordo(r, 0, certo) > 0.9 and B._acordo(r, 0, baixo) < 0.6
+
+
+def _rosto_de_blocos(v):
+    import clipe as cl
+    import previa_mod
+    from PIL import Image, ImageDraw
+    pele = {"cabeca": (88, 122, 62), "mandibula": (88, 122, 62)}
+    im = previa_mod.desenhar(cl.para_rotacoes(v), 0, 0, (640, 640), 60, rosto=v, fundo=Image.new("RGB", (640, 640), (60, 50, 40)),
+                             meio=(320, 2000), cores=pele)
+    d = ImageDraw.Draw(im)                                     # manchas na testa e no nariz: um rosto liso não dá para seguir
+    for x, y, c in ((100, 90, (60, 150, 50)), (300, 110, (120, 150, 90)), (440, 85, (50, 90, 40)), (295, 330, (50, 80, 30)), (520, 120, (110, 140, 100))):
+        d.rectangle((x, y, x + 50, y + 30), fill=c)
+    return np.asarray(im)
+
+
+CAIXA_DO_ROSTO = (80, 2000 - 32 * 60, 560, 2000 - 24 * 60)
+
+
+def test_rosto_de_blocos_resposta_conhecida():
+    """Nosso próprio rosto, com expressões conhecidas: a régua devolve sobrancelha, olho, pupila e boca."""
+    pytest.importorskip("cv2")
+    import rosto_blocos as R
+    raiva = dict(sobrancelha_d__dentro=0.8, sobrancelha_e__dentro=0.8, boca__abre=0.25)
+    susto = dict(olhos__arregala=0.9, sobrancelha_d__sobe=0.9, sobrancelha_e__sobe=0.9)
+    poses = [{}, {}, {}, raiva, susto, dict(olhos__fecha=1.0), dict(olhos__arregala=0.9, olhos__lado=0.9)]
+    quadros = [_rosto_de_blocos(_curvas(**p)) for p in poses]
+    e, t, d, q = CAIXA_DO_ROSTO
+    Hs = [np.array([[(d - e) / (8 * R.L), 0, e], [0, (q - t) / (8 * R.L), t], [0, 0, 1.0]])] * len(poses)
+    m, _ = R.medir(quadros, Hs, [0, 1, 2])
+    c = R.curvas(m, [0, 1, 2])
+    for s in "de":
+        assert abs(c[f"sobrancelha_{s}", "dentro"][3] - 0.8) < 0.15 and c[f"sobrancelha_{s}", "dentro"][0] < 0.1
+        assert c[f"sobrancelha_{s}", "sobe"][4] > 0.6 and c[f"olho_{s}", "fecha"][5] > 0.85 and c[f"olho_{s}", "fecha"][0] < 0.1
+    assert c["olhos", "arregala"][4] > 0.6 and c["olhos", "arregala"][3] < 0.1
+    assert c["olhos", "lado"][6] > 0.6 and abs(c["olhos", "lado"][4]) < 0.15
+    assert c["boca", "abre"][3] > 0.08 and c["boca", "abre"][0] < 0.03
+
+
+def test_quadrado_do_rosto_segue_e_da_o_lado_certo():
+    cv2 = pytest.importorskip("cv2")
+    import rosto_blocos as R
+    base = _rosto_de_blocos(_curvas())
+    M = cv2.getRotationMatrix2D((320, 320), 8, 1.0)             # anti-horário: o lado esquerdo dele (direita da imagem) sobe
+    Hs, nota = R.seguir([base, cv2.warpAffine(base, M, (640, 640))], CAIXA_DO_ROSTO)
+    assert Hs[1] is not None and nota[1] > 0.9
+    assert abs(R.giro(Hs[1], (640, 640), (R.L, R.L))[2] + 8) < 3
+
+
+def test_rosto_vai_ao_arquivo_e_volta():
+    import clipe as cl
+    import minecraft as mc
+    v = np.array([_curvas(), _curvas(olhos__arregala=1.0, olhos__lado=0.5, sobrancelha_d__dentro=1.0, sobrancelha_e__sobe=0.5),
+                  _curvas(olhos__fecha=1.0)])
+    poses = [cl.para_rotacoes(x) for x in v]
+    rot, desl = [r for r, _ in poses], np.array([d for _, d in poses])
+    a = mc.animacao(rot, desl, 24, False, rosto=v)
+    lido = mc.ler_rosto(a)
+    for k in range(3):
+        for n, (p, g, e) in mc.partes_do_rosto(v[k]).items():
+            q = lido[k][n]
+            assert np.allclose(q[0], p, atol=2e-3) and abs(q[1] - g) < 0.02 and np.allclose(q[2], e, atol=2e-3)
+    assert lido[0]["barra_d"][1] == 0 and lido[1]["barra_d"][1] > 20 and lido[2]["branco_d"][2][1] <= 0.05
+    assert not set(mc.animacao(rot, desl, 24, False)["bones"]) & set(mc.PECAS_DO_ROSTO)
+
+
+def test_de_curvas_faz_ciclo_valido():
+    import clipe as cl
+    t = np.arange(72) / 24
+    v = np.array([_curvas(perna_d__frente=25 * np.sin(2 * np.pi * x), perna_e__frente=-25 * np.sin(2 * np.pi * x)) for x in t])
+    c = cl.de_curvas(v + np.random.default_rng(1).normal(0, 1, v.shape) * (np.abs(v).max(0) > 0), 24, "n", "d", ["andar"], ciclo=True)
+    assert not cl.conferir(c) and min(abs(c["duracao_s"] - n) for n in (1, 2)) < 0.1
+
+
+def test_de_curvas_deixa_neutro_o_que_nao_foi_medido():
+    import clipe as cl
+    v = np.array([_curvas(perna_d__frente=80, braco_d__frente=40)] * 30)
+    c = cl.de_curvas(v, 24, "n", "d", ["x"], pesos={"perna_d": np.zeros(30)})
+    assert all("perna_d" not in p and p["braco_d"]["frente"] == 40 for p in c["poses"]) and any("perna_d" in a for a in c["avisos"])
+
+
+def test_limpeza_nao_apaga_gesto_curto():
+    """Olho que arregala por 2 s num vídeo de 10 s: a curva é quase toda zero, e o gesto tem de sobrar. O pulo de um quadro, não."""
+    import clipe as cl
+    y = np.zeros(240)
+    y[90:140] = 0.9
+    x = cl.alisar(y, np.ones(240), 10.0, 24)
+    assert x[100:130].min() > 0.8 and abs(x[:80]).max() < 0.05
+    y[200] = 1.0
+    assert cl.alisar(y, np.ones(240), 10.0, 24)[200] < 0.5

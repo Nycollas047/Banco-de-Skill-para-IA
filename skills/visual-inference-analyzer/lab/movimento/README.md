@@ -34,6 +34,7 @@ decisões, por data: [HISTORICO.md](HISTORICO.md). Licenças: [LICENCAS.md](LICE
 | Medidas de um clipe | `fisica.py` |
 | Câmera do jogo | `camera_jogo.py` |
 | Ver direção e giro | `esfera.py` (mão ou tronco filmados), `ver --esfera` (osso de um clipe) |
+| Personagem de blocos | `blocos.py` (corpo: desenha o boneco e ajusta até coincidir), `rosto_blocos.py` (rosto: desentorta o quadrado e mede) |
 | Rosto | `rosto.py` (pontos), `malha_fina.py` (pálpebra, lábio e íris), `expressao.py` (pontos → curvas), `face3d.py` (manequim) |
 | Testemunha | `testemunha.py`: a VIA confere pelos pixels todo ponto capturado |
 | Comportamento | `arvore.py` |
@@ -56,7 +57,7 @@ Testes: `python -m pytest -q testes`.
 ## Limites
 
 - Uma câmera só: a profundidade é estimativa. Parte do corpo que o vídeo não mostra volta ao neutro e é avisada.
-- O rig tem 11 ossos: sem mãos, dedos nem pés. No Minecraft o rosto é só boca e piscada; a expressão inteira aparece no manequim.
+- O rig tem 11 ossos: sem mãos, dedos nem pés. No Minecraft o rosto tem boca, dentes, pálpebra, pupila e sobrancelha; canto da boca, bico e nariz só aparecem no manequim.
 - A expressão é movimento medido, não emoção. Precisa de luz, rosto a menos de 32° da câmera e um instante neutro.
 - A limpeza tira tremor, não conserta pose errada. Golpe muito rápido perde um pouco de amplitude (`--limpeza 0.5`).
 - A colisão usa as caixas do boneco de blocos; outro modelo 3D precisa das medidas dele.

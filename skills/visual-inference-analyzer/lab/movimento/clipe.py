@@ -142,7 +142,8 @@ def alisar(y, peso, corte_hz, fps, passadas=4):
     for _ in range(passadas):
         x = np.linalg.solve(np.diag(w + 1e-6) + lam * D.T @ D, w[:, None] * y)
         fora = np.linalg.norm(y - x, axis=1)
-        escala = 1.4826 * np.median(fora[visto]) + 1e-6
+        # curva quase sempre parada (olho que arregala uma vez): a mediana é zero, e sem este piso o gesto inteiro virava "ruído"
+        escala = max(1.4826 * np.median(fora[visto]), 0.05 * np.ptp(y[visto], axis=0).max()) + 1e-6
         w = w0 * np.minimum(1.0, 3.0 * escala / np.maximum(fora, 1e-9)) ** 2
     return sai(x)
 
@@ -427,6 +428,29 @@ def de_captura(npz, nome, descricao, serve_para, ciclo=False, forca=1.0, fonte="
     clipe["tremor_graus"]["clipe"] = round(tremor(pronto, fps), 1)
     clipe["velocidade_m_s"] = velocidade(clipe) if ciclo else 0.0
     return clipe, rot, limpo
+
+
+def de_curvas(v, fps, nome, descricao, serve_para, ciclo=False, forca=1.0, fonte="", pesos=None, avisos=(), minimo_s=0.5):
+    """Curvas já em ângulos com nome (blocos.py, rosto_blocos.py) → clipe limpo. `pesos` = {junta: (F,)}, 0 = não medido."""
+    import solido
+    pesos = {j: np.ones(len(v)) for j in JUNTAS} | (pesos or {})
+    v = np.array(v, float)
+    for (j, _), i in COLUNA.items():
+        if j.split("_")[0] not in ROSTO:
+            v[:, i] = alisar(v[:, i], pesos[j], CORTE_HZ[j.split("_")[0]] / forca, fps)
+    limpo, _, novos = limpar(v, pesos, fps, forca)
+    inicio = 0
+    if ciclo:
+        limpo, inicio = fechar_ciclo(limpo, fps, minimo_s)
+        for (j, a), i in COLUNA.items():
+            limpo[:, i] = np.clip(limpo[:, i], *LIMITES[j.split("_")[0]][a])
+    limpo, mexeu = solido.afastar(limpo, fps, ciclo)
+    avisos = [*avisos, *novos] + [f"{a} entrava {x * 6.25:.0f} cm em {b}; o membro foi afastado" for (a, b), (x, _) in mexeu.items() if x > 1]
+    poses, dura = poses_chave(limpo, fps, ciclo)
+    clipe = {"formato": FORMATO, "nome": nome, "descricao": descricao, "serve_para": list(serve_para), "ciclo": bool(ciclo), "duracao_s": dura,
+             "fonte": fonte, "estimativa": True, "origem": {"quadro": inicio, "quadros": len(limpo) - (not ciclo)}, "avisos": avisos, "poses": poses}
+    clipe["velocidade_m_s"] = velocidade(clipe) if ciclo else 0.0
+    return clipe
 
 
 def fechar_ciclo(v, fps, minimo_s=0.5):

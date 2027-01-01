@@ -34,6 +34,24 @@ expressão sai pela metade. Para pôr no corpo, use o clipe como `gesto` numa re
 ([GUIA-DE-MOVIMENTO.md](GUIA-DE-MOVIMENTO.md)). Confie nesta ordem: boca abrir, pálpebras, olhar, sorriso, dentes,
 sobrancelhas. Nariz, olho arregalado e o meio da sobrancelha só existem à mão.
 
+### O vídeo é de um personagem de blocos
+
+`extrair` e `rosto` só enxergam gente. Para zumbi, Steve e parecidos:
+
+```
+python via_mov.py blocos VIDEO --parte corpo --caixa X,TOPO,PE --virado 90 --bracos 70 --ate 4 \
+    --nome zumbi_anda --serve andar,zumbi --descricao "..." --ciclo --banco meu_banco
+python via_mov.py blocos VIDEO --parte rosto --caixa ESQ,TOPO,DIR,QUEIXO --neutro 0.2 --ate 10 \
+    --nome rosto_zumbi --serve raiva --descricao "..." --banco meu_banco
+```
+
+- `--caixa` é em pixels do vídeo, no primeiro quadro do trecho (no rosto, no instante neutro). `X` é o meio do quadril.
+- `--virado`: 0 de frente, 90 andando para a direita da tela, -90 para a esquerda. Erro de uns 10° ele corrige.
+- `--fundo-da-cor-da-pele` quando há mato atrás de personagem verde.
+- Abra a `folha.png` que ele indica: vídeo e boneco lado a lado. O número de acordo ajuda, mas quem decide é o olho.
+- **De lado** mede bem perna, tronco e braço. **De frente** não mede perna: ela sai neutra. Abrir o braço e tombar só se veem de frente.
+- Fundo liso, corpo inteiro e uma luz só ajudam muito. Leva perto de meio segundo por quadro.
+
 ## 3. Refinar à mão
 
 Cada linha de `poses` é um instante. Junta que não aparece vale 0 (em pé, braço solto).

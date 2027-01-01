@@ -3,6 +3,25 @@
 Tudo o que foi medido, tentado e corrigido até 01/01/2027. Nomes de arquivos de estudos antigos estão agora em `legado/`.
 Comandos que aparecem aqui podem ter mudado: o jeito atual é o [COMO-USAR.md](COMO-USAR.md).
 
+## Personagem de blocos (01/01/2027)
+
+Quatro vídeos gerados por IA (Gemini) do mesmo zumbi: de frente atuando, andando de lado, rosto de perto, quebrando porta.
+Os detectores de gente não acharam ninguém em nenhum deles. `blocos.py` desenha o nosso boneco e ajusta a pose até coincidir.
+
+| Vídeo | Acordo mediano | Pior quadro | O que ficou de fora |
+| --- | --- | --- | --- |
+| andando de lado | 53% | 48% | nada que se veja na folha |
+| quebrando porta | 64% | 50% | braço erguido por instantes antes de a porta ceder |
+| atuando de frente | 53% | 33% | pernas (saem neutras); cabeça e inclinação do tronco se confundem |
+
+Acordo = a pior entre camisa, calça e pele: parte em comum entre o desenho e o vídeo. Não é erro em graus: esses vídeos não têm gabarito.
+
+- A nota antiga (média das cores) dava 84% com a cabeça desenhada no peito. Por isso a pior cor.
+- De frente, perna que avança só encurta o desenho, e o ajuste inventava joelho a 90°. Agora há um peso para "em pé", que cresce quanto mais de frente.
+- Tentar poses bem diferentes de braço a cada quadro triplicou o tempo e não mudou nada: removido.
+- `clipe.alisar` apagava gesto curto: numa curva quase toda zero a mediana do erro é zero, e o gesto inteiro virava ruído. Valia também para rosto de gente.
+- Rosto: sobrancelha, pálpebra, pupila e boca voltam certos no nosso próprio boneco (teste). O vão da boca sai menor que o real quando os dentes aparecem.
+
 ## Rosto (01/01/2027)
 
 Teste com resposta conhecida: o manequim faz uma mistura de 3 expressões, o rastreador lê, e compara-se. 40 misturas por linha.

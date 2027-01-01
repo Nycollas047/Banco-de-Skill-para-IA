@@ -148,12 +148,15 @@ class Tocador:
             self.antes = (self.folha, self.t)
             self.passagem = self.dura = nova.get("mistura_s", self.p.get("mistura_s", 0.2))
             self.folha, self.t, self.motivo = nova, 0.0, motivo
-        r, d = cl.para_rotacoes(self._pose(self.folha, self.t, sinais))
+        self.v = self._pose(self.folha, self.t, sinais)                     # as curvas, para quem desenha o rosto
+        r, d = cl.para_rotacoes(self.v)
         if self.antes:
             import esqueleto
             w = 1 - self.passagem / max(self.dura, 1e-6)
             w = w * w * (3 - 2 * w)
-            ra, da = cl.para_rotacoes(self._pose(*self.antes, sinais))
+            va = self._pose(*self.antes, sinais)
+            ra, da = cl.para_rotacoes(va)
+            self.v = (1 - w) * va + w * self.v
             r, d = {n: esqueleto._slerp(ra[n], r[n], w) for n in r}, (1 - w) * da + w * d
             self.antes = (self.antes[0], self.antes[1] + self._avanco(self.antes[0], dt, sinais))
             self.passagem -= dt

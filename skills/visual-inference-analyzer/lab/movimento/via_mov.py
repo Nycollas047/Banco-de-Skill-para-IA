@@ -5,6 +5,8 @@
     python via_mov.py achar    VIDEO --saida S                        onde estão os trechos bons (achados.png)
     python via_mov.py extrair  VIDEO --de A --ate B --nome N --descricao "..." --serve andar,zumbi [--ciclo] [--banco DIR]
     python via_mov.py rosto    VIDEO --de A --ate B --nome N --descricao "..." --serve raiva [--neutro S] [--banco DIR]   expressão
+    python via_mov.py blocos   VIDEO --parte corpo --caixa X,TOPO,PE --virado 90 ...   personagem de blocos (os outros dois só veem gente)
+    python via_mov.py blocos   VIDEO --parte rosto --caixa ESQ,TOPO,DIR,QUEIXO --neutro S ...
     python via_mov.py banco    [--banco DIR]                          lista os clipes e para que servem
     python via_mov.py ver      N [--banco DIR] --saida S              vídeo de um clipe
     python via_mov.py ver      N --camera 45 --saida S                o clipe na câmera do jogo, em quatro direções
@@ -97,8 +99,8 @@ def painel_da_esfera(clipe, osso, t):
     return im
 
 
-def ver_clipe(clipe, destino, quadros=None, bruto=None, fps=30.0, osso=None, cara=None):
-    """Sempre o mesmo desenho: [vídeo | captura crua] | clipe de frente | clipe de lado."""
+def ver_clipe(clipe, destino, quadros=None, bruto=None, fps=30.0, osso=None, cara=None, perto=False):
+    """Sempre o mesmo desenho: [vídeo | captura crua] | clipe de frente | clipe de lado. `perto` = só a cabeça."""
     from previa_mod import desenhar
     import minecraft as mc
     dura = clipe["duracao_s"]
@@ -109,18 +111,20 @@ def ver_clipe(clipe, destino, quadros=None, bruto=None, fps=30.0, osso=None, car
         t = (k % n) / 30
         r, d = cl.para_rotacoes(cl.avaliar(clipe, t)[0])
         v = cl.avaliar(clipe, t)[0]
-        fecha = cl.piscada(v)
         paineis, nomes = [], ""
         if quadros is not None:
             i = min(int(t * fps), len(quadros) - 1)
             im = Image.fromarray(quadros[i])
             im.thumbnail((420, 420))
             paineis.append(im)
-            rb = bruto[min(i, len(bruto) - 1)]
-            db = np.array([0, -min(mc.cantos(mc.montar(rb), m)[:, 1].min() for m in ("canela_d", "canela_e")), 0])
-            paineis.append(desenhar((rb, db), 0, 0, (240, 420), 10))
-            nomes = "vídeo | cru | "
-        paineis += [desenhar((r, d), fecha, 0, (240, 420), 10), desenhar((r, d), fecha, 75, (240, 420), 10)]
+            nomes = "vídeo | "
+            if bruto is not None:
+                rb = bruto[min(i, len(bruto) - 1)]
+                db = np.array([0, -min(mc.cantos(mc.montar(rb), m)[:, 1].min() for m in ("canela_d", "canela_e")), 0])
+                paineis.append(desenhar((rb, db), 0, 0, (240, 420), 10))
+                nomes += "cru | "
+        paineis += [desenhar((r, d), 0, y, (360, 420) if perto else (240, 420), 32 if perto else 10, rosto=v,
+                             meio=(180, 210 + 28 * 32) if perto else None) for y in ((0, 35) if perto else (0, 75))]
         if osso:
             paineis.append(painel_da_esfera(clipe, osso, t))
         if cara:
@@ -207,6 +211,44 @@ def ver_rosto(clipe, destino, cara, quadros=None, leituras=None, virar=0.0, ergu
     saida.gravar_video(destino, pinta, n * max(1, int(np.ceil(4.0 / clipe["duracao_s"]))), 30)
 
 
+def extrair_blocos(video, de, ate, nome, descricao, serve, ciclo, pasta, caixa, parte="corpo", virado=0.0, neutro_s=None, forca=1.0, bracos=0.0,
+                   fundo_da_cor_da_pele=False):
+    """Vídeo de personagem de blocos → clipe. Corpo: caixa = (x do quadril, topo da cabeça, pé) no primeiro quadro.
+    Rosto: caixa = (esquerda, topo, direita, queixo) no instante neutro. Tudo em pixels do vídeo."""
+    import rastreio
+    quadros, fps, _ = rastreio.ler_video(video, de, ate)
+    fonte = f"vídeo {Path(video).name}, {de} a {ate} s (personagem de blocos, {parte})"
+    if parte == "rosto":
+        import rosto_blocos
+        v, pesos, avisos = rosto_blocos.capturar(quadros, caixa, int(round(((de if neutro_s is None else neutro_s) - de) * fps)))
+        folha = None
+    else:
+        import blocos
+        x, topo, pe = caixa
+        v, rel, folha = blocos.seguir(quadros, 0, virado, topo, pe, x, pose={(f"braco_{l}", "frente"): bracos for l in "de"},
+                                      pele=24.0 if fundo_da_cor_da_pele else 44.0)
+        pesos, avisos = blocos.confianca(rel)
+    return guardar_blocos(v, pesos, avisos, quadros, fps, nome, descricao, serve, ciclo, pasta, forca, fonte, folha)
+
+
+def guardar_blocos(v, pesos, avisos, quadros, fps, nome, descricao, serve, ciclo, pasta, forca, fonte, folha=None, minimo_s=0.5):
+    pasta = Path(pasta)
+    (pasta / "_interno" / nome).mkdir(parents=True, exist_ok=True)
+    c = cl.de_curvas(v, fps, nome, descricao, serve, ciclo, forca, fonte, pesos, avisos, minimo_s)
+    cl.gravar(c, pasta / f"{nome}.json")
+    o = c["origem"]
+    ver_clipe(c, pasta / f"{nome}.mp4", quadros[o["quadro"]:o["quadro"] + o["quadros"] + 1], None, fps, perto=folha is None)
+    print(f"{nome}: {len(c['poses'])} poses")
+    if folha:
+        ks = np.linspace(0, len(quadros) - 1, 12).astype(int).reshape(2, 6)
+        arq = pasta / "_interno" / nome / "folha.png"
+        Image.fromarray(np.concatenate([np.concatenate([np.asarray(folha(k)) for k in f], 1) for f in ks], 0)).save(arq)
+        print("  olhe antes de usar:", arq)
+    for a in c["avisos"]:
+        print("  atenção:", a)
+    return c
+
+
 def extrair(video, de, ate, nome, descricao, serve, ciclo, pasta, modelos, forca=1.0, inclinacao=0.0):
     import capturar
     pasta = Path(pasta)
@@ -256,7 +298,7 @@ def ver_personagem(personagem, banco, destino):
         r, d = toc.passo(linha[k], 1 / 30)
         oque = arvore.nome_da_folha(toc.folha)
         porque = ", ".join(toc.motivo) or "sempre"
-        return _quadro(f"{personagem['nome']} → {oque}", [desenhar((r, d), 0, y, (300, 420), 11) for y in (0, 75)],
+        return _quadro(f"{personagem['nome']} → {oque}", [desenhar((r, d), 0, y, (300, 420), 11, rosto=toc.v) for y in (0, 75)],
                        f"porque: {porque} · {linha[k].get('velocidade', 0):.1f} m/s")
     saida.gravar_video(destino, pinta, len(linha), 30)
 
@@ -284,17 +326,18 @@ def montar(arquivos, banco, pasta, nome_mod="via_personagens", titulo="Personage
                 poses = [cl.para_rotacoes(x) for x in v]
                 usados[c + ("_m" if mist else "")] = mc.animacao(
                     [r for r, _ in poses], np.array([d for _, d in poses]), F / clipe["duracao_s"], clipe["ciclo"],
-                    tempo=arvore.tempo(clipe, folha if mist else None, banco))
+                    tempo=arvore.tempo(clipe, folha if mist else None, banco), rosto=v if cl.tem_rosto(clipe) else None)
         animacoes[n], controles[n], nomes[n] = usados, arvore.controlador(p, banco), p.get("titulo", n.capitalize())
         # atributo do jogo: pela gravação de 01/01, 0,14 deu cerca de 0,55 m/s (v ≈ 28 × atributo²); conferir no jogo
         velocidade[n] = round(float(np.clip(np.sqrt(p.get("velocidade_m_s", 1.0) / 28.0), 0.05, 0.4)), 3)
-        toc, rot, desl = arvore.Tocador(p, banco), [], []
+        toc, rot, desl, rostos = arvore.Tocador(p, banco), [], [], []
         for s, dura in roteiro(p, banco):
             for _ in range(max(1, int(dura * 24))):
                 r, d = toc.passo(s, 1 / 24)
                 rot.append(r)
                 desl.append(d)
-        animacoes[f"{n}_palco"], nomes[f"{n}_palco"] = mc.animacao(rot, np.array(desl), 24), nomes[n] + " (mostruário)"
+                rostos.append(toc.v)
+        animacoes[f"{n}_palco"], nomes[f"{n}_palco"] = mc.animacao(rot, np.array(desl), 24, rosto=rostos), nomes[n] + " (mostruário)"
         velocidade[f"{n}_palco"] = 0.1
         olha_sozinho += [f"{n}_palco"] + ([n] if p.get("olha_jogador") is False else [])
         ver_personagem(p, banco, pasta / f"{n}.mp4")
@@ -306,7 +349,7 @@ def montar(arquivos, banco, pasta, nome_mod="via_personagens", titulo="Personage
 
 def main(argv=None):
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument("comando", choices=("achar", "extrair", "banco", "ver", "medir", "distancia", "revisar", "apurar", "esfera", "rosto", "conferir", "montar"))
+    a.add_argument("comando", choices=("achar", "extrair", "banco", "ver", "medir", "distancia", "revisar", "apurar", "esfera", "rosto", "blocos", "conferir", "montar"))
     a.add_argument("alvo", nargs="*")
     a.add_argument("--banco", action="append", help="pasta com clipes seus (pode repetir); em 'extrair', onde gravar")
     a.add_argument("--saida")
@@ -322,18 +365,29 @@ def main(argv=None):
     a.add_argument("--camera", type=float, help="em 'ver': graus que a câmera do jogo aponta para baixo (40 a 60 é comum em RPG visto de cima)")
     a.add_argument("--neutro", type=float, help="em 'rosto': segundo do vídeo, dentro do trecho, em que o rosto está relaxado")
     a.add_argument("--inclinacao", type=float, default=0.0, help="em 'extrair': graus que a câmera do VÍDEO aponta para baixo")
-    a.add_argument("--parte", choices=("mao", "corpo"), default="mao", help="em 'esfera'")
+    a.add_argument("--parte", choices=("mao", "corpo", "rosto"), help="em 'esfera': mao ou corpo; em 'blocos': corpo ou rosto")
+    a.add_argument("--caixa", help="em 'blocos': onde ele está no primeiro quadro (rosto: no instante neutro), em pixels do vídeo")
+    a.add_argument("--virado", type=float, default=0.0, help="em 'blocos': 0 de frente, 90 andando para a direita da tela, -90 para a esquerda")
+    a.add_argument("--bracos", type=float, default=0.0, help="em 'blocos': graus que os braços já estão erguidos para a frente no começo (zumbi: 70)")
+    a.add_argument("--fundo-da-cor-da-pele", action="store_true", help="em 'blocos': cenário verde atrás de zumbi verde, por exemplo")
     a.add_argument("--folhas", type=int, default=8, help="em 'revisar': quantos instantes")
     a.add_argument("--modelos", default=str(AQUI / "modelos"))
     a = a.parse_args(argv)
     if a.comando == "achar":
         import capturar
         capturar.main(["achar", a.alvo[0], "--saida", a.saida, "--modelos", a.modelos])
-    elif a.comando in ("extrair", "rosto"):
+    elif a.comando in ("extrair", "rosto", "blocos"):
         if not (a.nome and a.descricao and a.serve and a.ate):
             raise SystemExit(f"{a.comando} precisa de --ate, --nome, --descricao e --serve: clipe sem descrição ninguém acha depois")
         pasta = (a.banco or ["meu_banco"])[0]
-        if a.comando == "rosto":
+        if a.comando == "blocos":
+            parte = "rosto" if a.parte == "rosto" else "corpo"
+            caixa = [float(x) for x in (a.caixa or "").split(",") if x]
+            if len(caixa) != (4 if parte == "rosto" else 3):
+                raise SystemExit("blocos precisa de --caixa: X,TOPO,PE (corpo) ou ESQ,TOPO,DIR,QUEIXO (rosto)")
+            extrair_blocos(a.alvo[0], a.de, a.ate, a.nome, a.descricao, a.serve.split(","), a.ciclo, pasta, caixa, parte, a.virado, a.neutro,
+                           a.limpeza, a.bracos, a.fundo_da_cor_da_pele)
+        elif a.comando == "rosto":
             extrair_rosto(a.alvo[0], a.de, a.ate, a.nome, a.descricao, a.serve.split(","), pasta, a.modelos, a.neutro, a.limpeza)
         else:
             extrair(a.alvo[0], a.de, a.ate, a.nome, a.descricao, a.serve.split(","), a.ciclo, pasta, a.modelos, a.limpeza, a.inclinacao)
@@ -387,7 +441,7 @@ def main(argv=None):
             print(f"gravado {novo['nome']}; o original não mudou")
     elif a.comando == "esfera":
         import esfera
-        esfera.main([a.parte, a.alvo[0], "--saida", a.saida, "--nome", a.nome or a.parte, "--de", str(a.de), "--modelos", a.modelos,
+        esfera.main([a.parte or "mao", a.alvo[0], "--saida", a.saida, "--nome", a.nome or a.parte or "mao", "--de", str(a.de), "--modelos", a.modelos,
                      *(["--ate", str(a.ate)] if a.ate else [])])
     elif a.comando == "conferir":
         for f in a.alvo:

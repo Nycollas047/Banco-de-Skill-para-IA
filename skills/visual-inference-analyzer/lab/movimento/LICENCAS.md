@@ -11,6 +11,7 @@
 | Malha `base.obj`, `rig.game_engine.json`, `weights.game_engine.json` (MPFB, commit 113dd36) | corpo do manequim `--desenho malha` | CC0 (`LICENSE.ASSETS.md`); o código do MPFB é GPL e não é usado | não, baixado por `obter_modelos.py` |
 | `onnxruntime` 1.30.0 | roda o YOLOX em CPU | MIT | não (opcional) |
 | `ai-edge-litert` 2.5.1 | roda os modelos em CPU | Apache-2.0 | não (opcional) |
+| `opencv-python` | alinhar o rosto de blocos (`rosto_blocos.py`) | Apache-2.0 (a partir da 4.5) | não (opcional) |
 | NumPy, Pillow | contas e desenho | BSD-3, MIT-CMU | não |
 | FFmpeg | ler e gravar vídeo | LGPL/GPL conforme a compilação | não (programa externo) |
 

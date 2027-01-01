@@ -45,8 +45,26 @@ OSSOS = {
     "canela_e": ("coxa_e", (-1.9, 6, -2), ((-3.9, 0, -2), (4, 6, 4)), (0, 22), True),
 }
 OLHOS = ("olho_d", "olho_e")
+# Rosto que se mexe, numa segunda geometria com paleta própria: a textura do jogo tem o olho pintado e não dá para fechá-lo.
+# peça: (pai, pivô, [(origem, tamanho, cor)]); a pálpebra cobre o olho pintado e aparece quando o branco encolhe
+PALETA = {"pele": (88, 122, 62), "barra": (44, 72, 34), "branco": (226, 224, 212), "preto": (18, 18, 20), "dente": (150, 168, 104)}
+PECAS_DO_ROSTO = {
+    "palpebra_d": ("cabeca", (2, 27.5, -4), [((0.95, 26.95, -4.03), (2.1, 1.1, 0.02), "pele")]),
+    "palpebra_e": ("cabeca", (-2, 27.5, -4), [((-3.05, 26.95, -4.03), (2.1, 1.1, 0.02), "pele")]),
+    "branco_d": ("cabeca", (2, 27.5, -4), [((1, 27, -4.07), (2, 1, 0.03), "branco")]),
+    "branco_e": ("cabeca", (-2, 27.5, -4), [((-3, 27, -4.07), (2, 1, 0.03), "branco")]),
+    "olho_d": ("cabeca", (2, 27.5, -4), [((1.5, 27, -4.11), (1, 1, 0.03), "preto")]),
+    "olho_e": ("cabeca", (-2, 27.5, -4), [((-2.5, 27, -4.11), (1, 1, 0.03), "preto")]),
+    "barra_d": ("cabeca", (2, 28.6, -4), [((0.9, 28.25, -4.35), (2.2, 0.7, 0.4), "barra")]),
+    "barra_e": ("cabeca", (-2, 28.6, -4), [((-3.1, 28.25, -4.35), (2.2, 0.7, 0.4), "barra")]),
+    # com a boca fechada os dentes ficam escondidos dentro da outra metade
+    "dentes_cima": ("cabeca", (0, 26, 0), [((-1.8, 25.7, -3.95), (3.6, 0.3, 0.4), "dente")]),
+    "dentes_baixo": ("mandibula", (0, 26, 0), [((-1.8, 26, -3.9), (3.6, 0.3, 0.4), "dente")]),
+}
+BRANCOS, BARRAS = ("branco_d", "branco_e"), ("barra_d", "barra_e")
+BARRA_GRAUS, BARRA_SOBE = 22.0, 1.0        # sobrancelha `dentro` = 1 e `sobe` = 1, medidos no rosto do vídeo de referência
 BOCA_GRAUS, CRANIO_GRAUS = 26.0, 14.0      # com a boca toda aberta: a mandíbula desce e o resto da cabeça sobe
-ESCURO, CLARO = (9, 12), (4, 30)           # pixels da textura do jogo: olho preto (dentro da boca) e cinza claro (pupila)
+ESCURO = (9, 12)                           # pixel da textura do jogo: olho preto (dentro da boca)
 QUEIXO = -6.0            # graus: com a altura vinda da imagem, o nariz fica abaixo das orelhas em quem olha reto; medido na
                          # garagem contra os 468 pontos do rosto (-9° contra -4°). Uma pessoa só.
 
@@ -220,9 +238,29 @@ def melhor_ciclo(rot, de, ate, minimo, emenda):
     return melhor[1], melhor[2]
 
 
-def animacao(rot, desl, fps, ciclo=True, piscada=None, tempo=None):
+def partes_do_rosto(v):
+    """{peça: (deslocamento, graus em z, escala)} no mundo, a partir de um vetor de curvas do clipe.
+
+    Não tem como mostrar: canto da boca, bico, nariz. Eles ficam no clipe e se perdem no boneco."""
+    import clipe as cl
+    g = lambda j, a: float(v[cl.COLUNA[j, a]])
+    grande, p = g("olhos", "arregala"), {}
+    for l, s in (("d", 1), ("e", -1)):
+        aberto = (1 - max(g("olhos", "fecha"), g(f"olho_{l}", "fecha"))) * (1 + 0.8 * grande)
+        p[f"branco_{l}"] = ((0, 0, 0), 0.0, (1, max(aberto, 0.05), 1))
+        menino = 1 - 0.45 * grande
+        # a pupila não sai do branco: anda até a borda e, com o olho quase fechado, fica da altura da fresta
+        alto = g("olhos", "alto") * max(0.0, aberto - menino) / 2
+        p[f"olho_{l}"] = ((-g("olhos", "lado") * (2 - menino) / 2, alto, 0), 0.0, (menino, max(min(menino, aberto), 0.05), 1))
+        sobe, dentro = g(f"sobrancelha_{l}", "sobe"), g(f"sobrancelha_{l}", "dentro")
+        p[f"barra_{l}"] = ((0, BARRA_SOBE * sobe, 0), s * (BARRA_GRAUS * dentro - 9.0 * max(sobe, 0)), (1, 1, 1))
+    return p
+
+
+def animacao(rot, desl, fps, ciclo=True, piscada=None, tempo=None, rosto=None):
     """O dicionário de uma animação do Bedrock: um quadro-chave por quadro, em ciclo (ou uma vez só).
-    `piscada` (F,) de 0 a 1 (1 = fechado) encolhe as pupilas; sem ela quem pisca é `animacao_do_olhar`."""
+    `piscada` (F,) de 0 a 1 (1 = fechado) encolhe as pupilas; sem ela quem pisca é `animacao_do_olhar`.
+    `rosto` (F, curvas do clipe) mexe sobrancelha, pálpebra e pupila."""
     F, linhas = len(rot), {n: {} for n in OSSOS}
     ant = {}
     for k in range(F + 1):                                                # o último repete o primeiro: fecha o ciclo
@@ -245,6 +283,17 @@ def animacao(rot, desl, fps, ciclo=True, piscada=None, tempo=None):
     if piscada is not None:
         alto = {f"{k / fps:.4f}": [1, round(float(1 - 0.95 * np.nan_to_num(piscada[k % F])), 2), 1] for k in range(F + 1)}
         ossos.update({n: {"scale": alto} for n in OLHOS})
+    if rosto is not None:
+        partes = [partes_do_rosto(rosto[k % F if ciclo else min(k, F - 1)]) for k in range(F + 1)]
+        t = [f"{k / fps:.4f}" for k in range(F + 1)]
+        for n in partes[0]:
+            canal = {"position": [[round(float(-q[n][0][0]), 3), round(float(q[n][0][1]), 3), 0] for q in partes],
+                     "rotation": [[0, 0, round(float(q[n][1]), 2)] for q in partes],
+                     "scale": [[round(float(x), 3) for x in q[n][2]] for q in partes]}
+            parado = {"position": [0, 0, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1]}
+            canal = {c: dict(zip(t, x)) for c, x in canal.items() if any(y != parado[c] for y in x)}
+            if canal:
+                ossos[n] = canal
     return {"loop": ciclo, "anim_time_update": tempo or "query.anim_time + query.delta_time * variable.via_ritmo", "animation_length": round(F / fps, 4), "bones": ossos}
 
 
@@ -265,12 +314,67 @@ def ler_animacao(anim):
     return saida
 
 
+def ler_rosto(anim):
+    """Relê do arquivo: [{peça: (deslocamento, graus em z, escala)}] por quadro-chave; vazio onde a animação não mexe no rosto."""
+    saida = []
+    for t in anim["bones"]["raiz"]["position"]:
+        q = {}
+        for n in (*BRANCOS, *OLHOS, *BARRAS):
+            o = anim["bones"].get(n)
+            if o:
+                p, g, e = (o.get(c, {}).get(t, z) for c, z in (("position", (0, 0, 0)), ("rotation", (0, 0, 0)), ("scale", (1, 1, 1))))
+                q[n] = ((-p[0], p[1], p[2]), g[2], tuple(e))
+        saida.append(q)
+    return saida
+
+
+def caixas_do_rosto(pose, partes):
+    """[(peça, cor, 8 cantos no mundo)] da segunda geometria na pose dada."""
+    saida = []
+    for n, (pai, pivo, cubos) in PECAS_DO_ROSTO.items():
+        d, g, e = partes.get(n, ((0, 0, 0), 0.0, (1, 1, 1)))
+        r, p = pose[pai]
+        for o, t, cor in cubos:
+            c = np.array(o, float) + np.array(t) * np.array([[i >> 2 & 1, i >> 1 & 1, i & 1] for i in range(8)])
+            c = ((c - pivo) * e) @ de_euler((0, 0, g)).T + pivo + d
+            saida.append((n, cor, p + (c - OSSOS[pai][1]) @ r.T))
+    return saida
+
+
+def paleta_png():
+    """A textura do rosto: um quadradinho de 4 × 4 por cor. Feita aqui, sem arquivo do jogo."""
+    import io
+    from PIL import Image
+    im = Image.new("RGBA", (32, 16))
+    for i, cor in enumerate(PALETA.values()):
+        im.paste((*cor, 255), (4 * i, 0, 4 * i + 4, 4))
+    b = io.BytesIO()
+    im.save(b, "PNG")
+    return b.getvalue()
+
+
+def geometria_do_rosto():
+    """Os mesmos nomes de osso da outra geometria: a animação do corpo leva o rosto junto."""
+    ossos = []
+    for n in ("raiz", "corpo", "cabeca", "mandibula"):
+        pai, pivo, *_ = OSSOS[n]
+        ossos.append({"name": n, "pivot": [-pivo[0], pivo[1], pivo[2]], **({"parent": pai} if pai else {})})
+    for n, (pai, pivo, cubos) in PECAS_DO_ROSTO.items():
+        cs = []
+        for (x, y, z), t, cor in cubos:
+            f = {"uv": [4 * list(PALETA).index(cor) + 1, 1], "uv_size": [1, 1]}
+            cs.append({"origin": [round(-(x + t[0]), 3), y, z], "size": list(t), "uv": {k: f for k in ("north", "south", "east", "west", "up", "down")}})
+        ossos.append({"name": n, "parent": pai, "pivot": [-pivo[0], pivo[1], pivo[2]], "cubes": cs})
+    return {"format_version": "1.12.0", "minecraft:geometry": [{
+        "description": {"identifier": "geometry.via.rosto", "texture_width": 32, "texture_height": 16,
+                        "visible_bounds_width": 4, "visible_bounds_height": 3.5, "visible_bounds_offset": [0, 1.25, 0]},
+        "bones": ossos}]}
+
+
 def faces(n):
     """{face: {"uv", "uv_size"}} de um pedaço de braço ou perna, recortado do membro inteiro da textura do jogo.
 
     Com a uv em caixa, a tampa do pedaço de baixo cai no meio da manga: a ponta da mão saía azul no jogo."""
-    if n in OLHOS:
-        return {k: {"uv": list(CLARO), "uv_size": [1, 1]} for k in ("north", "south", "east", "west", "up", "down")}
     if n in ("cabeca", "mandibula"):
         linha, alto = (8, 6) if n == "cabeca" else (14, 2)
         f = {k: {"uv": [u, linha], "uv_size": [8, alto]} for k, u in (("east", 0), ("north", 8), ("west", 16), ("south", 24))}
@@ -299,7 +403,7 @@ def geometria():
         o = {"name": n, "pivot": [-pivo[0], pivo[1], pivo[2]]}
         if pai:
             o["parent"] = pai
-        if caixa:
+        if caixa and n not in OLHOS:                                      # os olhos ficam na geometria do rosto
             (x, y, z), t = caixa
             cubo = {"origin": [round(-(x + t[0]), 3), y, z], "size": list(t), "uv": list(uv) if n == "corpo" else faces(n)}
             o["cubes"] = [cubo]
@@ -318,9 +422,11 @@ def animacao_do_olhar(pisca=True, segue=True):
     for n in OLHOS:
         ossos[n] = {"position": [lado, alto, 0.0]}
         if pisca:
-            ossos[n]["scale"] = [1.0, "math.mod(query.life_time, 3.7) < 0.14 ? 0.05 : 1.0", 1.0]
+            pisca_ = {"scale": [1.0, "math.mod(query.life_time, 3.7) < 0.14 ? 0.05 : 1.0", 1.0]}
+            ossos[n].update(pisca_)
+            ossos[n.replace("olho", "branco")] = pisca_
     if not segue:                                       # o clipe decide para onde olhar (relógio, trás); aqui só pisca
-        ossos = {n: {"scale": ossos[n]["scale"]} for n in OLHOS}
+        ossos = {n: {"scale": o["scale"]} for n, o in ossos.items() if "scale" in o}
     return {"loop": True, "bones": ossos}
 
 
@@ -336,12 +442,13 @@ def controlador(nome):
 def _entidade_cliente(nome, partes=("",), pisca=True, segue=True):
     return {"format_version": "1.10.0", "minecraft:client_entity": {"description": {
         "identifier": f"via:{nome}", "materials": {"default": "zombie"},
-        "textures": {"default": "textures/entity/zombie/zombie"}, "geometry": {"default": "geometry.via.zumbi"},
+        "textures": {"default": "textures/entity/zombie/zombie", "rosto": "textures/entity/via_rosto"},
+        "geometry": {"default": "geometry.via.zumbi", "rosto": "geometry.via.rosto"},
         "animations": ({"atuacao": f"animation.via.{nome}"} if partes == ("",) else
                        {**{p: f"animation.via.{nome}.{p}" for p in partes}, "atuacao": f"controller.animation.via.{nome}"})
         | {"olhar": "animation.via.so_pisca" if not segue else "animation.via.olhar" if pisca else "animation.via.olhar_sem_piscar"},
         "scripts": {"animate": ["atuacao", "olhar"]},
-        "render_controllers": ["controller.render.via_zumbi"],
+        "render_controllers": ["controller.render.via_zumbi", "controller.render.via_rosto"],
         "spawn_egg": {"base_color": "#3B6B2F" if nome.endswith("_palco") else "#7A2020", "overlay_color": "#9FD38A"}}}}
 
 
@@ -359,7 +466,9 @@ def _entidade_servidor(nome, velocidade):
         comuns.update({
             "minecraft:type_family": {"family": ["via", "zombie", "undead", "monster", "mob"]},
             "minecraft:movement": {"value": velocidade}, "minecraft:movement.basic": {}, "minecraft:jump.static": {},
-            "minecraft:navigation.walk": {"avoid_water": True}, "minecraft:attack": {"damage": 3},
+            "minecraft:navigation.walk": {"avoid_water": True, "can_break_doors": True},
+            # o jogo só deixa quebrar porta na dificuldade pedida; o padrão dele é a difícil
+            "minecraft:annotation.break_door": {"break_time": 9, "min_difficulty": "normal"}, "minecraft:attack": {"damage": 3},
             "minecraft:pushable": {"is_pushable": True, "is_pushable_by_piston": True},
             "minecraft:behavior.float": {"priority": 0},
             "minecraft:behavior.hurt_by_target": {"priority": 1},
@@ -375,11 +484,11 @@ def _entidade_servidor(nome, velocidade):
 def _manifesto(nome, descricao, tipo, semente, depende=None):
     u = lambda s: str(uuid.uuid5(uuid.NAMESPACE_URL, f"via-movimento/{semente}/{s}"))
     m = {"format_version": 2,
-         "header": {"name": nome, "description": descricao, "uuid": u(tipo), "version": [1, 5, 0],
+         "header": {"name": nome, "description": descricao, "uuid": u(tipo), "version": [1, 6, 0],
                     "min_engine_version": [1, 16, 0]},
-         "modules": [{"type": tipo, "uuid": u(tipo + "-modulo"), "version": [1, 5, 0]}]}
+         "modules": [{"type": tipo, "uuid": u(tipo + "-modulo"), "version": [1, 6, 0]}]}
     if depende:
-        m["dependencies"] = [{"uuid": u(depende), "version": [1, 5, 0]}]
+        m["dependencies"] = [{"uuid": u(depende), "version": [1, 6, 0]}]
     return m
 
 
@@ -412,7 +521,10 @@ def arquivos(animacoes, velocidade, titulo, semente, piscadas=(), controles_pron
            "animations/via_zumbi.animation.json": json.dumps({"format_version": "1.8.0", "animations": todas}, separators=(",", ":")),
            "render_controllers/via_zumbi.render_controllers.json": j({"format_version": "1.8.0", "render_controllers": {
                "controller.render.via_zumbi": {"geometry": "Geometry.default", "materials": [{"*": "Material.default"}],
-                                               "textures": ["Texture.default"]}}}),
+                                               "textures": ["Texture.default"]},
+               "controller.render.via_rosto": {"geometry": "Geometry.rosto", "materials": [{"*": "Material.default"}],
+                                               "textures": ["Texture.rosto"]}}}),
+           "models/entity/via_rosto.geo.json": j(geometria_do_rosto()), "textures/entity/via_rosto.png": paleta_png(),
            "texts/languages.json": j(["en_US", "pt_BR"]), "texts/en_US.lang": textos, "texts/pt_BR.lang": textos}
     if controles:
         rec["animation_controllers/via.animation_controllers.json"] = j({"format_version": "1.10.0", "animation_controllers": controles})

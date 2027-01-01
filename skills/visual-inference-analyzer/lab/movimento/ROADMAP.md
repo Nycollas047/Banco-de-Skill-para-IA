@@ -9,6 +9,7 @@ Objetivo: extrair movimento de vídeo para animar e dar comportamento a bonecos 
 | Agente revisor | feito, experimental: acha erro (4 de 4 plantados, em 3 rodadas), mas dosa mal a correção |
 | Banco com descrição | feito: 8 clipes, 4 gestos e 4 receitas próprios; crescer com o uso |
 | Rosto: expressão, manequim lado a lado, mistura com o corpo | feito, experimental; 1 pessoa real com boa luz, falta vídeo com neutro |
+| Personagem de blocos (corpo e rosto) | feito, experimental: 4 vídeos gerados por IA, um só personagem |
 | Ações ao mesmo tempo, colisão, pé preso, medidas | feito, experimental |
 | Câmera inclinada do jogo | feito para ver e aconselhar; captura de cima testada só a 18,7° |
 | Árvore de decisão com mistura | feito; falta conferir no jogo |
@@ -21,7 +22,7 @@ Objetivo: extrair movimento de vídeo para animar e dar comportamento a bonecos 
 
 0. Agente: responder **onde a mão está** e o código achar os ângulos (cinemática inversa), em vez de somar graus.
 
-1. Conferir no jogo: passagens, passo que segue a velocidade, morte e a velocidade real de cada mob.
+1. Conferir no jogo: o rosto novo (segunda geometria), a porta, passagens, passo que segue a velocidade, morte e a velocidade real de cada mob.
 2. Camadas pela árvore: gesto disparado por estado do jogo (hoje a receita já traz o instante do gesto).
 3. Câmera de cima: testar captura entre 30° e 60° e com perspectiva de câmera próxima.
 3. Mais clipes no banco: pular, girar no lugar, subir, sentar, susto.
