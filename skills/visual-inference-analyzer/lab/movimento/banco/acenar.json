@@ -1,0 +1,23 @@
+{
+ "formato": "via-clipe/1",
+ "nome": "acenar",
+ "descricao": "Gesto: levanta a mão direita ao lado da cabeça e balança três vezes. Cumprimento de longe.",
+ "serve_para": [
+  "gesto",
+  "cumprimentar",
+  "chamar"
+ ],
+ "ciclo": false,
+ "duracao_s": 1.8,
+ "fonte": "animado à mão no formato do clipe",
+ "velocidade_m_s": 0.0,
+ "poses": [
+  {"t": 0, "braco_d": {"frente": 20, "abre": 140}, "cotovelo_d": {"dobra": 30}},
+  {"t": 0.3, "braco_d": {"frente": 20, "abre": 150}, "cotovelo_d": {"dobra": 20}},
+  {"t": 0.55, "braco_d": {"frente": 20, "abre": 128}, "cotovelo_d": {"dobra": 45}},
+  {"t": 0.8, "braco_d": {"frente": 20, "abre": 150}, "cotovelo_d": {"dobra": 20}},
+  {"t": 1.05, "braco_d": {"frente": 20, "abre": 128}, "cotovelo_d": {"dobra": 45}},
+  {"t": 1.3, "braco_d": {"frente": 20, "abre": 150}, "cotovelo_d": {"dobra": 20}},
+  {"t": 1.8, "braco_d": {"frente": 20, "abre": 140}, "cotovelo_d": {"dobra": 30}}
+ ]
+}

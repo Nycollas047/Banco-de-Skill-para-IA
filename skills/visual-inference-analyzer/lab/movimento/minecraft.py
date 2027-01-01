@@ -310,7 +310,7 @@ def geometria():
         "bones": ossos}]}
 
 
-def animacao_do_olhar(pisca=True):
+def animacao_do_olhar(pisca=True, segue=True):
     """Soma-se às outras: a cabeça e as pupilas vão para quem a entidade olha (o jogo dá o alvo), e ela pisca."""
     lado = "math.clamp(query.target_y_rotation / 40.0, -1.0, 1.0) * -0.5"
     alto = "math.clamp(query.target_x_rotation / 40.0, -1.0, 1.0) * -0.3"
@@ -319,6 +319,8 @@ def animacao_do_olhar(pisca=True):
         ossos[n] = {"position": [lado, alto, 0.0]}
         if pisca:
             ossos[n]["scale"] = [1.0, "math.mod(query.life_time, 3.7) < 0.14 ? 0.05 : 1.0", 1.0]
+    if not segue:                                       # o clipe decide para onde olhar (relógio, trás); aqui só pisca
+        ossos = {n: {"scale": ossos[n]["scale"]} for n in OLHOS}
     return {"loop": True, "bones": ossos}
 
 
@@ -331,13 +333,13 @@ def controlador(nome):
         "ataque": {"animations": ["ataque"], "transitions": [{"parado": "query.all_animations_finished"}], "blend_transition": 0.15}}}}
 
 
-def _entidade_cliente(nome, partes=("",), pisca=True):
+def _entidade_cliente(nome, partes=("",), pisca=True, segue=True):
     return {"format_version": "1.10.0", "minecraft:client_entity": {"description": {
         "identifier": f"via:{nome}", "materials": {"default": "zombie"},
         "textures": {"default": "textures/entity/zombie/zombie"}, "geometry": {"default": "geometry.via.zumbi"},
         "animations": ({"atuacao": f"animation.via.{nome}"} if partes == ("",) else
                        {**{p: f"animation.via.{nome}.{p}" for p in partes}, "atuacao": f"controller.animation.via.{nome}"})
-        | {"olhar": "animation.via.olhar" if pisca else "animation.via.olhar_sem_piscar"},
+        | {"olhar": "animation.via.so_pisca" if not segue else "animation.via.olhar" if pisca else "animation.via.olhar_sem_piscar"},
         "scripts": {"animate": ["atuacao", "olhar"]},
         "render_controllers": ["controller.render.via_zumbi"],
         "spawn_egg": {"base_color": "#3B6B2F" if nome.endswith("_palco") else "#7A2020", "overlay_color": "#9FD38A"}}}}
@@ -373,11 +375,11 @@ def _entidade_servidor(nome, velocidade):
 def _manifesto(nome, descricao, tipo, semente, depende=None):
     u = lambda s: str(uuid.uuid5(uuid.NAMESPACE_URL, f"via-movimento/{semente}/{s}"))
     m = {"format_version": 2,
-         "header": {"name": nome, "description": descricao, "uuid": u(tipo), "version": [1, 4, 0],
+         "header": {"name": nome, "description": descricao, "uuid": u(tipo), "version": [1, 5, 0],
                     "min_engine_version": [1, 16, 0]},
-         "modules": [{"type": tipo, "uuid": u(tipo + "-modulo"), "version": [1, 4, 0]}]}
+         "modules": [{"type": tipo, "uuid": u(tipo + "-modulo"), "version": [1, 5, 0]}]}
     if depende:
-        m["dependencies"] = [{"uuid": u(depende), "version": [1, 4, 0]}]
+        m["dependencies"] = [{"uuid": u(depende), "version": [1, 5, 0]}]
     return m
 
 
@@ -385,16 +387,18 @@ NOMES = {"zumbi_palco": "Zumbi VIA (parado, atua)", "zumbi_vivo": "Zumbi VIA (an
          "estalador_palco": "Estalador VIA (parado, atua)", "estalador_vivo": "Estalador VIA (anda e ataca)"}
 
 
-def arquivos(animacoes, velocidade, titulo, semente, piscadas=(), controles_prontos=None, nomes=None):
+def arquivos(animacoes, velocidade, titulo, semente, piscadas=(), controles_prontos=None, nomes=None, olha_sozinho=()):
     """{"recursos"|"comportamento": {caminho: conteúdo}} dos dois pacotes.
 
     `animacoes` = {entidade: animação} ou {entidade: {"parado", "anda", "ataque"}}; nome terminado em _palco fica
     parado. `piscadas` = entidades cuja animação já traz a piscada do vídeo. `controles_prontos` = {entidade:
-    controlador} feito pela árvore de decisão (arvore.py); `velocidade` pode ser um número por entidade."""
+    controlador} feito pela árvore de decisão (arvore.py); `velocidade` pode ser um número por entidade. `olha_sozinho` = entidades
+    em que o clipe decide o olhar: a cabeça não segue o jogador."""
     nomes = nomes or {n: NOMES.get(n, n.replace("_", " ").capitalize()) for n in animacoes}
     j = lambda v: json.dumps(v, ensure_ascii=False, indent=1)
     textos = "".join(f"entity.via:{n}.name={t}\nitem.spawn_egg.entity.via:{n}.name=Gerar {t}\n" for n, t in nomes.items())
-    todas = {"animation.via.olhar": animacao_do_olhar(), "animation.via.olhar_sem_piscar": animacao_do_olhar(False)}
+    todas = {"animation.via.olhar": animacao_do_olhar(), "animation.via.olhar_sem_piscar": animacao_do_olhar(False),
+             "animation.via.so_pisca": animacao_do_olhar(segue=False)}
     controles, partes = {}, {}
     for n, a in animacoes.items():
         if "bones" in a:
@@ -415,7 +419,7 @@ def arquivos(animacoes, velocidade, titulo, semente, piscadas=(), controles_pron
     com = {"manifest.json": j(_manifesto(titulo, "Movimento extraído de vídeo (comportamento)", "data", semente,
                                          "resources"))}
     for n in nomes:
-        cliente = _entidade_cliente(n, partes[n], n not in piscadas)
+        cliente = _entidade_cliente(n, partes[n], n not in piscadas, n not in olha_sozinho)
         cliente["minecraft:client_entity"]["description"]["scripts"]["initialize"] = [
             "variable.via_ritmo = math.random(0.9, 1.1);"]         # cada um no seu ritmo: iguais, pareciam clones
         rec[f"entity/{n}.entity.json"] = j(cliente)

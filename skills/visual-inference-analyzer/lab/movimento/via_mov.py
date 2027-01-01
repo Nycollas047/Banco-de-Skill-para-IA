@@ -6,6 +6,9 @@
     python via_mov.py extrair  VIDEO --de A --ate B --nome N --descricao "..." --serve andar,zumbi [--ciclo] [--banco DIR]
     python via_mov.py banco    [--banco DIR]                          lista os clipes e para que servem
     python via_mov.py ver      N [--banco DIR] --saida S              vídeo de um clipe
+    python via_mov.py ver      N --camera 45 --saida S                o clipe na câmera do jogo, em quatro direções
+    python via_mov.py medir    [N ...]                                velocidade, passo, pé que desliza, partes que se atravessam
+    python via_mov.py distancia GOLPE ALVO                            a que distância o golpe encosta sem entrar
     python via_mov.py revisar  N --banco DIR --saida S                folhas para um agente comparar o clipe com o vídeo
     python via_mov.py apurar   N --banco DIR --saida S                lê S/veredito.json e grava N_revisado (.json e .mp4)
     python via_mov.py esfera   VIDEO --parte mao|corpo --nome N --saida S   para onde a mão aponta e em que eixo gira
@@ -24,6 +27,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 import arvore
+import camadas
 import clipe as cl
 import saida
 
@@ -32,13 +36,19 @@ AQUI = Path(__file__).parent
 
 def abrir_banco(pastas):
     """{nome: clipe} das pastas, na ordem; a pasta dada vence a que vem com o programa."""
-    banco = {}
+    banco, receitas = {}, []
     for p in [AQUI / "banco", *map(Path, pastas or [])]:
         for f in sorted(p.glob("*.json")):
-            if "arvore" in json.loads(f.read_text(encoding="utf-8")):      # personagem guardado junto dos clipes
+            d = json.loads(f.read_text(encoding="utf-8"))
+            if "arvore" in d:                                               # personagem guardado junto dos clipes
+                continue
+            if camadas.e_receita(d):
+                receitas.append(d)
                 continue
             c = cl.ler(f)
             banco[c["nome"]] = c
+    for d in receitas:                                                      # depois, porque usam os clipes
+        banco[d["nome"]] = camadas.compor(d, banco)
     return banco
 
 
@@ -115,13 +125,13 @@ def ver_clipe(clipe, destino, quadros=None, bruto=None, fps=30.0, osso=None):
     saida.gravar_video(destino, pinta, n * voltas, 30)
 
 
-def extrair(video, de, ate, nome, descricao, serve, ciclo, pasta, modelos, forca=1.0):
+def extrair(video, de, ate, nome, descricao, serve, ciclo, pasta, modelos, forca=1.0, inclinacao=0.0):
     import capturar
     pasta = Path(pasta)
     interno = pasta / "_interno" / nome
     quadros, *_ = capturar.trecho(video, de, ate, interno, modelos)
     npz = np.load(interno / "captura.npz")
-    c, bruto, _ = cl.de_captura(npz, nome, descricao, serve, ciclo, forca, f"vídeo {Path(video).name}, {de} a {ate} s")
+    c, bruto, _ = cl.de_captura(npz, nome, descricao, serve, ciclo, forca, f"vídeo {Path(video).name}, {de} a {ate} s", inclinacao=inclinacao)
     cl.gravar(c, pasta / f"{nome}.json")
     ver_clipe(c, pasta / f"{nome}.mp4", None if ciclo else quadros, None if ciclo else bruto, float(npz["fps"]))
     print(f"{nome}: {len(c['poses'])} poses, tremor {c['tremor_graus']['video']}° → {c['tremor_graus']['clipe']}°")
@@ -174,7 +184,7 @@ def montar(arquivos, banco, pasta, nome_mod="via_personagens", titulo="Personage
     import minecraft as mc
     pasta = Path(pasta)
     pasta.mkdir(parents=True, exist_ok=True)
-    animacoes, controles, nomes, velocidade = {}, {}, {}, {}
+    animacoes, controles, nomes, velocidade, olha_sozinho = {}, {}, {}, {}, []
     for f in arquivos:
         p = json.loads(Path(f).read_text(encoding="utf-8"))
         erros = arvore.conferir(p, banco)
@@ -186,6 +196,9 @@ def montar(arquivos, banco, pasta, nome_mod="via_personagens", titulo="Personage
                 clipe, mist = banco[c], "mistura" in folha
                 F = max(2, int(round(clipe["duracao_s"] * 24)))
                 v = cl.avaliar(clipe, np.arange(F + (not clipe["ciclo"])) * clipe["duracao_s"] / F)
+                if clipe["ciclo"] and clipe.get("velocidade_m_s", 0) > 0.05 and not clipe.get("composto"):
+                    import solido
+                    v = solido.prender_pes(v, clipe["duracao_s"], clipe["velocidade_m_s"])
                 poses = [cl.para_rotacoes(x) for x in v]
                 usados[c + ("_m" if mist else "")] = mc.animacao(
                     [r for r, _ in poses], np.array([d for _, d in poses]), F / clipe["duracao_s"], clipe["ciclo"],
@@ -201,16 +214,17 @@ def montar(arquivos, banco, pasta, nome_mod="via_personagens", titulo="Personage
                 desl.append(d)
         animacoes[f"{n}_palco"], nomes[f"{n}_palco"] = mc.animacao(rot, np.array(desl), 24), nomes[n] + " (mostruário)"
         velocidade[f"{n}_palco"] = 0.1
+        olha_sozinho += [f"{n}_palco"] + ([n] if p.get("olha_jogador") is False else [])
         ver_personagem(p, banco, pasta / f"{n}.mp4")
         print(f"{n}: /summon via:{n}   e   /summon via:{n}_palco")
-    pacotes = mc.arquivos(animacoes, velocidade, titulo, nome_mod, (), controles, nomes)
+    pacotes = mc.arquivos(animacoes, velocidade, titulo, nome_mod, (), controles, nomes, olha_sozinho)
     mc.empacotar(pacotes, pasta, nome_mod, titulo, "".join(f"/summon via:{n}\n" for n in animacoes))
     return pacotes
 
 
 def main(argv=None):
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument("comando", choices=("achar", "extrair", "banco", "ver", "revisar", "apurar", "esfera", "conferir", "montar"))
+    a.add_argument("comando", choices=("achar", "extrair", "banco", "ver", "medir", "distancia", "revisar", "apurar", "esfera", "conferir", "montar"))
     a.add_argument("alvo", nargs="*")
     a.add_argument("--banco", action="append", help="pasta com clipes seus (pode repetir); em 'extrair', onde gravar")
     a.add_argument("--saida")
@@ -223,6 +237,8 @@ def main(argv=None):
     a.add_argument("--limpeza", type=float, default=1.0, help="2 alisa mais, 0.5 alisa menos (golpe rápido)")
     a.add_argument("--esfera", choices=("corpo", "cabeca", "braco_d", "antebraco_d", "braco_e", "antebraco_e", "coxa_d", "canela_d",
                                          "coxa_e", "canela_e"), help="em 'ver': mostra a esfera deste osso")
+    a.add_argument("--camera", type=float, help="em 'ver': graus que a câmera do jogo aponta para baixo (40 a 60 é comum em RPG visto de cima)")
+    a.add_argument("--inclinacao", type=float, default=0.0, help="em 'extrair': graus que a câmera do VÍDEO aponta para baixo")
     a.add_argument("--parte", choices=("mao", "corpo"), default="mao", help="em 'esfera'")
     a.add_argument("--folhas", type=int, default=8, help="em 'revisar': quantos instantes")
     a.add_argument("--modelos", default=str(AQUI / "modelos"))
@@ -234,7 +250,7 @@ def main(argv=None):
         if not (a.nome and a.descricao and a.serve and a.ate):
             raise SystemExit("extrair precisa de --ate, --nome, --descricao e --serve: clipe sem descrição ninguém acha depois")
         extrair(a.alvo[0], a.de, a.ate, a.nome, a.descricao, a.serve.split(","), a.ciclo, (a.banco or ["meu_banco"])[0],
-                a.modelos, a.limpeza)
+                a.modelos, a.limpeza, a.inclinacao)
     elif a.comando == "banco":
         banco = abrir_banco(a.banco)
         print(indice(banco))
@@ -244,7 +260,23 @@ def main(argv=None):
         banco = abrir_banco(a.banco)
         Path(a.saida).mkdir(parents=True, exist_ok=True)
         for n in a.alvo:
-            ver_clipe(banco[n], Path(a.saida) / f"{n}.mp4", osso=a.esfera)
+            if a.camera is not None:
+                import camera_jogo
+                camera_jogo.gravar(banco[n], Path(a.saida) / f"{n}.mp4", a.camera)
+                print("\n".join([f"{n}, câmera {a.camera:.0f}° para baixo:", *(camera_jogo.conselhos(banco[n], a.camera) or ["  tudo aparece bem"])]))
+            else:
+                ver_clipe(banco[n], Path(a.saida) / f"{n}.mp4", osso=a.esfera)
+    elif a.comando == "medir":
+        import fisica
+        banco = abrir_banco(a.banco)
+        for n in a.alvo or banco:
+            print(fisica.em_texto(n, fisica.medir(banco[n])))
+    elif a.comando == "distancia":
+        import solido
+        banco = abrir_banco(a.banco)
+        x = solido.entre_dois(banco[a.alvo[0]], banco[a.alvo[1]])
+        print("não chega a tocar" if x is None else f"{a.alvo[0]} toca {a.alvo[1]} até {x['toca_ate_m']} m entre os centros; "
+              f"abaixo de {x['atravessa_abaixo_de_m']} m passa por dentro")
     elif a.comando == "revisar":
         import agente
         n, pasta = a.alvo[0], Path(a.banco[0])

@@ -261,20 +261,11 @@ def poses_chave(v, fps, ciclo, tolerancia=5.0, por_segundo=18):
 
 
 def velocidade(clipe):
-    """m/s (16 pixels de bloco = 1 m) em que o pé de apoio não escorrega, ou 0 se as pernas não andam."""
-    t = np.linspace(0, clipe["duracao_s"], 60, endpoint=False)
-    import minecraft as mc
-    pes = []
-    for v in avaliar(clipe, t):
-        r, d = para_rotacoes(v)
-        pose = mc.montar(r, d)
-        pes.append([mc.cantos(pose, n).mean(0) * (0, 0, 1) + (0, mc.cantos(pose, n)[:, 1].min(), 0) for n in ("canela_d", "canela_e")])
-    pes = np.array(pes)
-    anda = []
-    for k in range(len(t) - 1):
-        i = int(pes[k, :, 1].argmin())
-        anda.append((pes[k + 1, i, 2] - pes[k, i, 2]) / (t[1] - t[0]) / 16)
-    return round(max(0.0, float(np.median(anda))), 2)
+    """m/s (16 pixels de bloco = 1 m) em que o canto apoiado do pé não escorrega, ou 0 se as pernas não andam."""
+    import solido
+    n = max(30, int(round(clipe["duracao_s"] * 60)))
+    _, v = solido.escorrega(avaliar(clipe, np.arange(n) * clipe["duracao_s"] / n), clipe["duracao_s"], 0.0)
+    return round(max(0.0, v), 2)
 
 
 # ---------------------------------------------------------------- arquivo
@@ -348,15 +339,29 @@ PONTOS = {"coluna": (11, 12, 23, 24), "cabeca": (0, 7, 8), "braco_e": (11, 13), 
           "cotovelo_d": (14, 16), "perna_e": (23, 25), "perna_d": (24, 26), "joelho_e": (25, 27), "joelho_d": (26, 28)}
 
 
-def de_captura(npz, nome, descricao, serve_para, ciclo=False, forca=1.0, fonte="", virar_para_frente=True):
-    """Captura do capturar.py (captura.npz) → clipe limpo."""
+def nivelar(graus):
+    """Rotação que leva os eixos de uma câmera apontada `graus` para baixo (x direita, y baixo, z longe) aos do piso."""
+    c, s = np.cos(np.radians(graus)), np.sin(np.radians(graus))
+    return np.array([[1, 0, 0], [0, c, s], [0, -s, c]])
+
+
+def de_captura(npz, nome, descricao, serve_para, ciclo=False, forca=1.0, fonte="", virar_para_frente=True,
+               inclinacao=0.0, desviar=True):
+    """Captura do capturar.py (captura.npz) → clipe limpo.
+
+    `inclinacao` = graus que a câmera aponta para baixo. Sem ela, quem foi filmado de cima sai deitado para trás.
+    `desviar` = afasta os membros que a captura pôs dentro do corpo."""
     import minecraft as mc
     fps = float(npz["fps"])
-    rot = mc.rotacoes(npz["pontos33"])
+    nivel = nivelar(inclinacao)
+    rot = mc.rotacoes(npz["pontos33"] @ nivel.T)
     F = len(rot)
     boca = npz["rosto_boca"] if "rosto_boca" in npz.files else np.full(F, np.nan)
     if "rosto_virar" in npz.files:
-        rot = mc.por_rosto(rot, np.zeros(F), np.stack([npz[f"rosto_{n}"] for n in ("virar", "erguer", "tombar")], 1))
+        rosto = mc.por_rosto(mc.rotacoes(npz["pontos33"]) if inclinacao else rot, np.zeros(F),
+                             np.stack([npz[f"rosto_{n}"] for n in ("virar", "erguer", "tombar")], 1))
+        mundo = np.diag((-1.0, -1.0, 1.0)) @ nivel @ np.diag((-1.0, -1.0, 1.0))       # a mesma conta nos eixos do boneco
+        rot = [{**r, **{n: mundo @ q[n] for n in ("cabeca", "mandibula", "olho_d", "olho_e")}} for r, q in zip(rot, rosto)]
     giro_camera = 0.0
     if virar_para_frente:                                     # o clipe olha para a frente do boneco, não para a câmera
         import malha
@@ -381,6 +386,10 @@ def de_captura(npz, nome, descricao, serve_para, ciclo=False, forca=1.0, fonte="
         limpo, inicio = fechar_ciclo(limpo, fps)
         for (j, a), i in COLUNA.items():
             limpo[:, i] = np.clip(limpo[:, i], *LIMITES[j.split("_")[0]][a])
+    if desviar:
+        import solido
+        limpo, mexeu = solido.afastar(limpo, fps, ciclo)
+        avisos += [f"{a} entrava {x * 6.25:.0f} cm em {b}; o membro foi afastado" for (a, b), (x, _) in mexeu.items() if x > 1]
     poses, dura = poses_chave(limpo, fps, ciclo)
     clipe = {"formato": FORMATO, "nome": nome, "descricao": descricao, "serve_para": list(serve_para), "ciclo": bool(ciclo),
              "duracao_s": dura, "fonte": fonte, "estimativa": True,

@@ -1,0 +1,17 @@
+{
+ "nome": "correr_limpando_suor",
+ "descricao": "Corrida cansada: passa o antebraço na testa sem parar.",
+ "serve_para": [
+  "correr",
+  "cansaco"
+ ],
+ "base": "correr",
+ "voltas": 7,
+ "camadas": [
+  {
+   "gesto": "limpar_suor",
+   "em_s": 1.5
+  }
+ ],
+ "respira_por_min": 54
+}

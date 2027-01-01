@@ -1,0 +1,22 @@
+{
+ "formato": "via-clipe/1",
+ "nome": "olhar_para_tras",
+ "descricao": "Gesto: olha por cima do ombro esquerdo; a cabeça vai primeiro e o tronco acompanha um pouco.",
+ "serve_para": [
+  "gesto",
+  "olhar",
+  "medo",
+  "vigiar"
+ ],
+ "ciclo": false,
+ "duracao_s": 1.2,
+ "fonte": "animado à mão no formato do clipe",
+ "velocidade_m_s": 0.0,
+ "poses": [
+  {"t": 0},
+  {"t": 0.3, "cabeca": {"gira": 58, "inclina": -4}, "coluna": {"gira": 8}},
+  {"t": 0.55, "cabeca": {"gira": 66, "inclina": -4}, "coluna": {"gira": 24}},
+  {"t": 0.85, "cabeca": {"gira": 64}, "coluna": {"gira": 22}},
+  {"t": 1.2}
+ ]
+}

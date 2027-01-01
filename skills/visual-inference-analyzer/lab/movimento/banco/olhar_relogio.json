@@ -1,0 +1,20 @@
+{
+ "formato": "via-clipe/1",
+ "nome": "olhar_relogio",
+ "descricao": "Gesto: levanta o pulso esquerdo na frente do peito, lê a hora e baixa. Use como camada com olhar_para mao_e.",
+ "serve_para": [
+  "gesto",
+  "olhar_relogio",
+  "pressa"
+ ],
+ "ciclo": false,
+ "duracao_s": 1.5,
+ "fonte": "animado à mão no formato do clipe",
+ "velocidade_m_s": 0.0,
+ "poses": [
+  {"t": 0, "braco_e": {"frente": 58, "abre": 14, "gira": -10}, "cotovelo_e": {"dobra": 52}},
+  {"t": 0.5, "braco_e": {"frente": 58, "abre": 14, "gira": -10}, "cotovelo_e": {"dobra": 52}, "coluna": {"gira": -3}},
+  {"t": 0.75, "braco_e": {"frente": 62, "abre": 14, "gira": -11}, "cotovelo_e": {"dobra": 52}, "coluna": {"gira": -3, "inclina": 2}},
+  {"t": 1.5, "braco_e": {"frente": 58, "abre": 14, "gira": -12}, "cotovelo_e": {"dobra": 50}}
+ ]
+}

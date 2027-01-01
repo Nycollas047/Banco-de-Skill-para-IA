@@ -25,16 +25,20 @@ def ler(caminho):
         return {k: v for k, v in json.loads(z.read(nome))["animations"].items() if "raiz" in v["bones"]}
 
 
-def desenhar(pose, piscada=0.0, yaw=0.0, tamanho=(240, 400), escala=10.0, olhar=(0.0, 0.0), cores=None):
+def desenhar(pose, piscada=0.0, yaw=0.0, tamanho=(240, 400), escala=10.0, olhar=(0.0, 0.0), cores=None,
+             vista=None, fundo=None, meio=None):
     """Imagem da pose (rotações, deslocamento) vista com a câmera girada `yaw` graus em volta dela."""
     w, h = tamanho
-    im = Image.new("RGB", tamanho, (24, 26, 32))
+    im = fundo or Image.new("RGB", tamanho, (24, 26, 32))
+    mx, my = meio or (w / 2, h - 30)
     d = ImageDraw.Draw(im)
     c, s = np.cos(np.radians(yaw)), np.sin(np.radians(yaw))
     v = np.array([[-c, 0, s], [0, 1, 0], [-s, 0, -c]])
+    v = v if vista is None else vista
     P, lista = mc.montar(*pose), []
     testa = (mc.cantos(P, "cabeca")[[0, 2, 4, 6]] @ v.T)[:, 2].mean()          # profundidade da face da frente
-    d.line((8, h - 30, w - 8, h - 30), fill=(90, 95, 105))
+    if vista is None:
+        d.line((8, h - 30, w - 8, h - 30), fill=(90, 95, 105))
     for n in mc.OSSOS:
         if not mc.OSSOS[n][2]:
             continue
@@ -61,7 +65,7 @@ def desenhar(pose, piscada=0.0, yaw=0.0, tamanho=(240, 400), escala=10.0, olhar=
                          - mc.OSSOS[n][1]) @ P[n][0].T + P[n][1]
                     lista.append((testa + 0.2, o @ v.T, (10, 10, 12), "orbita"))
     for _, a, cor, n in sorted(lista, key=lambda t: t[0]):
-        d.polygon([(w / 2 + x * escala, h - 30 - y * escala) for x, y, _ in a], fill=cor,
+        d.polygon([(mx + x * escala, my - y * escala) for x, y, _ in a], fill=cor,
                   outline=None if n in ("orbita", *mc.OLHOS) else (12, 14, 16))
     return im
 

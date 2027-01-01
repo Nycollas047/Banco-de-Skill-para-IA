@@ -1,0 +1,18 @@
+{
+ "nome": "andar_olhando_para_tras",
+ "descricao": "Anda desconfiado e confere por cima do ombro se alguém vem atrás.",
+ "serve_para": [
+  "andar",
+  "medo",
+  "vigiar"
+ ],
+ "base": "andar_normal",
+ "voltas": 4,
+ "camadas": [
+  {
+   "gesto": "olhar_para_tras",
+   "em_s": 1.2
+  }
+ ],
+ "respira_por_min": 30
+}

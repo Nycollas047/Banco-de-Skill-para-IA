@@ -29,6 +29,10 @@ decisões, por data: [HISTORICO.md](HISTORICO.md). Licenças: [LICENCAS.md](LICE
 | Captura | `capturar.py` (modo livre), `rosto.py`, `rastreio.py`, `detector.py`, `medidas.py`, `estabilidade.py` |
 | Clipe e limpeza | `clipe.py` |
 | Revisão por agente | `agente.py`, guia em [AGENTE.md](AGENTE.md) |
+| Ações ao mesmo tempo | `camadas.py`: receita base + gesto, guia em [GUIA-DE-MOVIMENTO.md](GUIA-DE-MOVIMENTO.md) |
+| Colisão e pé no chão | `solido.py` |
+| Medidas de um clipe | `fisica.py` |
+| Câmera do jogo | `camera_jogo.py` |
 | Ver direção e giro | `esfera.py` (mão ou tronco filmados), `ver --esfera` (osso de um clipe) |
 | Testemunha | `testemunha.py`: a VIA confere pelos pixels todo ponto capturado |
 | Comportamento | `arvore.py` |
@@ -53,4 +57,6 @@ Testes: `python -m pytest -q testes`.
 - Uma câmera só: a profundidade é estimativa. Parte do corpo que o vídeo não mostra volta ao neutro e é avisada.
 - O rig tem 11 ossos: sem mãos, dedos nem pés.
 - A limpeza tira tremor, não conserta pose errada. Golpe muito rápido perde um pouco de amplitude (`--limpeza 0.5`).
+- A colisão usa as caixas do boneco de blocos; outro modelo 3D precisa das medidas dele.
+- A câmera do jogo é desenhada sem perspectiva (vale para câmera distante).
 - Só o Minecraft Bedrock tem exportador. O clipe e a árvore não dependem dele.

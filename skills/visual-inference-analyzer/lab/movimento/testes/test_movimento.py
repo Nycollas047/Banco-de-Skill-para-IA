@@ -2219,3 +2219,118 @@ def test_esfera_de_um_osso_entra_na_previa():
 def test_personagem_guardado_junto_dos_clipes_nao_atrapalha_o_banco(tmp_path):
     shutil.copy(via_mov.AQUI / "personagens" / "zumbi.json", tmp_path / "zumbi.json")
     assert "zumbi" not in via_mov.abrir_banco([tmp_path])
+
+
+# ---------------------------------------------------------------- camadas, colisão, pé preso e câmera do jogo
+
+import camadas as cam  # noqa: E402
+import camera_jogo as cj  # noqa: E402
+import fisica  # noqa: E402
+import solido  # noqa: E402
+
+
+def test_penetracao_entre_caixas_conhecidas():
+    um = lambda x, r=np.eye(3): (np.array([x, 0, 0.0]), r, np.array([1.0, 1, 1]))
+    assert solido.penetracao(um(0), um(2.5)) == 0 and abs(solido.penetracao(um(0), um(1.5)) - 0.5) < 1e-9
+    import minecraft as mc
+    assert abs(solido.penetracao(um(0), um(2.2, mc.de_euler((0, 45, 0)))) - (1 + np.sqrt(2) - 2.2)) < 1e-9
+
+
+def test_braco_dentro_do_peito_e_afastado_sem_pulo():
+    v = np.array([_angulos(braco_e={"frente": 42, "gira": -48 * np.sin(np.pi * k / 29)}, cotovelo_e={"dobra": 98}) for k in range(30)])
+    novo, r = solido.afastar(v, 30)
+    antes, depois = r["antebraco_e", "corpo"]
+    assert antes > 1.5 and depois < 0.3 * antes
+    assert np.abs(np.diff(novo - v, axis=0)).max() < 20                                 # desvia aos poucos
+    parado = np.array([_angulos()] * 5)
+    assert np.allclose(solido.afastar(parado, 30)[0], parado)                           # quem não colide não muda
+
+
+def test_pe_preso_escorrega_menos_e_a_velocidade_do_clipe_e_a_do_pe():
+    c = BANCO["andar_normal"]
+    v = cl.avaliar(c, np.arange(60) / 60)
+    antes, _ = solido.escorrega(v, 1.0, 1.3)
+    depois, vel = solido.escorrega(solido.prender_pes(v, 1.0, 1.3), 1.0, 1.3)
+    assert depois < 0.6 * antes and depois < 5 and abs(vel - 1.3) < 0.15
+
+
+def test_golpe_toca_de_longe_e_atravessa_de_perto():
+    x = solido.entre_dois(BANCO["golpe_soco"], BANCO["parado_respira"])
+    assert 0.5 < x["atravessa_abaixo_de_m"] <= x["toca_ate_m"] < 1.5
+
+
+def test_receita_mexe_no_braco_e_na_cabeca_e_as_pernas_continuam():
+    c, base = BANCO["correr_olhando_relogio"], BANCO["correr"]
+    t = np.arange(0, c["duracao_s"], 1 / 30)
+    v, b = cl.avaliar(c, t), cl.avaliar(base, t)
+    pernas = [i for (j, _), i in cl.COLUNA.items() if j in ("perna_d", "perna_e", "joelho_d", "joelho_e")]
+    assert np.abs(v[:, pernas] - b[:, pernas]).max() < 12                               # só o que prende o pé
+    dif = np.abs(v - b)[:, cl.COLUNA["cabeca", "inclina"]]
+    assert dif.max() > 20 and dif[:30].max() < 3                                        # olha, e antes do gesto não
+    assert not solido.conferir(c) and c["ciclo"] and not cl.conferir(c)
+    passo = np.abs(np.diff(np.concatenate([v, v[:1]]), axis=0))[:, [cl.COLUNA["braco_e", "frente"]]]
+    assert passo.max() < 35                                                             # entra, sai e fecha sem salto
+
+
+def test_cabeca_mira_a_mao_e_o_ponto_dado():
+    r, d = cl.para_rotacoes(_angulos(braco_e={"frente": 70}))
+    frente = lambda m: m @ (0, 0, -1.0)
+    assert frente(cam.mirar(r, d, "mao_e"))[0] < -0.05 and frente(cam.mirar(r, d, "mao_e"))[1] < -0.1
+    assert frente(cam.mirar(r, d, [3.0, 1.7, 3.0]))[0] > 0.3
+
+
+def test_receita_errada_e_explicada():
+    e = " | ".join(cam.conferir({"nome": "x", "descricao": "", "serve_para": [], "base": "voar", "camadas": [
+        {"gesto": "correr", "olhar_para": "lua", "velocidade": 2}]}, BANCO))
+    assert "voar" in e and "dura_s" in e and "olhar_para" in e and "'velocidade' não existe" in e
+
+
+def test_camera_inclinada_mostra_menos_do_que_sobe():
+    M = cj.matriz(60, 0)
+    assert np.allclose(M @ M.T, np.eye(3)) and np.linalg.det(M) > 0
+    assert abs((M @ (0, 1.0, 0))[1] - 0.5) < 1e-9                                        # cos 60
+    assert (cj.matriz(0, 90) @ (0, 0, -1.0))[0] > 0.99                                   # virado 90: anda para a direita
+    sobe = {**BANCO["parado_respira"], "ciclo": True, "duracao_s": 1.0, "poses": [
+        {"t": 0.0, "braco_d": {"abre": 90}}, {"t": 0.5, "braco_d": {"abre": 90, "frente": 1}}]}
+    assert set(cj.leitura(sobe, 45, 0)) == set(cj.PONTAS)
+    assert cj.leitura(BANCO["acenar"], 0, 0)["mão direita"]["aparece"] > cj.leitura(BANCO["acenar"], 80, 0)["mão direita"]["aparece"] - 0.05
+
+
+@pytest.mark.parametrize("graus", (20.0, 45.0))
+def test_pessoa_em_pe_filmada_de_cima_volta_a_ficar_em_pe(graus):
+    import minecraft as mc
+    p = np.zeros((1, 33, 3))                                                            # x direita, y baixo, z longe; de frente
+    for i, (x, y, z) in {11: (.2, -.5, 0), 12: (-.2, -.5, 0), 23: (.1, 0, 0), 24: (-.1, 0, 0), 13: (.25, -.2, 0), 14: (-.25, -.2, 0),
+                         15: (.25, .05, 0), 16: (-.25, .05, 0), 25: (.1, .4, 0), 26: (-.1, .4, 0), 27: (.1, .8, 0), 28: (-.1, .8, 0),
+                         0: (0, -.7, -.1), 7: (.07, -.72, 0), 8: (-.07, -.72, 0)}.items():
+        p[0, i] = x, y, z
+    nivel = cl.nivelar(graus)
+    visto = p @ nivel                                                                   # o que a câmera inclinada vê
+    inclina = lambda q: cl.de_rotacoes(mc.rotacoes(q))[0][cl.COLUNA["coluna", "inclina"]]
+    assert visto[0, 12, 2] < 0                                                          # o alto do corpo fica mais perto
+    assert abs(inclina(visto)) > graus - 2 and abs(inclina(visto @ nivel.T)) < 1
+
+
+def test_conselho_avisa_quando_o_aceno_se_perde_contra_o_corpo():
+    c = cj.conselhos(BANCO["acenar"], 45)
+    assert any("para a direita" in a and "mão direita" in a and "sem recorte" in a for a in c)
+    assert not any("para a esquerda" in a and "mão direita" in a for a in c)
+
+
+def test_medir_acusa_voo_lento_e_mao_rapida():
+    lento = {**BANCO["correr"], "velocidade_m_s": 0.8}
+    assert any("flutuar" in a for a in fisica.medir(lento)["avisos"])
+    rapido = {**BANCO["golpe_soco"], "duracao_s": 0.2, "poses": [{**p, "t": p["t"] * 0.28} for p in BANCO["golpe_soco"]["poses"]]}
+    assert any("boxeador" in a for a in fisica.medir(rapido)["avisos"])
+
+
+def test_corredor_decide_o_proprio_olhar_no_mod(tmp_path, monkeypatch):
+    import json
+    import zipfile
+    monkeypatch.setattr(via_mov, "ver_personagem", lambda *a: None)
+    via_mov.montar([via_mov.AQUI / "personagens" / f"{n}.json" for n in ("corredor", "zumbi")], BANCO, tmp_path)
+    with zipfile.ZipFile(tmp_path / "via_personagens.mcaddon") as z:
+        ler = lambda fim: json.loads(z.read(next(n for n in z.namelist() if n.endswith(fim))))
+        olhar = lambda n: ler(f"entity/{n}.entity.json")["minecraft:client_entity"]["description"]["animations"]["olhar"]
+        assert olhar("corredor") == "animation.via.so_pisca" and olhar("zumbi") == "animation.via.olhar"
+        assert "cabeca" not in ler("via_zumbi.animation.json")["animations"]["animation.via.so_pisca"]["bones"]

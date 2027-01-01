@@ -18,6 +18,8 @@ python via_mov.py extrair VIDEO --de 3.4 --ate 4.1 --nome ataque_garra --serve a
 Saem **dois** arquivos: `ataque_garra.json` (editar) e `ataque_garra.mp4` (olhar: vídeo, captura crua, clipe de frente e
 de lado). Use `--ciclo` no que repete. `--limpeza 2` alisa mais; `0.5` guarda golpe rápido.
 
+Vídeo filmado de cima: `--inclinacao GRAUS`. Testado num vídeo a 18,7°: as pernas melhoraram, o tronco passou do ponto.
+
 Leia os avisos. "ficou neutra" quer dizer que o vídeo não mostrou aquela parte: complete à mão e diga isso à pessoa.
 
 ## 3. Refinar à mão
@@ -48,12 +50,17 @@ Para a mão filmada de perto: `python via_mov.py esfera VIDEO --parte mao --nome
 
 **Conferir contra o vídeo com um agente:** `revisar` e `apurar`, explicados no [AGENTE.md](AGENTE.md).
 
+**Conferir e ver na câmera do jogo:** `medir NOME`, `ver NOME --camera 45`, `distancia golpe_soco parado_respira`.
+
+**Duas ações ao mesmo tempo** (correr e olhar o relógio): escreva uma receita, sem animar de novo. Veja o
+[GUIA-DE-MOVIMENTO.md](GUIA-DE-MOVIMENTO.md).
+
 ## 4. Comportamento: a árvore
 
 ```json
 {"nome": "guarda", "descricao": "Vigia; persegue e soca.", "velocidade_m_s": 1.2, "mistura_s": 0.2, "arvore":
   {"se": "atacando", "entao": {"clipe": "golpe_soco", "mistura_s": 0.08}, "senao":
-  {"se": "andando",  "entao": {"mistura": {"por": "velocidade", "0.9": "andar_normal", "2.0": "correr"}}, "senao":
+  {"se": "andando",  "entao": {"mistura": {"por": "velocidade", "1.3": "andar_normal", "2.8": "correr"}}, "senao":
                               {"clipe": "parado_atento"}}}}
 ```
 
