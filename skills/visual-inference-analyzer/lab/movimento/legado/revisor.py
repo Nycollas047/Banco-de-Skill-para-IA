@@ -6,6 +6,9 @@
 As instruções de quem julga estão em revisor/INSTRUCOES.md. DADOS.json é o varios_dados.json da mesma leitura.
 Alguns membros são tirados do lugar de propósito; a chave fica fora da pasta das folhas.
 """
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))   # os módulos atuais ficam na pasta de cima
 import argparse
 import json
 from pathlib import Path
@@ -154,7 +157,7 @@ def main(argv=None):
     m.add_argument("--chave", required=True)
     m.add_argument("--quadros", required=True, help="números de quadro separados por vírgula")
     m.add_argument("--chao", required=True, help="obrigatório: tomadas com a grade (as mesmas do varios.py)")
-    m.add_argument("--modelos", default=str(Path(__file__).parent / "modelos"))
+    m.add_argument("--modelos", default=str(Path(__file__).resolve().parents[1] / "modelos"))
     m.add_argument("--de", type=float, default=0.0)
     m.add_argument("--ate", type=float)
     m.add_argument("--pegadinhas", type=int, default=6)

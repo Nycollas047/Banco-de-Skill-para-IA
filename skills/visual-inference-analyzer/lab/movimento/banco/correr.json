@@ -1,0 +1,24 @@
+{
+ "formato": "via-clipe/1",
+ "nome": "correr",
+ "descricao": "Corrida com impulso: tronco inclinado, cotovelos dobrados e um instante no ar.",
+ "serve_para": [
+  "correr",
+  "perseguir",
+  "fugir"
+ ],
+ "ciclo": true,
+ "duracao_s": 0.64,
+ "fonte": "animado à mão no formato do clipe",
+ "velocidade_m_s": 2.03,
+ "poses": [
+  {"t": 0, "coluna": {"inclina": 14, "gira": 9}, "cabeca": {"inclina": -10, "gira": -9}, "perna_d": {"frente": 36}, "joelho_d": {"dobra": 22}, "perna_e": {"frente": -12}, "joelho_e": {"dobra": 75}, "braco_d": {"frente": -38, "abre": 8}, "cotovelo_d": {"dobra": 85}, "braco_e": {"frente": 38, "abre": 4}, "cotovelo_e": {"dobra": 95}},
+  {"t": 0.08, "coluna": {"inclina": 17, "gira": 5}, "cabeca": {"inclina": -12, "gira": -5}, "perna_d": {"frente": 22}, "joelho_d": {"dobra": 38}, "perna_e": {"frente": 10}, "joelho_e": {"dobra": 105}, "braco_d": {"frente": -22, "abre": 8}, "cotovelo_d": {"dobra": 85}, "braco_e": {"frente": 22, "abre": 5}, "cotovelo_e": {"dobra": 90}},
+  {"t": 0.16, "coluna": {"inclina": 15}, "cabeca": {"inclina": -10}, "perna_d": {"frente": -4}, "joelho_d": {"dobra": 25}, "perna_e": {"frente": 42}, "joelho_e": {"dobra": 98}, "braco_d": {"frente": 2, "abre": 7}, "cotovelo_d": {"dobra": 88}, "braco_e": {"frente": -2, "abre": 7}, "cotovelo_e": {"dobra": 86}},
+  {"t": 0.24, "quadril": {"sobe": 0.1}, "coluna": {"inclina": 13, "gira": -6}, "cabeca": {"inclina": -9, "gira": 6}, "perna_d": {"frente": -27}, "joelho_d": {"dobra": 16}, "perna_e": {"frente": 56}, "joelho_e": {"dobra": 72}, "braco_d": {"frente": 25, "abre": 5}, "cotovelo_d": {"dobra": 92}, "braco_e": {"frente": -28, "abre": 8}, "cotovelo_e": {"dobra": 85}},
+  {"t": 0.32, "coluna": {"inclina": 14, "gira": -9}, "cabeca": {"inclina": -10, "gira": 9}, "perna_e": {"frente": 36}, "joelho_e": {"dobra": 22}, "perna_d": {"frente": -12}, "joelho_d": {"dobra": 75}, "braco_e": {"frente": -38, "abre": 8}, "cotovelo_e": {"dobra": 85}, "braco_d": {"frente": 38, "abre": 4}, "cotovelo_d": {"dobra": 95}},
+  {"t": 0.4, "coluna": {"inclina": 17, "gira": -5}, "cabeca": {"inclina": -12, "gira": 5}, "perna_e": {"frente": 22}, "joelho_e": {"dobra": 38}, "perna_d": {"frente": 10}, "joelho_d": {"dobra": 105}, "braco_e": {"frente": -22, "abre": 8}, "cotovelo_e": {"dobra": 85}, "braco_d": {"frente": 22, "abre": 5}, "cotovelo_d": {"dobra": 90}},
+  {"t": 0.48, "coluna": {"inclina": 15}, "cabeca": {"inclina": -10}, "perna_e": {"frente": -4}, "joelho_e": {"dobra": 25}, "perna_d": {"frente": 42}, "joelho_d": {"dobra": 98}, "braco_e": {"frente": 2, "abre": 7}, "cotovelo_e": {"dobra": 88}, "braco_d": {"frente": -2, "abre": 7}, "cotovelo_d": {"dobra": 86}},
+  {"t": 0.56, "quadril": {"sobe": 0.1}, "coluna": {"inclina": 13, "gira": 6}, "cabeca": {"inclina": -9, "gira": -6}, "perna_e": {"frente": -27}, "joelho_e": {"dobra": 16}, "perna_d": {"frente": 56}, "joelho_d": {"dobra": 72}, "braco_e": {"frente": 25, "abre": 5}, "cotovelo_e": {"dobra": 92}, "braco_d": {"frente": -28, "abre": 8}, "cotovelo_d": {"dobra": 85}}
+ ]
+}

@@ -9,6 +9,9 @@ MOVIMENTO: {"corpo": PASTA, "q": [de, ate]?, "vaivem": true?, "ciclo": true?, "b
 PASTA é a saída do capturar.py (captura.npz) ou do pos_processo.py (movimento_limpo.npz). A boca pode vir de outro
 trecho: ela é esticada para durar o mesmo que o corpo. É montagem, e o relato diz de onde veio cada parte.
 """
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))   # os módulos atuais ficam na pasta de cima
 import argparse
 import json
 from pathlib import Path

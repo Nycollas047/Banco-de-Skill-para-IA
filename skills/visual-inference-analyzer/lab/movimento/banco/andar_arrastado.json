@@ -1,0 +1,20 @@
+{
+ "formato": "via-clipe/1",
+ "nome": "andar_arrastado",
+ "descricao": "Andar de zumbi: uma perna puxa, a outra arrasta, tronco torto e braços moles na frente.",
+ "serve_para": [
+  "andar",
+  "zumbi"
+ ],
+ "ciclo": true,
+ "duracao_s": 1.5,
+ "fonte": "animado à mão no formato do clipe",
+ "velocidade_m_s": 0.35,
+ "poses": [
+  {"t": 0, "coluna": {"inclina": 12, "tomba": -5, "gira": 6}, "cabeca": {"inclina": 4, "tomba": 14}, "braco_d": {"frente": 48, "abre": 12}, "cotovelo_d": {"dobra": 35}, "braco_e": {"frente": 22, "abre": 8}, "cotovelo_e": {"dobra": 55}, "perna_d": {"frente": 24, "abre": 3}, "joelho_d": {"dobra": 6}, "perna_e": {"frente": -14, "abre": 6}, "joelho_e": {"dobra": 10}},
+  {"t": 0.3, "coluna": {"inclina": 17, "tomba": -8, "gira": 2}, "cabeca": {"inclina": 8, "tomba": 18}, "braco_d": {"frente": 42, "abre": 12}, "cotovelo_d": {"dobra": 30}, "braco_e": {"frente": 26, "abre": 8}, "cotovelo_e": {"dobra": 50}, "perna_d": {"frente": 12, "abre": 3}, "joelho_d": {"dobra": 14}, "perna_e": {"frente": -20, "abre": 8}, "joelho_e": {"dobra": 18}},
+  {"t": 0.75, "coluna": {"inclina": 14, "tomba": -9, "gira": -6}, "cabeca": {"inclina": 2, "tomba": 16}, "braco_d": {"frente": 50, "abre": 10}, "cotovelo_d": {"dobra": 38}, "braco_e": {"frente": 34, "abre": 9}, "cotovelo_e": {"dobra": 42}, "perna_d": {"frente": -10, "abre": 3}, "joelho_d": {"dobra": 6}, "perna_e": {"frente": 12, "abre": 7}, "joelho_e": {"dobra": 16}},
+  {"t": 0.95, "coluna": {"inclina": 16, "tomba": 3, "gira": -4}, "cabeca": {"inclina": 6, "tomba": 8}, "braco_d": {"frente": 54, "abre": 10}, "cotovelo_d": {"dobra": 42}, "braco_e": {"frente": 30, "abre": 8}, "cotovelo_e": {"dobra": 48}, "perna_d": {"frente": -16, "abre": 3}, "joelho_d": {"dobra": 28}, "perna_e": {"frente": 6, "abre": 6}, "joelho_e": {"dobra": 12}},
+  {"t": 1.22, "coluna": {"inclina": 11, "tomba": 5, "gira": 2}, "cabeca": {"inclina": 2, "tomba": 9}, "braco_d": {"frente": 52, "abre": 11}, "cotovelo_d": {"dobra": 38}, "braco_e": {"frente": 24, "abre": 8}, "cotovelo_e": {"dobra": 54}, "perna_d": {"frente": 20, "abre": 3}, "joelho_d": {"dobra": 48}, "perna_e": {"frente": -5, "abre": 6}, "joelho_e": {"dobra": 7}}
+ ]
+}

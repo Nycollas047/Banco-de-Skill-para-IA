@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 from PIL import Image, ImageDraw
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[1] / "legado")]
 import chao  # noqa: E402
 import camera  # noqa: E402
 import coerencia
@@ -1988,3 +1988,150 @@ def test_imagem_manda_no_plano_e_o_modelo_na_profundidade():
     desvio = lambda p: p[[7, 8], 0].mean() - p[[11, 12], 0].mean()
     assert abs(desvio(m[0])) < 0.02 < abs(desvio(torto))
     assert np.allclose(m[0, :, 2], torto[:, 2])
+
+
+# ---------------------------------------------------------------- clipe, limpeza, árvore e banco
+
+import arvore  # noqa: E402
+import clipe as cl  # noqa: E402
+import via_mov  # noqa: E402
+
+BANCO = via_mov.abrir_banco([])
+
+
+def _angulos(**k):
+    v = np.zeros(len(cl.CURVAS))
+    for j, a in k.items():
+        for n, x in a.items():
+            v[cl.COLUNA[j, n]] = x
+    return v
+
+
+def test_clipe_angulos_tem_o_sentido_que_o_guia_diz():
+    aponta = lambda v, osso: cl.para_rotacoes(v)[0][osso] @ (0, -1.0, 0)          # mundo: -z é a frente, +x a direita dele
+    for l, s in (("d", 1), ("e", -1)):
+        assert aponta(_angulos(**{f"braco_{l}": {"frente": 90}}), f"braco_{l}")[2] < -0.99
+        assert aponta(_angulos(**{f"braco_{l}": {"abre": 90}}), f"braco_{l}")[0] * s > 0.99
+        assert aponta(_angulos(**{f"cotovelo_{l}": {"dobra": 90}}), f"antebraco_{l}")[2] < -0.99      # mão para a frente
+        assert aponta(_angulos(**{f"joelho_{l}": {"dobra": 90}}), f"canela_{l}")[2] > 0.99            # pé para trás
+    topo = lambda **k: cl.para_rotacoes(_angulos(coluna=k))[0]["corpo"] @ (0, 1.0, 0)
+    assert topo(inclina=30)[2] < -0.4 and topo(tomba=30)[0] < -0.4                                 # frente; esquerda dele
+    assert (cl.para_rotacoes(_angulos(cabeca={"gira": 40}))[0]["cabeca"] @ (0, 0, -1.0))[0] < -0.5
+
+
+def test_clipe_vai_e_volta_das_rotacoes():
+    v = np.array([_angulos(coluna={"inclina": 12, "gira": 20, "tomba": -5}, cabeca={"gira": -30}, braco_d={"frente": 70, "abre": 25},
+                        cotovelo_d={"dobra": 60}, perna_e={"frente": 30, "gira": 10}, joelho_e={"dobra": 45})] * 3)
+    volta = cl.de_rotacoes([cl.para_rotacoes(x)[0] for x in v])
+    assert np.abs(volta - v).max() < 1e-6
+
+
+def test_limpeza_tira_o_tremor_sem_cortar_o_movimento_e_segura_o_que_sumiu():
+    fps, t = 30.0, np.arange(90) / 30
+    certo = np.array([_angulos(braco_d={"frente": 60 * np.sin(2 * np.pi * 1.0 * x)}, perna_d={"frente": 20},
+                            joelho_d={"dobra": 30}) for x in t])
+    sorte = np.random.default_rng(0)
+    sujo = certo + sorte.normal(0, 4, certo.shape) * (np.abs(certo).max(0) > 0)
+    sujo[40, cl.COLUNA["braco_d", "frente"]] += 90                                  # um pulo de um quadro
+    sujo[70:, cl.COLUNA["joelho_d", "dobra"]] = 140                                 # a perna saiu do quadro: chute do modelo
+    rot = [cl.para_rotacoes(v)[0] for v in sujo]
+    pesos = {j: np.ones(90) for j in cl.PONTOS}
+    pesos["joelho_d"] = (t < 70 / 30).astype(float)
+    lisas = cl.limpar_rotacoes(rot, pesos, fps)
+    assert cl.tremor(lisas, fps) < 0.35 * cl.tremor(rot, fps)
+    v = cl.de_rotacoes(lisas)
+    erro = np.abs(v - certo)
+    assert erro[:, cl.COLUNA["braco_d", "frente"]].mean() < 3.5                     # o braço ainda vai de -60 a 60
+    assert erro[:, cl.COLUNA["joelho_d", "dobra"]].max() < 10                       # segurou, não dobrou a 140
+    limpo, conf, avisos = cl.limpar(v, {**pesos, "perna_d": np.zeros(90)}, fps)
+    assert conf["perna_d"] == 0 and limpo[:, cl.COLUNA["perna_d", "frente"]].max() == 0 and "perna_d" in avisos[0]
+
+
+def test_poses_chave_sao_poucas_e_refazem_a_curva():
+    v = np.array([_angulos(braco_e={"frente": 50 * np.sin(2 * np.pi * k / 60)}, cabeca={"gira": 20}) for k in range(60)])
+    poses, dura = cl.poses_chave(v, 30, True)
+    c = {"nome": "x", "descricao": "", "serve_para": [], "ciclo": True, "duracao_s": dura, "poses": poses}
+    assert len(poses) <= 12 and dura == 2.0
+    assert np.abs(cl.avaliar(c, np.arange(60) / 30) - v).max() < 6
+
+
+def test_conferir_diz_o_que_esta_errado():
+    c = {"nome": "x", "descricao": "", "serve_para": [], "ciclo": False, "duracao_s": 1, "poses": [
+        {"t": 0, "joelho_d": {"dobra": -20}}, {"t": 0.5, "asa": {"abre": 1}}, {"t": 0.4}]}
+    e = " | ".join(cl.conferir(c))
+    assert "joelho_d.dobra = -20" in e and "'asa' não existe" in e and "não cresce" in e
+
+
+def test_banco_que_vem_junto_esta_certo_e_descrito():
+    assert len(BANCO) >= 8
+    for n, c in BANCO.items():
+        assert not cl.conferir(c) and len(c["descricao"]) > 20 and c["serve_para"], n
+        if c["ciclo"]:
+            fim, inicio = cl.avaliar(c, [c["duracao_s"] - 1e-4, 0.0])
+            assert np.abs(fim - inicio).max() < 1, n
+    assert 0.5 < BANCO["andar_normal"]["velocidade_m_s"] < BANCO["correr"]["velocidade_m_s"]
+
+
+def test_espelhar_troca_os_lados():
+    c = cl.espelhar(BANCO["golpe_soco"])
+    a, b = cl.para_rotacoes(cl.avaliar(BANCO["golpe_soco"], 0.25)[0])[0], cl.para_rotacoes(cl.avaliar(c, 0.25)[0])[0]
+    e = np.diag((-1.0, 1, 1))
+    assert np.allclose(b["antebraco_e"], e @ a["antebraco_d"] @ e, atol=1e-9)
+
+
+def _personagens():
+    import json
+    return [json.loads(f.read_text(encoding="utf-8")) for f in sorted((via_mov.AQUI / "personagens").glob("*.json"))]
+
+
+def test_arvore_escolhe_mistura_e_termina_o_golpe():
+    p = next(x for x in _personagens() if x["nome"] == "pessoa")
+    oque = lambda **s: arvore.nome_da_folha(arvore.decidir(p["arvore"], s)[0])
+    assert oque() == "parado_respira" and oque(andando=1, velocidade=1) == "andar_normal_correr"
+    assert oque(atacando=1, andando=1) == "golpe_soco" and oque(morto=1, atacando=1) == "cair_de_joelhos"
+    assert arvore.vale("vida < 0.3", {"vida": 0.2}) and arvore.vale("não andando", {})
+    toc = arvore.Tocador(p, BANCO)
+    toc.passo({"atacando": 1}, 1 / 30)
+    for _ in range(8):
+        toc.passo({}, 1 / 30)
+    assert toc.folha["clipe"] == "golpe_soco"                                       # não corta o soco no meio
+    for _ in range(14):
+        toc.passo({}, 1 / 30)
+    assert toc.folha["clipe"] == "parado_respira"
+
+
+def test_passagem_entre_clipes_nao_da_salto():
+    p = next(x for x in _personagens() if x["nome"] == "pessoa")
+    toc, rot = arvore.Tocador(p, BANCO), []
+    for k in range(60):
+        rot.append(toc.passo({"andando": float(k > 20), "velocidade": 1.0 if k > 20 else 0.0}, 1 / 30)[0])
+    giro = lambda a, b: max(np.degrees(np.arccos(np.clip((np.trace(a[n].T @ b[n]) - 1) / 2, -1, 1))) for n in a)
+    assert max(giro(a, b) for a, b in zip(rot, rot[1:])) < 25
+
+
+def test_arvore_errada_e_explicada():
+    p = {"nome": "x", "descricao": "", "arvore": {"se": "voando", "entao": {"clipe": "nada"}, "senao": {"clipe": "correr"}}}
+    e = " | ".join(arvore.conferir(p, BANCO))
+    assert "voando" in e and "'nada' não está no banco" in e
+
+
+def test_personagem_vira_mod_inteiro(tmp_path, monkeypatch):
+    import json
+    import zipfile
+    monkeypatch.setattr(via_mov, "ver_personagem", lambda *a: None)
+    arqs = sorted((via_mov.AQUI / "personagens").glob("*.json"))
+    via_mov.montar(arqs, BANCO, tmp_path)
+    with zipfile.ZipFile(tmp_path / "via_personagens.mcaddon") as z:
+        ler = lambda fim: json.loads(z.read(next(n for n in z.namelist() if n.endswith(fim))))
+        anima = ler("via_zumbi.animation.json")["animations"]
+        controles = ler("animation_controllers.json")["animation_controllers"]
+        for p in _personagens():
+            d = ler(f"entity/{p['nome']}.entity.json")["minecraft:client_entity"]["description"]
+            estados = controles[f"controller.animation.via.{p['nome']}"]["states"]
+            for e in estados.values():
+                for x in e["animations"]:
+                    assert d["animations"][x if isinstance(x, str) else next(iter(x))] in anima
+                assert all(next(iter(t)) in estados for t in e["transitions"])
+                assert all(x.count("(") == x.count(")") for t in e["transitions"] for x in t.values())
+    andar = anima["animation.via.zumbi.andar_arrastado"]
+    assert "query.ground_speed" in andar["anim_time_update"]                        # o passo segue o chão

@@ -1,0 +1,20 @@
+{
+ "formato": "via-clipe/1",
+ "nome": "cair_de_joelhos",
+ "descricao": "Perde a força, cai de joelhos e a cabeça desaba. Termina parado; não volta.",
+ "serve_para": [
+  "morrer",
+  "desmaiar"
+ ],
+ "ciclo": false,
+ "duracao_s": 1.3,
+ "fonte": "animado à mão no formato do clipe",
+ "velocidade_m_s": 0.0,
+ "poses": [
+  {"t": 0},
+  {"t": 0.25, "coluna": {"inclina": -8, "tomba": 4}, "cabeca": {"inclina": -16}, "boca": {"abre": 0.5}, "braco_d": {"frente": 10, "abre": 15}, "cotovelo_d": {"dobra": 20}, "braco_e": {"frente": 6, "abre": 18}, "cotovelo_e": {"dobra": 20}, "perna_d": {"frente": 12}, "joelho_d": {"dobra": 28}, "perna_e": {"frente": 14}, "joelho_e": {"dobra": 32}},
+  {"t": 0.6, "coluna": {"inclina": 12, "tomba": 3}, "cabeca": {"inclina": 10}, "boca": {"abre": 0.3}, "olhos": {"fecha": 0.5}, "braco_d": {"frente": -10, "abre": 20}, "cotovelo_d": {"dobra": 25}, "braco_e": {"frente": -12, "abre": 22}, "cotovelo_e": {"dobra": 22}, "perna_d": {"frente": 8}, "joelho_d": {"dobra": 92}, "perna_e": {"frente": 6}, "joelho_e": {"dobra": 90}},
+  {"t": 0.85, "coluna": {"inclina": 30, "tomba": 6}, "cabeca": {"inclina": 30, "tomba": 8}, "olhos": {"fecha": 1}, "braco_d": {"frente": 22, "abre": 6}, "cotovelo_d": {"dobra": 12}, "braco_e": {"frente": 24, "abre": 6}, "cotovelo_e": {"dobra": 12}, "perna_d": {"frente": 4}, "joelho_d": {"dobra": 98}, "perna_e": {"frente": 2}, "joelho_e": {"dobra": 96}},
+  {"t": 1.3, "coluna": {"inclina": 36, "tomba": 8}, "cabeca": {"inclina": 38, "tomba": 10}, "olhos": {"fecha": 1}, "braco_d": {"frente": 32, "abre": 4}, "cotovelo_d": {"dobra": 8}, "braco_e": {"frente": 34, "abre": 4}, "cotovelo_e": {"dobra": 8}, "perna_d": {"frente": 4}, "joelho_d": {"dobra": 98}, "perna_e": {"frente": 2}, "joelho_e": {"dobra": 96}}
+ ]
+}

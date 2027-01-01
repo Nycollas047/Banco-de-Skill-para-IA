@@ -1,11 +1,10 @@
-"""Um comando do vídeo ao jogo: acha os trechos bons, captura corpo e rosto e monta o mod. EXPERIMENTAL.
+"""Acha os trechos bons de um vídeo e captura corpo e rosto. Use pelo via_mov.py. EXPERIMENTAL.
 
     vídeo ─► VIA (cortes) ─► planos ─► pessoa e nota de cada plano ─► achados.json + achados.png
-          └► trecho escolhido ─► corpo (modo livre) + rosto ─► captura.npz ─► captura.mp4, BVH, mod
+          └► trecho escolhido ─► corpo (modo livre) + rosto ─► captura.npz ─► clipe.py
 
     python capturar.py achar   VIDEO --saida DIR                     # só procura: barato, rode primeiro
     python capturar.py trecho  VIDEO --de S --ate S --saida DIR      # captura um trecho
-    python capturar.py tudo    VIDEO --saida DIR [--de S --ate S]    # acha o melhor (ou usa o trecho dado) e faz o mod
 
 Modo livre: não pede grade do chão nem câmera parada, então serve para vídeo de celular na mão, jogo e cortes
 curtos. Em troca, não mede deslocamento no piso nem contato dos pés: o corpo sai no lugar, com o pé mais baixo no
@@ -267,7 +266,7 @@ def trecho(video, de, ate, pasta, modelos, com_rosto=True):
 
 def main(argv=None):
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument("modo", choices=("achar", "trecho", "tudo"))
+    a.add_argument("modo", choices=("achar", "trecho"))
     a.add_argument("video")
     a.add_argument("--de", type=float, default=0.0)
     a.add_argument("--ate", type=float)
@@ -283,23 +282,8 @@ def main(argv=None):
             print(f"corpo {c['de_s']:.2f}-{c['ate_s']:.2f} s  nota {c['nota']}  visto {c['corpo']:.0%}  movimento {c['movimento_m_s']} m/s")
         for x in s["rosto"]:
             print(f"rosto {x['de_s']:.2f}-{x['ate_s']:.2f} s  serve {x['rosto']['serve']:.0%}  {x['rosto']['altura_px']} px")
-    elif a.modo == "trecho":
-        trecho(a.video, a.de, a.ate, pasta, a.modelos)
     else:
-        import mod
-        import previa_mod
-        de, ate = a.de, a.ate
-        if ate is None:
-            s = achar(a.video, pasta, a.modelos)
-            if not s["corpo"]:
-                raise SystemExit("nenhum plano com corpo que sirva; veja achados.png")
-            de, ate = s["corpo"][0]["corpo"]["de_s"], s["corpo"][0]["corpo"]["ate_s"]
-            print(f"melhor trecho: {de} a {ate} s (os outros estão em achados.png)")
-        trecho(a.video, de, ate, pasta / "captura", a.modelos)
-        mod.montar({"nome": "via_captura", "titulo": "Captura VIA",
-                    "entidades": {"captura_palco": {"corpo": str(pasta / "captura")}}}, pasta)
-        previa_mod.gravar(pasta / "via_captura.mcaddon", pasta / "previa.mp4")
-        print(f"pronto: {pasta}/via_captura.icmod, .mcaddon e previa.mp4")
+        trecho(a.video, a.de, a.ate, pasta, a.modelos)
 
 
 if __name__ == "__main__":

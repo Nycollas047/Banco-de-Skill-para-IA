@@ -1,0 +1,6 @@
+{"nome": "pessoa", "titulo": "Pessoa VIA", "descricao": "Modelo para copiar: respira, anda, corre conforme a velocidade, soca e cai.", "velocidade_m_s": 1.0, "mistura_s": 0.2,
+ "arvore":
+  {"se": "morto", "entao": {"clipe": "cair_de_joelhos", "mistura_s": 0.1}, "senao":
+  {"se": "atacando", "entao": {"clipe": "golpe_soco", "mistura_s": 0.08}, "senao":
+  {"se": "andando", "entao": {"mistura": {"por": "velocidade", "0.9": "andar_normal", "2.0": "correr"}}, "senao":
+   {"clipe": "parado_respira"}}}}}

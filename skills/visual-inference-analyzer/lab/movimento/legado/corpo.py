@@ -12,6 +12,9 @@ estimativa do modelo de pose, não a verdade.
 Coordenadas em metros, alinhadas com a gravidade: x para a direita da imagem, y para baixo, z para a frente.
 Sem a mão não há braço; sem o pé não há perna: nada é desenhado a partir do nada.
 """
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))   # os módulos atuais ficam na pasta de cima
 import numpy as np
 
 # proporções de um adulto de ~1,75 m (suposição declarada, não medida no vídeo)

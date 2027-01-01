@@ -1,0 +1,229 @@
+"""VIA Movimento: do vídeo ao boneco animado. A única porta de entrada.
+
+    vídeo ─► achar ─► extrair ─► BANCO (clipes limpos, com descrição) ─► personagem (árvore de decisão) ─► montar ─► jogo
+
+    python via_mov.py achar    VIDEO --saida S                        onde estão os trechos bons (achados.png)
+    python via_mov.py extrair  VIDEO --de A --ate B --nome N --descricao "..." --serve andar,zumbi [--ciclo] [--banco DIR]
+    python via_mov.py banco    [--banco DIR]                          lista os clipes e para que servem
+    python via_mov.py ver      N [--banco DIR] --saida S              vídeo de um clipe
+    python via_mov.py conferir ARQUIVO.json [--banco DIR]             erros de um clipe ou personagem editado à mão
+    python via_mov.py montar   PERSONAGEM.json ... --saida S [--banco DIR]   mod (.icmod, .mcaddon) e prévia
+
+Cada comando entrega só duas coisas: um .json para editar e um .mp4 para olhar. O resto vai para _interno/.
+Antes de usar, leia COMO-USAR.md.
+"""
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageDraw
+
+import arvore
+import clipe as cl
+import saida
+
+AQUI = Path(__file__).parent
+
+
+def abrir_banco(pastas):
+    """{nome: clipe} das pastas, na ordem; a pasta dada vence a que vem com o programa."""
+    banco = {}
+    for p in [AQUI / "banco", *map(Path, pastas or [])]:
+        for f in sorted(p.glob("*.json")):
+            c = cl.ler(f)
+            banco[c["nome"]] = c
+    return banco
+
+
+def indice(banco):
+    """Tabela em Markdown: o que cada clipe é e quando usar."""
+    linhas = ["| Clipe | Serve para | O que é | Duração | Anda | Confiança |", "|---|---|---|---|---|---|"]
+    for n, c in sorted(banco.items(), key=lambda x: (x[1]["serve_para"], x[0])):
+        conf = c.get("confianca")
+        fraco = [j for j, v in conf.items() if v < 0.5] if conf else []
+        linhas.append(f"| `{n}` | {', '.join(c['serve_para'])} | {c['descricao']} | {c['duracao_s']:.1f} s{' em ciclo' if c['ciclo'] else ''} | "
+                      f"{str(c['velocidade_m_s']) + ' m/s' if c.get('velocidade_m_s') else '—'} | "
+                      f"{'feito à mão' if not conf else 'fraca em ' + ', '.join(fraco) if fraco else 'boa'} |")
+    return "\n".join(linhas) + "\n"
+
+
+def _quadro(titulo, paineis, rodape=""):
+    larg = sum(p.width for p in paineis)
+    t = Image.new("RGB", (larg + larg % 2, 480), saida.FUNDO)
+    x = 0
+    for p in paineis:
+        t.paste(p, (x, 30))
+        x += p.width
+    d = ImageDraw.Draw(t)
+    d.text((8, 7), titulo, fill=(240, 240, 245), font=saida.fonte(14, True))
+    d.text((8, 458), rodape, fill=(190, 200, 215), font=saida.fonte(13))
+    return t
+
+
+def ver_clipe(clipe, destino, quadros=None, bruto=None, fps=30.0):
+    """Sempre o mesmo desenho: [vídeo | captura crua] | clipe de frente | clipe de lado."""
+    from previa_mod import desenhar
+    import minecraft as mc
+    dura = clipe["duracao_s"]
+    n = max(2, int(round(dura * 30)))
+    voltas = max(1, int(np.ceil(4.0 / dura)))
+
+    def pinta(k):
+        t = (k % n) / 30
+        r, d = cl.para_rotacoes(cl.avaliar(clipe, t)[0])
+        fecha = cl.avaliar(clipe, t)[0][cl.COLUNA["olhos", "fecha"]]
+        paineis, nomes = [], ""
+        if quadros is not None:
+            i = min(int(t * fps), len(quadros) - 1)
+            im = Image.fromarray(quadros[i])
+            im.thumbnail((420, 420))
+            paineis.append(im)
+            rb = bruto[min(i, len(bruto) - 1)]
+            db = np.array([0, -min(mc.cantos(mc.montar(rb), m)[:, 1].min() for m in ("canela_d", "canela_e")), 0])
+            paineis.append(desenhar((rb, db), 0, 0, (240, 420), 10))
+            nomes = "vídeo | cru | "
+        paineis += [desenhar((r, d), fecha, 0, (240, 420), 10), desenhar((r, d), fecha, 75, (240, 420), 10)]
+        return _quadro(f"{clipe['nome']} · {t:.2f} s", paineis, f"{nomes}clipe de frente | de lado")
+    saida.gravar_video(destino, pinta, n * voltas, 30)
+
+
+def extrair(video, de, ate, nome, descricao, serve, ciclo, pasta, modelos, forca=1.0):
+    import capturar
+    pasta = Path(pasta)
+    interno = pasta / "_interno" / nome
+    quadros, *_ = capturar.trecho(video, de, ate, interno, modelos)
+    npz = np.load(interno / "captura.npz")
+    c, bruto, _ = cl.de_captura(npz, nome, descricao, serve, ciclo, forca, f"vídeo {Path(video).name}, {de} a {ate} s")
+    cl.gravar(c, pasta / f"{nome}.json")
+    ver_clipe(c, pasta / f"{nome}.mp4", None if ciclo else quadros, None if ciclo else bruto, float(npz["fps"]))
+    print(f"{nome}: {len(c['poses'])} poses, tremor {c['tremor_graus']['video']}° → {c['tremor_graus']['clipe']}°")
+    for a in c["avisos"]:
+        print("  atenção:", a)
+    return c
+
+
+def roteiro(personagem, banco):
+    """[(sinais, segundos)] que passam por todas as folhas da árvore, para a prévia mostrar tudo."""
+    partes = []
+    for folha, caminho in reversed(arvore.folhas(personagem["arvore"])):
+        s = {"vida": 1.0, "velocidade": 0.0}
+        for cond, sim in caminho:
+            n, op, x = arvore._partes(cond)
+            if op == "==":
+                s[n] = float(bool(x) == sim)
+            else:
+                s[n] = x * 1.3 + 0.01 if (op == ">") == sim else x * 0.6
+        if "mistura" in folha:
+            ps = arvore.pontos(folha)
+            s[folha["mistura"]["por"]] = ps[0][0]
+            partes += [({**s, folha["mistura"]["por"]: float(v)}, 0.1) for v in np.linspace(ps[0][0], ps[-1][0], 35)]
+        else:
+            c = banco[folha["clipe"]]
+            if c.get("velocidade_m_s"):
+                s["velocidade"] = s["velocidade"] if s["velocidade"] > 0.15 else c["velocidade_m_s"]
+            partes.append((s, max(1.8, min(3.0, c["duracao_s"])) if c["ciclo"] else c["duracao_s"] + (1.2 if folha is arvore.folhas(personagem["arvore"])[0][0] else -0.04)))
+        if arvore.decidir(personagem["arvore"], partes[-1][0])[0] is not folha:
+            partes.pop()
+    return partes
+
+
+def ver_personagem(personagem, banco, destino):
+    from previa_mod import desenhar
+    toc = arvore.Tocador(personagem, banco)
+    linha = [s for s, dura in roteiro(personagem, banco) for _ in range(max(1, int(dura * 30)))]
+
+    def pinta(k):
+        r, d = toc.passo(linha[k], 1 / 30)
+        oque = arvore.nome_da_folha(toc.folha)
+        porque = ", ".join(toc.motivo) or "sempre"
+        return _quadro(f"{personagem['nome']} → {oque}", [desenhar((r, d), 0, y, (300, 420), 11) for y in (0, 75)],
+                       f"porque: {porque} · {linha[k].get('velocidade', 0):.1f} m/s")
+    saida.gravar_video(destino, pinta, len(linha), 30)
+
+
+def montar(arquivos, banco, pasta, nome_mod="via_personagens", titulo="Personagens VIA"):
+    """O mod com um mob por personagem (`via:NOME`) e um de exposição (`via:NOME_palco`) que mostra a árvore inteira."""
+    import minecraft as mc
+    pasta = Path(pasta)
+    pasta.mkdir(parents=True, exist_ok=True)
+    animacoes, controles, nomes, velocidade = {}, {}, {}, {}
+    for f in arquivos:
+        p = json.loads(Path(f).read_text(encoding="utf-8"))
+        erros = arvore.conferir(p, banco)
+        if erros:
+            raise SystemExit(f"{f}:\n  " + "\n  ".join(erros))
+        n, usados = p["nome"], {}
+        for folha, _ in arvore.folhas(p["arvore"]):
+            for c in [folha["clipe"]] if "clipe" in folha else [c for _, c in arvore.pontos(folha)]:
+                clipe, mist = banco[c], "mistura" in folha
+                F = max(2, int(round(clipe["duracao_s"] * 24)))
+                v = cl.avaliar(clipe, np.arange(F + (not clipe["ciclo"])) * clipe["duracao_s"] / F)
+                poses = [cl.para_rotacoes(x) for x in v]
+                usados[c + ("_m" if mist else "")] = mc.animacao(
+                    [r for r, _ in poses], np.array([d for _, d in poses]), F / clipe["duracao_s"], clipe["ciclo"],
+                    tempo=arvore.tempo(clipe, folha if mist else None, banco))
+        animacoes[n], controles[n], nomes[n] = usados, arvore.controlador(p, banco), p.get("titulo", n.capitalize())
+        # atributo do jogo: pela gravação de 01/01, 0,14 deu cerca de 0,55 m/s (v ≈ 28 × atributo²); conferir no jogo
+        velocidade[n] = round(float(np.clip(np.sqrt(p.get("velocidade_m_s", 1.0) / 28.0), 0.05, 0.4)), 3)
+        toc, rot, desl = arvore.Tocador(p, banco), [], []
+        for s, dura in roteiro(p, banco):
+            for _ in range(max(1, int(dura * 24))):
+                r, d = toc.passo(s, 1 / 24)
+                rot.append(r)
+                desl.append(d)
+        animacoes[f"{n}_palco"], nomes[f"{n}_palco"] = mc.animacao(rot, np.array(desl), 24), nomes[n] + " (mostruário)"
+        velocidade[f"{n}_palco"] = 0.1
+        ver_personagem(p, banco, pasta / f"{n}.mp4")
+        print(f"{n}: /summon via:{n}   e   /summon via:{n}_palco")
+    pacotes = mc.arquivos(animacoes, velocidade, titulo, nome_mod, (), controles, nomes)
+    mc.empacotar(pacotes, pasta, nome_mod, titulo, "".join(f"/summon via:{n}\n" for n in animacoes))
+    return pacotes
+
+
+def main(argv=None):
+    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    a.add_argument("comando", choices=("achar", "extrair", "banco", "ver", "conferir", "montar"))
+    a.add_argument("alvo", nargs="*")
+    a.add_argument("--banco", action="append", help="pasta com clipes seus (pode repetir); em 'extrair', onde gravar")
+    a.add_argument("--saida")
+    a.add_argument("--de", type=float, default=0.0)
+    a.add_argument("--ate", type=float)
+    a.add_argument("--nome")
+    a.add_argument("--descricao", default="")
+    a.add_argument("--serve", default="")
+    a.add_argument("--ciclo", action="store_true", help="movimento que repete (andar, respirar)")
+    a.add_argument("--limpeza", type=float, default=1.0, help="2 alisa mais, 0.5 alisa menos (golpe rápido)")
+    a.add_argument("--modelos", default=str(AQUI / "modelos"))
+    a = a.parse_args(argv)
+    if a.comando == "achar":
+        import capturar
+        capturar.main(["achar", a.alvo[0], "--saida", a.saida, "--modelos", a.modelos])
+    elif a.comando == "extrair":
+        if not (a.nome and a.descricao and a.serve and a.ate):
+            raise SystemExit("extrair precisa de --ate, --nome, --descricao e --serve: clipe sem descrição ninguém acha depois")
+        extrair(a.alvo[0], a.de, a.ate, a.nome, a.descricao, a.serve.split(","), a.ciclo, (a.banco or ["meu_banco"])[0],
+                a.modelos, a.limpeza)
+    elif a.comando == "banco":
+        banco = abrir_banco(a.banco)
+        print(indice(banco))
+        for p in a.banco or []:
+            (Path(p) / "INDICE.md").write_text(indice({n: c for n, c in banco.items() if (Path(p) / f"{n}.json").is_file()}), encoding="utf-8")
+    elif a.comando == "ver":
+        banco = abrir_banco(a.banco)
+        Path(a.saida).mkdir(parents=True, exist_ok=True)
+        for n in a.alvo:
+            ver_clipe(banco[n], Path(a.saida) / f"{n}.mp4")
+    elif a.comando == "conferir":
+        for f in a.alvo:
+            d = json.loads(Path(f).read_text(encoding="utf-8"))
+            erros = arvore.conferir(d, abrir_banco(a.banco)) if "arvore" in d else cl.conferir(d)
+            print(f"{f}: " + ("certo" if not erros else "\n  " + "\n  ".join(erros)))
+            if not erros and "arvore" in d:
+                print("  " + "\n  ".join(arvore.em_texto(d["arvore"])))
+    else:
+        montar(a.alvo, abrir_banco(a.banco), a.saida)
+
+
+if __name__ == "__main__":
+    main()

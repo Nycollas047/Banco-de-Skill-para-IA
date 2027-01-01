@@ -10,6 +10,9 @@ dele vale pouco. A chave fica fora da pasta das folhas.
 VEREDITO.json: {"1": {"A": {"amarelo": "certo", "azul": "errado", "rosa": "nao_da", "verde": "certo"},
                       "B": {...}}, "2": {...}}
 """
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))   # os módulos atuais ficam na pasta de cima
 import argparse
 import json
 from pathlib import Path
@@ -187,7 +190,7 @@ def main(argv=None):
     m.add_argument("video")
     m.add_argument("--folhas", required=True)
     m.add_argument("--chave", required=True)
-    m.add_argument("--modelos", default=str(Path(__file__).parent / "modelos"))
+    m.add_argument("--modelos", default=str(Path(__file__).resolve().parents[1] / "modelos"))
     m.add_argument("--de", type=float, default=0.0)
     m.add_argument("--ate", type=float)
     m.add_argument("--quadros", type=int, default=24)

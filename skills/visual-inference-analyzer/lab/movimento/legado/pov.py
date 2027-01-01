@@ -9,6 +9,9 @@ Como as partes se encaixam:
 
   python pov.py VIDEO --tomada tomadas/pov_muro.json --saida PASTA
 """
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))   # os módulos atuais ficam na pasta de cima
 import argparse
 import json
 from pathlib import Path
@@ -264,7 +267,7 @@ def main(argv=None):
     p.add_argument("video")
     p.add_argument("--tomada", required=True)
     p.add_argument("--saida", required=True)
-    p.add_argument("--modelos", default=str(Path(__file__).parent / "modelos"))
+    p.add_argument("--modelos", default=str(Path(__file__).resolve().parents[1] / "modelos"))
     a = p.parse_args(argv)
     esp = json.loads(Path(a.tomada).read_text(encoding="utf-8"))
     quadros, fps, fator = rastreio.ler_video(a.video, esp["de_s"], esp["ate_s"])

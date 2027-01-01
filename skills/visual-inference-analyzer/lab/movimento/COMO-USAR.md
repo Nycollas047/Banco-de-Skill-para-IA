@@ -1,0 +1,68 @@
+# Como usar a VIA Movimento (guia para pessoa ou modelo)
+
+Não reescreva código para usar. Primeira vez: `python obter_modelos.py`.
+
+## 1. Antes de extrair, olhe o banco
+
+`python via_mov.py banco --banco MEU_BANCO`. Se já existe um clipe que serve, use. Editar um clipe parecido costuma dar
+resultado melhor do que capturar de novo.
+
+## 2. Do vídeo ao clipe
+
+```bash
+python via_mov.py achar VIDEO --saida S            # abra S/achados.png e escolha com o olho
+python via_mov.py extrair VIDEO --de 3.4 --ate 4.1 --nome ataque_garra --serve atacar \
+       --descricao "Varre com o braço esquerdo por cima da cabeça." --banco MEU_BANCO
+```
+
+Saem **dois** arquivos: `ataque_garra.json` (editar) e `ataque_garra.mp4` (olhar: vídeo, captura crua, clipe de frente e
+de lado). Use `--ciclo` no que repete. `--limpeza 2` alisa mais; `0.5` guarda golpe rápido.
+
+Leia os avisos. "ficou neutra" quer dizer que o vídeo não mostrou aquela parte: complete à mão e diga isso à pessoa.
+
+## 3. Refinar à mão
+
+Cada linha de `poses` é um instante. Junta que não aparece vale 0 (em pé, braço solto).
+
+| Junta | Ângulos (graus) |
+| --- | --- |
+| `coluna`, `cabeca` | `inclina` + frente · `tomba` + esquerda dele · `gira` + esquerda dele |
+| `braco_d/e`, `perna_d/e` | `frente` + para a frente · `abre` + para longe do corpo · `gira` + para fora |
+| `cotovelo_d/e`, `joelho_d/e` | `dobra`, de 0 para cima |
+| `boca` `abre`, `olhos` `fecha` | 0 a 1 |
+| `quadril` `sobe` | só para pulo; em pernas. O pé mais baixo já fica no chão sozinho |
+
+O mesmo número nos dois lados é a pose espelhada. Receitas que funcionam:
+
+- **Golpe:** recuo (anticipação) → batida → segura um instante → volta. A batida é o intervalo mais curto.
+- **Andar:** 4 poses por passo (toca, desce, passa, sobe) e as mesmas 4 espelhadas na outra metade.
+- **Peso:** o tronco se move antes; braço e cabeça chegam um pouco depois.
+- **Mais lento ou rápido:** multiplique todos os `t` e a `duracao_s`.
+
+Depois: `python via_mov.py conferir ARQUIVO.json` e `python via_mov.py ver NOME --banco MEU_BANCO --saida S`.
+
+## 4. Comportamento: a árvore
+
+```json
+{"nome": "guarda", "descricao": "Vigia; persegue e soca.", "velocidade_m_s": 1.2, "mistura_s": 0.2, "arvore":
+  {"se": "atacando", "entao": {"clipe": "golpe_soco", "mistura_s": 0.08}, "senao":
+  {"se": "andando",  "entao": {"mistura": {"por": "velocidade", "0.9": "andar_normal", "2.0": "correr"}}, "senao":
+                              {"clipe": "parado_atento"}}}}
+```
+
+A árvore pergunta de cima para baixo: o mais urgente vem primeiro. `mistura_s` é a passagem entre clipes: curta (0,08) em
+golpe, longa (0,3) em repouso. Clipe sem ciclo toca até o fim antes de trocar. Perguntas que existem: `morto`, `atacando`,
+`andando`, `com_alvo`, `no_ar`, `velocidade > 1.0`, `vida < 0.3`, e `não` na frente (`não andando`).
+
+`python via_mov.py montar guarda.json --banco MEU_BANCO --saida S` faz o mod e `guarda.mp4`, que passa por todos os ramos e
+escreve na tela qual clipe toca e por quê.
+
+## Gravar bem
+
+Corpo inteiro, celular apoiado, boa luz, 2 s parado no começo. De lado para andar; de frente e de perto, num segundo
+vídeo, para o rosto.
+
+## Não prometa
+
+Profundidade certa com uma câmera, dedos, emoção, nem que funciona no jogo antes de alguém abrir.
+Clipe tirado de vídeo ou jogo de outra pessoa serve para estudo: não publique no repositório.

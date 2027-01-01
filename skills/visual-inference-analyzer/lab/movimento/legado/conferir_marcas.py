@@ -8,6 +8,9 @@ de lado, se a nota de visibilidade do modelo separa acerto de erro, e a conferê
 Os números valem contra a marca de uma pessoa (ou do assistente), não contra a verdade.
 """
 from __future__ import annotations
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))   # os módulos atuais ficam na pasta de cima
 
 import argparse
 import json
@@ -54,7 +57,7 @@ def main(argv=None):
     p.add_argument("tomadas")
     p.add_argument("video")
     p.add_argument("--saida", required=True)
-    p.add_argument("--modelos", default=str(Path(__file__).parent / "modelos"))
+    p.add_argument("--modelos", default=str(Path(__file__).resolve().parents[1] / "modelos"))
     a = p.parse_args(argv)
     from PIL import Image, ImageDraw
 

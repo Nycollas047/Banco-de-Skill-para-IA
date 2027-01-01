@@ -1,0 +1,18 @@
+{
+ "formato": "via-clipe/1",
+ "nome": "levar_dano",
+ "descricao": "Tranco para trás de quem foi atingido no peito, e volta. Curto de propósito, para não travar o jogo.",
+ "serve_para": [
+  "levar_dano"
+ ],
+ "ciclo": false,
+ "duracao_s": 0.45,
+ "fonte": "animado à mão no formato do clipe",
+ "velocidade_m_s": 0.0,
+ "poses": [
+  {"t": 0},
+  {"t": 0.08, "coluna": {"inclina": -20, "gira": 10}, "cabeca": {"inclina": 22}, "boca": {"abre": 0.6}, "olhos": {"fecha": 1}, "braco_d": {"frente": 40, "abre": 25}, "cotovelo_d": {"dobra": 45}, "braco_e": {"frente": 40, "abre": 25}, "cotovelo_e": {"dobra": 45}, "perna_d": {"frente": 10}, "joelho_d": {"dobra": 20}, "perna_e": {"frente": -14}, "joelho_e": {"dobra": 12}},
+  {"t": 0.2, "coluna": {"inclina": 10, "gira": 5}, "cabeca": {"inclina": 14}, "boca": {"abre": 0.3}, "olhos": {"fecha": 0.6}, "braco_d": {"frente": 25, "abre": 12}, "cotovelo_d": {"dobra": 50}, "braco_e": {"frente": 25, "abre": 12}, "cotovelo_e": {"dobra": 50}, "perna_d": {"frente": 14}, "joelho_d": {"dobra": 24}, "perna_e": {"frente": -10}, "joelho_e": {"dobra": 20}},
+  {"t": 0.45}
+ ]
+}

@@ -5,6 +5,9 @@
 
 Experimental. A profundidade é sempre estimada (uma câmera só) e nada aqui foi validado contra captura 3D.
 """
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))   # os módulos atuais ficam na pasta de cima
 import argparse
 import json
 from pathlib import Path
@@ -283,7 +286,7 @@ def main(argv=None):
     p.add_argument("tipo", choices=("mao", "corpo"))
     p.add_argument("video")
     p.add_argument("--saida", required=True)
-    p.add_argument("--modelos", default=str(Path(__file__).parent / "modelos"))
+    p.add_argument("--modelos", default=str(Path(__file__).resolve().parents[1] / "modelos"))
     p.add_argument("--de", type=float, default=0.0)
     p.add_argument("--ate", type=float)
     p.add_argument("--inicio", help="X,Y,LADO da região inicial, em pixels do vídeo")

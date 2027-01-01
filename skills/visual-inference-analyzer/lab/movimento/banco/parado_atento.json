@@ -1,0 +1,21 @@
+{
+ "formato": "via-clipe/1",
+ "nome": "parado_atento",
+ "descricao": "Parado, mas procurando: vira a cabeça para um lado, para, e vira para o outro. Bom para guarda ou bicho desconfiado.",
+ "serve_para": [
+  "parado",
+  "procurar",
+  "vigiar"
+ ],
+ "ciclo": true,
+ "duracao_s": 4.0,
+ "fonte": "animado à mão no formato do clipe",
+ "velocidade_m_s": 0.0,
+ "poses": [
+  {"t": 0, "coluna": {"inclina": 6}, "cabeca": {"inclina": -4}, "braco_d": {"frente": 8, "abre": 8}, "braco_e": {"frente": 8, "abre": 8}, "cotovelo_d": {"dobra": 25}, "cotovelo_e": {"dobra": 25}, "perna_d": {"frente": 8}, "joelho_d": {"dobra": 12}, "perna_e": {"frente": 6}, "joelho_e": {"dobra": 14}},
+  {"t": 0.6, "coluna": {"inclina": 7, "gira": 12}, "cabeca": {"inclina": -6, "gira": 45, "tomba": 6}, "braco_d": {"frente": 12, "abre": 8}, "braco_e": {"frente": 4, "abre": 10}, "cotovelo_d": {"dobra": 30}, "cotovelo_e": {"dobra": 25}, "perna_d": {"frente": 8}, "joelho_d": {"dobra": 14}, "perna_e": {"frente": 6}, "joelho_e": {"dobra": 14}},
+  {"t": 1.7, "coluna": {"inclina": 7, "gira": 12}, "cabeca": {"inclina": -3, "gira": 48, "tomba": 8}, "braco_d": {"frente": 12, "abre": 8}, "braco_e": {"frente": 4, "abre": 10}, "cotovelo_d": {"dobra": 30}, "cotovelo_e": {"dobra": 25}, "perna_d": {"frente": 8}, "joelho_d": {"dobra": 14}, "perna_e": {"frente": 6}, "joelho_e": {"dobra": 14}},
+  {"t": 2.3, "coluna": {"inclina": 7, "gira": -12}, "cabeca": {"inclina": -6, "gira": -45, "tomba": -6}, "braco_d": {"frente": 4, "abre": 10}, "braco_e": {"frente": 12, "abre": 8}, "cotovelo_d": {"dobra": 25}, "cotovelo_e": {"dobra": 30}, "perna_d": {"frente": 8}, "joelho_d": {"dobra": 13}, "perna_e": {"frente": 6}, "joelho_e": {"dobra": 15}},
+  {"t": 3.4, "coluna": {"inclina": 7, "gira": -12}, "cabeca": {"inclina": -3, "gira": -48, "tomba": -8}, "braco_d": {"frente": 4, "abre": 10}, "braco_e": {"frente": 12, "abre": 8}, "cotovelo_d": {"dobra": 25}, "cotovelo_e": {"dobra": 30}, "perna_d": {"frente": 8}, "joelho_d": {"dobra": 13}, "perna_e": {"frente": 6}, "joelho_e": {"dobra": 15}}
+ ]
+}

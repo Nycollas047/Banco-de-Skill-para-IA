@@ -6,6 +6,9 @@ Roda o detector em blocos (gente pequena some no quadro inteiro), deixa só quem
 as caixas numeradas para conferir a olho e imprime as marcas em %. Apague da lista quem estiver cortado,
 sentado, agachado ou escondido atrás de outra pessoa.
 """
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))   # os módulos atuais ficam na pasta de cima
 import argparse
 import io
 import json

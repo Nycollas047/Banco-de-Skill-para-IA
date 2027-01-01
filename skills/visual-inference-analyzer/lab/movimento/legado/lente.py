@@ -6,6 +6,9 @@ Cada reta é marcada a olho pelas duas pontas. O programa procura a borda perto 
 se afasta da reta entre as pontas). Vale para as retas escolhidas; borda que não é reta no mundo engana a medida.
 Perspectiva de grande-angular (esticar nas bordas) não curva retas e não aparece aqui.
 """
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))   # os módulos atuais ficam na pasta de cima
 import sys
 
 import numpy as np

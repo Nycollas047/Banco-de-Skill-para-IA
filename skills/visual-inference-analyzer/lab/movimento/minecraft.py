@@ -220,7 +220,7 @@ def melhor_ciclo(rot, de, ate, minimo, emenda):
     return melhor[1], melhor[2]
 
 
-def animacao(rot, desl, fps, ciclo=True, piscada=None):
+def animacao(rot, desl, fps, ciclo=True, piscada=None, tempo=None):
     """O dicionário de uma animação do Bedrock: um quadro-chave por quadro, em ciclo (ou uma vez só).
     `piscada` (F,) de 0 a 1 (1 = fechado) encolhe as pupilas; sem ela quem pisca é `animacao_do_olhar`."""
     F, linhas = len(rot), {n: {} for n in OSSOS}
@@ -245,7 +245,7 @@ def animacao(rot, desl, fps, ciclo=True, piscada=None):
     if piscada is not None:
         alto = {f"{k / fps:.4f}": [1, round(float(1 - 0.95 * np.nan_to_num(piscada[k % F])), 2), 1] for k in range(F + 1)}
         ossos.update({n: {"scale": alto} for n in OLHOS})
-    return {"loop": ciclo, "animation_length": round(F / fps, 4), "bones": ossos}
+    return {"loop": ciclo, "anim_time_update": tempo or "query.anim_time + query.delta_time * variable.via_ritmo", "animation_length": round(F / fps, 4), "bones": ossos}
 
 
 def ler_animacao(anim):
@@ -373,11 +373,11 @@ def _entidade_servidor(nome, velocidade):
 def _manifesto(nome, descricao, tipo, semente, depende=None):
     u = lambda s: str(uuid.uuid5(uuid.NAMESPACE_URL, f"via-movimento/{semente}/{s}"))
     m = {"format_version": 2,
-         "header": {"name": nome, "description": descricao, "uuid": u(tipo), "version": [1, 2, 0],
+         "header": {"name": nome, "description": descricao, "uuid": u(tipo), "version": [1, 3, 0],
                     "min_engine_version": [1, 16, 0]},
-         "modules": [{"type": tipo, "uuid": u(tipo + "-modulo"), "version": [1, 2, 0]}]}
+         "modules": [{"type": tipo, "uuid": u(tipo + "-modulo"), "version": [1, 3, 0]}]}
     if depende:
-        m["dependencies"] = [{"uuid": u(depende), "version": [1, 2, 0]}]
+        m["dependencies"] = [{"uuid": u(depende), "version": [1, 3, 0]}]
     return m
 
 
@@ -385,12 +385,13 @@ NOMES = {"zumbi_palco": "Zumbi VIA (parado, atua)", "zumbi_vivo": "Zumbi VIA (an
          "estalador_palco": "Estalador VIA (parado, atua)", "estalador_vivo": "Estalador VIA (anda e ataca)"}
 
 
-def arquivos(animacoes, velocidade, titulo, semente, piscadas=()):
+def arquivos(animacoes, velocidade, titulo, semente, piscadas=(), controles_prontos=None, nomes=None):
     """{"recursos"|"comportamento": {caminho: conteúdo}} dos dois pacotes.
 
     `animacoes` = {entidade: animação} ou {entidade: {"parado", "anda", "ataque"}}; nome terminado em _palco fica
-    parado. `piscadas` = entidades cuja animação já traz a piscada do vídeo."""
-    nomes = {n: NOMES.get(n, n.replace("_", " ").capitalize()) for n in animacoes}
+    parado. `piscadas` = entidades cuja animação já traz a piscada do vídeo. `controles_prontos` = {entidade:
+    controlador} feito pela árvore de decisão (arvore.py); `velocidade` pode ser um número por entidade."""
+    nomes = nomes or {n: NOMES.get(n, n.replace("_", " ").capitalize()) for n in animacoes}
     j = lambda v: json.dumps(v, ensure_ascii=False, indent=1)
     textos = "".join(f"entity.via:{n}.name={t}\nitem.spawn_egg.entity.via:{n}.name=Gerar {t}\n" for n, t in nomes.items())
     todas = {"animation.via.olhar": animacao_do_olhar(), "animation.via.olhar_sem_piscar": animacao_do_olhar(False)}
@@ -400,7 +401,7 @@ def arquivos(animacoes, velocidade, titulo, semente, piscadas=()):
             todas[f"animation.via.{n}"], partes[n] = a, ("",)
         else:
             todas.update({f"animation.via.{n}.{p}": x for p, x in a.items()})
-            controles.update(controlador(n))
+            controles.update(controles_prontos[n] if controles_prontos and n in controles_prontos else controlador(n))
             partes[n] = tuple(a)
     rec = {"manifest.json": j(_manifesto(titulo, "Movimento extraído de vídeo (recursos)", "resources", semente)),
            "models/entity/via_zumbi.geo.json": j(geometria()),
@@ -414,8 +415,11 @@ def arquivos(animacoes, velocidade, titulo, semente, piscadas=()):
     com = {"manifest.json": j(_manifesto(titulo, "Movimento extraído de vídeo (comportamento)", "data", semente,
                                          "resources"))}
     for n in nomes:
-        rec[f"entity/{n}.entity.json"] = j(_entidade_cliente(n, partes[n], n not in piscadas))
-        com[f"entities/{n}.json"] = j(_entidade_servidor(n, velocidade))
+        cliente = _entidade_cliente(n, partes[n], n not in piscadas)
+        cliente["minecraft:client_entity"]["description"]["scripts"]["initialize"] = [
+            "variable.via_ritmo = math.random(0.9, 1.1);"]         # cada um no seu ritmo: iguais, pareciam clones
+        rec[f"entity/{n}.entity.json"] = j(cliente)
+        com[f"entities/{n}.json"] = j(_entidade_servidor(n, velocidade[n] if isinstance(velocidade, dict) else velocidade))
     return {"recursos": rec, "comportamento": com}
 
 
