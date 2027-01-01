@@ -8,6 +8,7 @@
     python via_mov.py blocos   VIDEO --parte corpo --caixa X,TOPO,PE --virado 90 ...   personagem de blocos (os outros dois só veem gente)
     python via_mov.py blocos   VIDEO --parte rosto --caixa ESQ,TOPO,DIR,QUEIXO --neutro S ...
     python via_mov.py mao      VIDEO --de A --ate B --nome N --descricao "..." --serve pegar [--lado d]   dedos e punho, de perto
+    python via_mov.py mao3d    [N ...] --saida S                      as duas mãos do manequim em .glb, com ossos e a animação do clipe
     python via_mov.py menu                                            as palavras que `pedir` e `mudar` entendem
     python via_mov.py pedir    PEDIDO.json --saida S [--mod]          do pedido em palavras às animações, à árvore e à prévia
     python via_mov.py mudar    N "braço direito mais alto" ... --saida S   edita um clipe com palavras
@@ -115,6 +116,26 @@ def painel_da_mao(clipe, v, lado, tamanho=210):
     t.paste(maos.desenhar(v, lado, base @ maos.eixos_do_punho(punho), (tamanho, 420), escala=tamanho / 2.9), (0, 0))
     ImageDraw.Draw(t).text((8, 4), "mão direita" if lado == "d" else "mão esquerda", fill=(200, 205, 215), font=saida.fonte(13))
     return t
+
+
+def exportar_maos(nomes, banco, pasta, modelos):
+    """As duas mãos do manequim em .glb (direita e esquerda), paradas ou com a animação de cada clipe pedido."""
+    import mao3d
+    if not mao3d.tem_malha(modelos):
+        raise SystemExit(f"Falta a malha humana em {modelos}. Rode: python obter_modelos.py {modelos}")
+    pasta = Path(pasta)
+    pasta.mkdir(parents=True, exist_ok=True)
+    banco, lado = abrir_banco(banco), {"d": "direita", "e": "esquerda"}
+    for l in "de":
+        mao = mao3d.carregar(l, str(modelos))
+        print("gravado", mao3d.gravar_glb(mao, pasta / f"mao_{lado[l]}.glb"))
+        for n in nomes:
+            c = banco[n]
+            tem = cl.tem_mao(c)
+            if not tem:
+                raise SystemExit(f"{n} não mexe nas mãos")
+            c = c if l in tem else cl.espelhar(c, n)
+            print("gravado", mao3d.gravar_glb(mao, pasta / f"mao_{lado[l]}_{n}.glb", c), "" if l in tem else "(espelhado da outra mão)")
 
 
 def extrair_mao(video, de, ate, nome, descricao, serve, ciclo, pasta, modelos, lado=None, neutro_s=None, forca=1.0):
@@ -463,10 +484,10 @@ def montar(arquivos, banco, pasta, nome_mod="via_personagens", titulo="Personage
 def conferir_pedido(a):
     """O que falta no pedido, dito em português antes de começar, e não como erro do Python no meio."""
     quantos = {"achar": 1, "extrair": 1, "rosto": 1, "blocos": 1, "esfera": 1, "ver": 1, "distancia": 2, "revisar": 1, "apurar": 1, "conferir": 1,
-               "montar": 1, "voltar": 1, "mao": 1, "pedir": 1, "mudar": 2, "menu": 0}.get(a.comando, 0)
+               "montar": 1, "voltar": 1, "mao": 1, "mao3d": 0, "pedir": 1, "mudar": 2, "menu": 0}.get(a.comando, 0)
     if len(a.alvo) < quantos:
         raise SystemExit(f"{a.comando} precisa de {quantos} nome(s) ou arquivo(s) depois do comando; veja via_mov.py --help")
-    if a.comando in ("achar", "ver", "esfera", "revisar", "apurar", "montar", "pedir", "mudar", "kit") and not a.saida:
+    if a.comando in ("achar", "ver", "esfera", "revisar", "apurar", "montar", "pedir", "mudar", "kit", "mao3d") and not a.saida:
         raise SystemExit(f"{a.comando} precisa de --saida PASTA")
     if a.comando in ("revisar", "apurar", "voltar") and not a.banco:
         raise SystemExit(f"{a.comando} precisa de --banco PASTA, onde está o clipe")
@@ -474,7 +495,7 @@ def conferir_pedido(a):
         faltam = [f for f in a.alvo if not Path(f).is_file()]
         if faltam:
             raise SystemExit(f"arquivo não encontrado: {', '.join(faltam)}")
-    if a.comando in ("ver", "distancia", "medir"):
+    if a.comando in ("ver", "distancia", "medir", "mao3d"):
         banco = abrir_banco(a.banco)
         faltam = [n for n in a.alvo if n not in banco]
         if faltam:
@@ -483,7 +504,7 @@ def conferir_pedido(a):
 
 def main(argv=None):
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument("comando", choices=("achar", "extrair", "banco", "ver", "medir", "distancia", "revisar", "apurar", "esfera", "rosto", "blocos", "mao", "pedir", "mudar", "menu", "kit", "conferir", "montar", "voltar", "ponte"))
+    a.add_argument("comando", choices=("achar", "extrair", "banco", "ver", "medir", "distancia", "revisar", "apurar", "esfera", "rosto", "blocos", "mao", "mao3d", "pedir", "mudar", "menu", "kit", "conferir", "montar", "voltar", "ponte"))
     a.add_argument("alvo", nargs="*")
     a.add_argument("--banco", action="append", help="pasta com clipes seus (pode repetir); em 'extrair', onde gravar")
     a.add_argument("--saida")
@@ -514,6 +535,8 @@ def main(argv=None):
     import ponte
     ponte.conferir_ligada(a)
     conferir_pedido(a)
+    import maos
+    maos.PASTA = Path(a.modelos)
     if a.comando == "achar":
         import capturar
         capturar.main(["achar", a.alvo[0], "--saida", a.saida, "--modelos", a.modelos])
@@ -538,6 +561,8 @@ def main(argv=None):
             extrair_rosto(a.alvo[0], a.de, a.ate, a.nome, a.descricao, a.serve.split(","), pasta, a.modelos, a.neutro, a.limpeza)
         else:
             extrair(a.alvo[0], a.de, a.ate, a.nome, a.descricao, a.serve.split(","), a.ciclo, pasta, a.modelos, a.limpeza, a.inclinacao, a.maos)
+    elif a.comando == "mao3d":
+        exportar_maos(a.alvo, a.banco, a.saida, a.modelos)
     elif a.comando == "voltar":
         voltar(a.alvo[0], a.banco[0])
     elif a.comando == "ponte":

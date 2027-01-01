@@ -14,8 +14,8 @@
  "velocidade_m_s": 0.0,
  "poses": [
   {"t": 0.0, "mao_d": {"polegar": 0.25, "indicador": 0.15, "medio": 0.18, "anelar": 0.2, "mindinho": 0.22}},
-  {"t": 0.25, "mao_d": {"polegar": 0.6, "indicador": 0.62, "medio": 0.66, "anelar": 0.7, "mindinho": 0.72}},
-  {"t": 0.55, "mao_d": {"polegar": 0.6, "indicador": 0.62, "medio": 0.66, "anelar": 0.7, "mindinho": 0.72}},
+  {"t": 0.25, "mao_d": {"polegar": 0.45, "indicador": 0.62, "medio": 0.66, "anelar": 0.7, "mindinho": 0.72}},
+  {"t": 0.55, "mao_d": {"polegar": 0.45, "indicador": 0.62, "medio": 0.66, "anelar": 0.7, "mindinho": 0.72}},
   {"t": 0.8, "mao_d": {"polegar": 0.25, "indicador": 0.15, "medio": 0.18, "anelar": 0.2, "mindinho": 0.22}}
  ]
 }

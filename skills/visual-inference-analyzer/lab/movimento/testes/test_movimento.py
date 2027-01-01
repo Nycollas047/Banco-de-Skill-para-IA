@@ -2748,7 +2748,8 @@ def test_punho_vai_e_volta_e_dobra_para_a_palma():
 
 
 @pytest.mark.skipif(not (Path(__file__).parent.parent / "modelos" / "hand_landmark_full.tflite").is_file(), reason="modelo não baixado")
-def test_mao_resposta_conhecida_no_manequim():
+@pytest.mark.parametrize("simples", (False, True))
+def test_mao_resposta_conhecida_no_manequim(simples):
     """A mão do manequim em seis poses, de vários ângulos: o leitor de vídeo tem de dizer qual é."""
     import clipe as cl
     import maos
@@ -2765,7 +2766,7 @@ def test_mao_resposta_conhecida_no_manequim():
     certo, rng = 0, np.random.default_rng(5)
     for _ in range(6):
         for i, v in enumerate(poses):
-            im = maos.desenhar(v, "d", maos.vista(rng.uniform(-30, 30), rng.uniform(-15, 15), rng.uniform(-25, 25)), (448, 448))
+            im = maos.desenhar(v, "d", maos.vista(rng.uniform(-30, 30), rng.uniform(-15, 15), rng.uniform(-25, 25)), (448, 448), simples=simples)
             r = m.rodar(im, (224, 224), 448, 0)
             r = m.rodar(im, *m.proxima_regiao(r))
             x = maos.ler(md.alinhar_no_plano(r["mundo"], r["pontos"]), maos.FOLGA)
@@ -2920,3 +2921,94 @@ def test_captura_guarda_o_nome_pedido(tmp_path):
     np.savez(tmp_path / "c.npz", pontos33=pontos, pesos=np.ones((F, 33)), fps=24.0, **{"rosto_expr_boca.abre": np.full(F, 0.4)})
     c, _, _ = cl.de_captura(np.load(tmp_path / "c.npz"), "meu_nome", "d", ["x"])
     assert c["nome"] == "meu_nome" and c["poses"][0]["boca"]["abre"] > 0.3
+
+
+def test_vista_nao_espelha_a_mao():
+    """Mão direita, palma para a câmera, dedos para cima: polegar à direita da imagem. Já saiu trocado uma vez."""
+    import maos
+    for l, x in (("d", 1), ("e", -1)):
+        assert maos.vista(lado=l)[0, 0] * x > 0 and maos.vista(lado=l, palma=False)[0, 0] * x < 0
+        assert np.sign(np.linalg.det(maos.vista(20, 10, 5, l))) == x            # os eixos da esquerda são os espelhados
+
+
+TEM_MALHA = (Path(__file__).parent.parent / "modelos" / "base.obj").is_file()
+
+
+@pytest.mark.skipif(not TEM_MALHA, reason="malha não baixada")
+def test_maos_do_manequim_sao_duas_e_o_espelho_uma_da_outra():
+    import clipe as cl
+    import mao3d
+    import maos
+    pasta = str(Path(__file__).parent.parent / "modelos")
+    d, e = (mao3d.carregar(l, pasta) for l in "de")
+    for m in (d, e):
+        lados = {(int(q[i]), int(q[(i + 1) % 4])) for q in m.quads for i in range(4) if q[i] != q[(i + 1) % 4]}
+        assert all((b, a) in lados for a, b in lados)                     # malha fechada, sem buraco no antebraço
+        assert 1000 < len(m.v) < 3000 and np.allclose(m.pesos.sum(1), 1) and np.allclose(m.p[9], (0, 1, 0), atol=1e-6)
+        assert m.p[4, 0] > 0.3 and m.p[17, 0] < 0                         # polegar em +X nas duas
+    assert np.abs(d.p - e.p).max() < 0.02
+    v = np.zeros(len(cl.CURVAS))                                           # cada osso do dedo aponta para onde o número manda
+    for n in maos.NOMES:
+        v[cl.COLUNA["mao_d", n]] = 0.7
+    alvo, R = maos.esqueleto(v, "d"), d.rotacoes(v)
+    for k in range(5):
+        for i in range(3):
+            a = 1 + 4 * k + i
+            osso = R[1 + 3 * k + i] @ (d.p[a + 1] - d.p[a])
+            quer = alvo[a + 1] - alvo[a]
+            assert osso @ quer / np.linalg.norm(osso) / np.linalg.norm(quer) > 0.9999
+    assert d.deformar(v)[:, 1].max() < d.deformar(np.zeros(len(cl.CURVAS)))[:, 1].max() - 0.4
+
+
+@pytest.mark.skipif(not TEM_MALHA, reason="malha não baixada")
+@pytest.mark.parametrize("lado", ("d", "e"))
+def test_glb_da_mao_relido_da_a_mesma_malha(tmp_path, lado):
+    """Abre o .glb como outro programa abriria, só pelo que está nele, e compara com a nossa deformação."""
+    import json
+    import struct
+    import clipe as cl
+    import mao3d
+    import maos
+    mao = mao3d.carregar(lado, str(Path(__file__).parent.parent / "modelos"))
+    c = _banco()["mao_acena"]
+    c = c if lado == "d" else cl.espelhar(c)
+    b = mao3d.gravar_glb(mao, tmp_path / "m.glb", c).read_bytes()
+    magia, versao, total = struct.unpack("<4sII", b[:12])
+    n = struct.unpack("<I", b[12:16])[0]
+    g, bin_ = json.loads(b[20:20 + n]), b[28 + n:]
+    assert magia == b"glTF" and versao == 2 and total == len(b) and len(bin_) == g["buffers"][0]["byteLength"]
+    forma = {"SCALAR": 1, "VEC3": 3, "VEC4": 4, "MAT4": 16}
+    def ler(i):
+        a = g["accessors"][i]
+        tipo = {5126: np.float32, 5121: np.uint8, 5123: np.uint16}[a["componentType"]]
+        x = np.frombuffer(bin_, tipo, a["count"] * forma[a["type"]], g["bufferViews"][a["bufferView"]]["byteOffset"])
+        return x.reshape(a["count"], -1)
+    atr = g["meshes"][0]["primitives"][0]["attributes"]
+    pos, jun, pes = (ler(atr[k]) for k in ("POSITION", "JOINTS_0", "WEIGHTS_0"))
+    inv = ler(g["skins"][0]["inverseBindMatrices"]).reshape(-1, 4, 4).transpose(0, 2, 1)
+    an = g["animations"][0]
+    k = 9
+    giro = {c_["target"]["node"]: ler(an["samplers"][c_["sampler"]]["output"])[k] for c_ in an["channels"]}
+    mundo = {}
+    def anda(no, pai):
+        x, y, z, w = giro[no]
+        m = np.eye(4)
+        m[:3, :3] = [[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)], [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                     [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]]
+        m[:3, 3] = g["nodes"][no]["translation"]
+        mundo[no] = pai @ m
+        for f in g["nodes"][no].get("children", ()):
+            anda(f, mundo[no])
+    anda(0, np.eye(4))
+    assert sorted(mundo) == list(range(16))
+    h = np.c_[pos, np.ones(len(pos))]
+    saiu = sum(pes[:, i:i + 1] * np.einsum("vij,vj->vi", np.array([mundo[j] @ inv[j] for j in range(16)])[jun[:, i]], h)[:, :3] for i in range(4))
+    t = ler(an["samplers"][0]["input"])[k, 0]
+    v = cl.avaliar(c, float(t))[0]
+    punho = maos.eixos_do_punho({a: v[cl.COLUNA[f"punho_{lado}", a]] for a in cl.LIMITES["punho"]})
+    espelho = np.array((1 if lado == "d" else -1, 1, 1))
+    certo = (mao.deformar(v) - mao.juntas[0]) @ punho.T * espelho * mao.palma / 10
+    assert np.abs(saiu - certo).max() < 0.002                                 # 2 mm: o arquivo guarda 4 ossos por vértice
+    tri = ler(g["meshes"][0]["primitives"][0]["indices"]).reshape(-1, 3)        # faces para fora: volume positivo
+    assert np.einsum("ij,ij->i", pos[tri[:, 0]], np.cross(pos[tri[:, 1]], pos[tri[:, 2]])).sum() > 0
+    assert 0.15 < np.ptp(pos[:, 1]) < 0.35                                   # metros: mão e um pedaço do antebraço

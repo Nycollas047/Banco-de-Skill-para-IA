@@ -10,6 +10,8 @@ afasta os dedos. A conta é a mesma ida e volta: `esqueleto` desenha a partir do
 Eixos da mão, iguais nas duas (a outra é o espelho): X para o lado do polegar, Y para a ponta dos dedos, Z para fora da palma.
 Limite: a profundidade vem de uma câmera só. Dedo apontado para a câmera e mão de costas saem piores, e isso reduz o peso.
 """
+from pathlib import Path
+
 import numpy as np
 from PIL import Image
 
@@ -45,7 +47,7 @@ def esqueleto(v, lado):
     q, lado_, sobe = POLEGAR[0], 48 - 50 * f, 8 + 38 * f
     p[1] = q
     for i, c in enumerate(POLEGAR[1]):                              # cada junta leva a ponta mais para dentro da palma
-        az, el = np.radians(lado_ - i * 42 * f), np.radians(sobe - i * 6 * f)
+        az, el = np.radians(lado_ - i * 42 * f), np.radians(sobe - i * 27 * f)               # a ponta deita sobre os dedos no punho
         q = q + c * np.array((np.sin(az) * np.cos(el), np.cos(az) * np.cos(el), np.sin(el)))
         p[2 + i] = q
     return p
@@ -101,8 +103,8 @@ _TABELA = _tabela_do_polegar()
 def vista(gira=0.0, inclina=0.0, tomba=0.0, lado="d", palma=True):
     """Eixos da mão (colunas X, Y, Z) nos da imagem (x direita, y baixo, z longe). Palma para a câmera, dedos para cima.
 
-    Mão direita de palma para a câmera tem o polegar à esquerda da imagem."""
-    s = (-1.0 if lado == "d" else 1.0) * (1 if palma else -1)
+    Mão direita de palma para a câmera tem o polegar à direita da imagem (levante a sua e olhe)."""
+    s = (1.0 if lado == "d" else -1.0) * (1 if palma else -1)
     base = np.array([[s, 0, 0], [0, -1, 0], [0, 0, -1.0 if palma else 1.0]])
     a, b, c = np.radians((inclina, gira, tomba))
     rx = np.array([[1, 0, 0], [0, np.cos(a), -np.sin(a)], [0, np.sin(a), np.cos(a)]])
@@ -131,8 +133,30 @@ def _capsulas(p):
     return [*cs, (punho - 1.2 * md.unit(p[9] - punho), punho, 0.25, 0.21)]
 
 
-def desenhar(v, lado, eixos, tamanho=(420, 420), escala=None, centro=None, cor=(224, 172, 142), fundo=(24, 26, 32)):
-    """A mão do manequim: cápsulas com profundidade e luz calculadas ponto a ponto. `escala` = pixels por palma."""
+def iluminar(fundo_z, normal, k, cor, fundo):
+    """Profundidade e normal de cada ponto → imagem, com luz de cima e sombra macia nos vincos."""
+    h, w = fundo_z.shape
+    mao = np.isfinite(fundo_z)
+    luz = np.clip(normal @ md.unit((-0.45, -0.65, -0.75)), 0, 1)
+    # sombra macia nos vincos: ponto bem mais fundo que a vizinhança fica escuro, e os dedos se separam da palma
+    perto = max(2, int(k * 0.07))
+    soma = lambda a: _media(np.where(mao, a, 0.0), perto)
+    borra = soma(fundo_z) / np.maximum(_media(mao.astype(float), perto), 1e-6)
+    z = np.where(mao, fundo_z, 0.0)
+    vinco = np.clip(1 - np.maximum(z - borra, 0) / (0.22 * k), 0.6, 1)
+    tom = ((0.42 + 0.62 * luz) * vinco)[..., None]
+    tela = np.where(mao[..., None], np.clip(np.array(cor) * tom * (1, 0.97 + 0 * luz.mean(), 0.95), 0, 255), np.array(fundo))
+    return Image.fromarray(tela.astype(np.uint8))
+
+
+PASTA = Path(__file__).parent / "modelos"          # onde procurar a malha; via_mov.py troca pelo --modelos
+
+
+def desenhar(v, lado, eixos, tamanho=(420, 420), escala=None, centro=None, cor=(224, 172, 142), fundo=(24, 26, 32), simples=False):
+    """A mão do manequim humano, se a malha foi baixada; senão, a simples, de cápsulas. `escala` = pixels por palma."""
+    import mao3d
+    if not simples and mao3d.tem_malha(PASTA):
+        return mao3d.desenhar(mao3d.carregar(lado, str(PASTA)), v, eixos, tamanho, escala, centro, fundo=fundo)
     w, h = tamanho
     k = escala or min(w, h) / 2.75
     p = esqueleto(v, lado) @ np.asarray(eixos).T
@@ -157,17 +181,7 @@ def desenhar(v, lado, eixos, tamanho=(420, 420), escala=None, centro=None, cor=(
         perto = (d2 > 0) & (z < fundo_z[y0:y1, x0:x1])
         fundo_z[y0:y1, x0:x1][perto] = z[perto]
         normal[y0:y1, x0:x1][perto] = (np.stack((dx, dy, -dz), -1) / raio[..., None])[perto]
-    mao = np.isfinite(fundo_z)
-    luz = np.clip(normal @ md.unit((-0.45, -0.65, -0.75)), 0, 1)
-    # sombra macia nos vincos: ponto bem mais fundo que a vizinhança fica escuro, e os dedos se separam da palma
-    perto = max(2, int(k * 0.07))
-    soma = lambda a: _media(np.where(mao, a, 0.0), perto)
-    borra = soma(fundo_z) / np.maximum(_media(mao.astype(float), perto), 1e-6)
-    z = np.where(mao, fundo_z, 0.0)
-    vinco = np.clip(1 - np.maximum(z - borra, 0) / (0.22 * k), 0.6, 1)
-    tom = ((0.42 + 0.62 * luz) * vinco)[..., None]
-    tela = np.where(mao[..., None], np.clip(np.array(cor) * tom * (1, 0.97 + 0 * luz.mean(), 0.95), 0, 255), np.array(fundo))
-    return Image.fromarray(tela.astype(np.uint8))
+    return iluminar(fundo_z, normal, k, cor, fundo)
 
 
 # ---------------------------------------------------------------- vídeo

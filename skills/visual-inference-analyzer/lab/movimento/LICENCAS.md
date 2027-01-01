@@ -8,7 +8,7 @@
 | Modelo `pose_landmark_heavy.tflite` (mesmo pacote `@mediapipe/pose`) | pontos do corpo, versão pesada | Apache-2.0 (declarada no pacote) | não, idem |
 | Detector `pose_detection.tflite` (mesmo pacote `@mediapipe/pose`) | achar pessoas | Apache-2.0 (declarada no pacote) | não, idem |
 | Detector `yolox_tiny.onnx` (publicação 0.1.1rc0 de Megvii-BaseDetection/YOLOX) | achar pessoas | Apache-2.0 | não, baixado por `obter_modelos.py` |
-| Malha `base.obj`, `rig.game_engine.json`, `weights.game_engine.json` (MPFB, commit 113dd36) | corpo do manequim `--desenho malha` | CC0 (`LICENSE.ASSETS.md`); o código do MPFB é GPL e não é usado | não, baixado por `obter_modelos.py` |
+| Malha `base.obj`, `rig.game_engine.json`, `weights.game_engine.json` (MPFB, commit 113dd36) | corpo do manequim `--desenho malha`, rosto e mãos (`.glb` exportado leva a malha das mãos, CC0) | CC0 (`LICENSE.ASSETS.md`); o código do MPFB é GPL e não é usado | não, baixado por `obter_modelos.py` |
 | `onnxruntime` 1.30.0 | roda o YOLOX em CPU | MIT | não (opcional) |
 | `ai-edge-litert` 2.5.1 | roda os modelos em CPU | Apache-2.0 | não (opcional) |
 | `opencv-python` | alinhar o rosto de blocos (`rosto_blocos.py`) | Apache-2.0 (a partir da 4.5) | não (opcional) |

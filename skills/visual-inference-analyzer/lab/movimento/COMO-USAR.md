@@ -46,6 +46,14 @@ python via_mov.py extrair VIDEO ... --maos            # corpo inteiro, lendo tam
 - Prontos no banco: `mao_punho`, `mao_aberta`, `mao_aponta`, `mao_agarra`, `mao_garra`, `mao_acena`. Entram como gesto numa receita.
 - Dedo apontado para a câmera e mão de costas saem menos certos. No `--maos`, só os dedos: o punho precisa da mão de perto.
 - No Minecraft os dedos não aparecem: o boneco de blocos não os tem.
+- A mão da prévia é a do manequim humano (malha CC0), direita e esquerda. Sem os modelos baixados, sai uma mais simples.
+
+As duas mãos em 3D, para Blender, Godot, Unity ou Unreal, com 16 ossos cada:
+
+```
+python via_mov.py mao3d --saida S                          # paradas
+python via_mov.py mao3d mao_punho minha_mao --banco meu_banco --saida S   # com a animação de cada clipe
+```
 
 ### Sem escrever ângulo nenhum: `pedir` e `mudar`
 

@@ -11,6 +11,9 @@ Comandos que aparecem aqui podem ter mudado: o jeito atual é o [COMO-USAR.md](C
   falta, um canal por linha.
 - **Mãos:** na mão do manequim, 111 de 120 leituras deram a pose certa entre 5 (aberta, punho, apontar, garra, dois dedos), girada até 35°. No vídeo da mão do Nyck
   (220 quadros) a dobra de cada dedo, a virada e a pinça batem a olho. O modelo de pontos lê mão reta com dedos 10 a 25% fechados; desconta-se 12%.
+- Depois (ideia do Nyck): as duas mãos saíram da malha humana do MakeHuman (CC0), com osso em cada dedo. No mesmo teste, 118 de 120. Saem em `.glb`
+  com ossos e animação; o arquivo relido fica a menos de 2 mm da nossa malha. Não foi aberto em programa de animação.
+- Erro corrigido: sem vídeo, a mão direita era desenhada espelhada, com o polegar do lado errado. Agora há teste.
 - Meia dobra é lida pior que dedo todo aberto ou fechado. Polegar quase fechado lê fechado. Mão de costas vale menos.
 - Bug antigo: clipe de corpo com rosto medido saía com o nome "rosto_expr_…". Corrigido, com teste.
 

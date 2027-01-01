@@ -345,7 +345,7 @@ def gravar_atendido(p, banco, saida_):
     return arq, recibo, tudo
 
 
-RAIZES_DO_KIT = ("via_mov", "pedido", "fisica", "maos", "previa_mod", "camera_jogo", "minecraft", "solido", "esqueleto", "ponte")
+RAIZES_DO_KIT = ("via_mov", "pedido", "fisica", "maos", "previa_mod", "camera_jogo", "minecraft", "solido", "esqueleto", "ponte", "mao3d")
 
 
 def arquivos_do_kit():
