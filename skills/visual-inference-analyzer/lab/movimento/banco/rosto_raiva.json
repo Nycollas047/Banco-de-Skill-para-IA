@@ -1,0 +1,21 @@
+{
+ "formato": "via-clipe/1",
+ "nome": "rosto_raiva",
+ "descricao": "Expressão: sobrancelhas descem, nariz franze e os dentes aparecem. Use como camada em ataque ou ameaça.",
+ "serve_para": [
+  "expressao",
+  "raiva",
+  "atacar",
+  "ameaca"
+ ],
+ "ciclo": false,
+ "duracao_s": 1.4,
+ "fonte": "animado à mão no formato do clipe",
+ "velocidade_m_s": 0.0,
+ "poses": [
+  {"t": 0, "sobrancelha_d": {"sobe": -0.5}, "sobrancelha_e": {"sobe": -0.5}},
+  {"t": 0.18, "sobrancelha_d": {"sobe": -1}, "sobrancelha_e": {"sobe": -1}, "nariz": {"franze": 0.8}, "boca": {"dentes": 0.7, "abre": 0.15, "estica": 0.4}, "olhos": {"arregala": 0.2}, "cabeca": {"inclina": 5}},
+  {"t": 1.0, "sobrancelha_d": {"sobe": -0.95}, "sobrancelha_e": {"sobe": -0.95}, "nariz": {"franze": 0.9}, "boca": {"dentes": 0.8, "abre": 0.2, "estica": 0.5}, "olhos": {"arregala": 0.3}, "cabeca": {"inclina": 7}},
+  {"t": 1.4, "sobrancelha_d": {"sobe": -0.6}, "sobrancelha_e": {"sobe": -0.6}, "nariz": {"franze": 0.3}, "boca": {"dentes": 0.2}}
+ ]
+}

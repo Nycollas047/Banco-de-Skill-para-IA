@@ -4,6 +4,7 @@
 
     python via_mov.py achar    VIDEO --saida S                        onde estão os trechos bons (achados.png)
     python via_mov.py extrair  VIDEO --de A --ate B --nome N --descricao "..." --serve andar,zumbi [--ciclo] [--banco DIR]
+    python via_mov.py rosto    VIDEO --de A --ate B --nome N --descricao "..." --serve raiva [--neutro S] [--banco DIR]   expressão
     python via_mov.py banco    [--banco DIR]                          lista os clipes e para que servem
     python via_mov.py ver      N [--banco DIR] --saida S              vídeo de um clipe
     python via_mov.py ver      N --camera 45 --saida S                o clipe na câmera do jogo, em quatro direções
@@ -96,7 +97,7 @@ def painel_da_esfera(clipe, osso, t):
     return im
 
 
-def ver_clipe(clipe, destino, quadros=None, bruto=None, fps=30.0, osso=None):
+def ver_clipe(clipe, destino, quadros=None, bruto=None, fps=30.0, osso=None, cara=None):
     """Sempre o mesmo desenho: [vídeo | captura crua] | clipe de frente | clipe de lado."""
     from previa_mod import desenhar
     import minecraft as mc
@@ -107,7 +108,8 @@ def ver_clipe(clipe, destino, quadros=None, bruto=None, fps=30.0, osso=None):
     def pinta(k):
         t = (k % n) / 30
         r, d = cl.para_rotacoes(cl.avaliar(clipe, t)[0])
-        fecha = cl.avaliar(clipe, t)[0][cl.COLUNA["olhos", "fecha"]]
+        v = cl.avaliar(clipe, t)[0]
+        fecha = cl.piscada(v)
         paineis, nomes = [], ""
         if quadros is not None:
             i = min(int(t * fps), len(quadros) - 1)
@@ -121,8 +123,88 @@ def ver_clipe(clipe, destino, quadros=None, bruto=None, fps=30.0, osso=None):
         paineis += [desenhar((r, d), fecha, 0, (240, 420), 10), desenhar((r, d), fecha, 75, (240, 420), 10)]
         if osso:
             paineis.append(painel_da_esfera(clipe, osso, t))
+        if cara:
+            paineis.append(cara.desenhar(cl.rosto_de(v), tamanho=(420, 420)))
         return _quadro(f"{clipe['nome']} · {t:.2f} s", paineis, f"{nomes}clipe de frente | de lado")
     saida.gravar_video(destino, pinta, n * voltas, 30)
+
+
+def manequim(modelos, clipe=None):
+    """O rosto 3D, ou None se o clipe não usa o rosto ou a malha não foi baixada."""
+    if clipe is not None and not cl.tem_rosto(clipe):
+        return None
+    try:
+        import face3d
+        return face3d.Rosto3D(modelos)
+    except SystemExit as e:
+        print("sem o rosto do manequim na prévia:", e)
+        return None
+
+
+def extrair_rosto(video, de, ate, nome, descricao, serve, pasta, modelos, neutro_s=None, forca=1.0):
+    """Vídeo de perto → clipe só de rosto e cabeça, para entrar como camada sobre o corpo. Prévia: vídeo | manequim."""
+    import rastreio
+    import rosto
+    quadros, fps, _ = rastreio.ler_video(video, de, ate)
+    leituras, medidas, curvas, rel = rosto.capturar(quadros, fps, modelos, neutro_s=None if neutro_s is None else neutro_s - de)
+    if not any(k.startswith("expr_") and np.isfinite(x).any() for k, x in curvas.items()):
+        raise SystemExit("não deu para medir o rosto neste trecho: " + "; ".join(rel["avisos"]))
+    v, pesos = np.zeros((len(quadros), len(cl.CURVAS))), {}
+    for (j, a), i in cl.COLUNA.items():
+        x = curvas.get(f"expr_{j}.{a}")
+        if x is not None:
+            v[:, i] = np.nan_to_num(x)
+            pesos[j] = np.minimum(pesos.get(j, 1.0), np.isfinite(x).astype(float))
+    for a, c, s in (("gira", "virar", 1), ("inclina", "erguer", -1), ("tomba", "tombar", 1)):      # em relação à pose mais comum
+        x = curvas[c]
+        v[:, cl.COLUNA["cabeca", a]] = s * np.nan_to_num(x - np.nanmedian(x))
+        pesos["cabeca"] = np.isfinite(x).astype(float)
+    ok = pesos["cabeca"] > 0
+    for a in cl.LIMITES["cabeca"]:
+        i = cl.COLUNA["cabeca", a]
+        v[:, i] = cl.alisar(v[:, i], pesos["cabeca"], cl.CORTE_HZ["cabeca"] / forca, fps)
+    for j in cl.JUNTAS:
+        pesos.setdefault(j, np.ones(len(quadros)))
+    limpo, _, _ = cl.limpar(v, pesos, fps, forca)
+    poses, dura = cl.poses_chave(limpo, fps, False)
+    c = {"formato": cl.FORMATO, "nome": nome, "descricao": descricao, "serve_para": list(serve), "ciclo": False, "duracao_s": dura,
+         "fonte": f"vídeo {Path(video).name}, {de} a {ate} s (rosto)", "estimativa": True, "avisos": rel["avisos"],
+         "rosto_medido": round(float(ok.mean()), 2), "velocidade_m_s": 0.0, "poses": poses}
+    pasta = Path(pasta)
+    pasta.mkdir(parents=True, exist_ok=True)
+    cl.gravar(c, pasta / f"{nome}.json")
+    ver_rosto(c, pasta / f"{nome}.mp4", manequim(modelos), quadros, leituras, float(np.nanmedian(curvas["virar"])),
+              float(np.nanmedian(curvas["erguer"])), float(np.nanmedian(curvas["tombar"])))
+    print(f"{nome}: {len(poses)} poses, rosto medido em {c['rosto_medido']:.0%} do trecho")
+    for a in c["avisos"]:
+        print("  atenção:", a)
+    return c
+
+
+def ver_rosto(clipe, destino, cara, quadros=None, leituras=None, virar=0.0, erguer=0.0, tombar=0.0):
+    """[vídeo | manequim com as curvas do clipe], lado a lado, na mesma pose de cabeça."""
+    n = max(2, int(round(clipe["duracao_s"] * 30)))
+    centro, lado = None, None
+    if leituras:
+        ps = [l["p"][:468, :2] for l in leituras if l]
+        lado = float(np.median([np.ptp(p, axis=0).max() for p in ps])) * 1.7
+        meio = [((p.min(0) + p.max(0)) / 2) for p in ps]
+        ks = [k for k, l in enumerate(leituras) if l]
+        centro = np.stack([np.interp(np.arange(len(leituras)), ks, np.array(meio)[:, i]) for i in (0, 1)], 1)
+
+    def pinta(k):
+        t = (k % n) / 30
+        v = cl.avaliar(clipe, t)[0]
+        paineis = []
+        if leituras:
+            i = min(int(round(t / max(clipe["duracao_s"], 1e-6) * (len(quadros) - 1))), len(quadros) - 1)
+            x, y = centro[i] - lado / 2
+            paineis.append(Image.fromarray(quadros[i]).crop((int(x), int(y), int(x + lado), int(y + lado))).resize((420, 420)))
+        g = lambda a: v[cl.COLUNA["cabeca", a]]
+        paineis.append(cara.desenhar(cl.rosto_de(v), virar + g("gira"), erguer - g("inclina"), tombar + g("tomba")))
+        fortes = sorted(((abs(x), f"{j}.{a} {x:+.1f}") for (j, a), x in cl.rosto_de(v).items() if abs(x) > 0.15), reverse=True)[:4]
+        return _quadro(f"{clipe['nome']} · {t:.2f} s", paineis, " · ".join(x for _, x in fortes) or "neutro")
+    saida.gravar_video(destino, pinta, n * max(1, int(np.ceil(4.0 / clipe["duracao_s"]))), 30)
 
 
 def extrair(video, de, ate, nome, descricao, serve, ciclo, pasta, modelos, forca=1.0, inclinacao=0.0):
@@ -133,7 +215,7 @@ def extrair(video, de, ate, nome, descricao, serve, ciclo, pasta, modelos, forca
     npz = np.load(interno / "captura.npz")
     c, bruto, _ = cl.de_captura(npz, nome, descricao, serve, ciclo, forca, f"vídeo {Path(video).name}, {de} a {ate} s", inclinacao=inclinacao)
     cl.gravar(c, pasta / f"{nome}.json")
-    ver_clipe(c, pasta / f"{nome}.mp4", None if ciclo else quadros, None if ciclo else bruto, float(npz["fps"]))
+    ver_clipe(c, pasta / f"{nome}.mp4", None if ciclo else quadros, None if ciclo else bruto, float(npz["fps"]), cara=manequim(modelos, c))
     print(f"{nome}: {len(c['poses'])} poses, tremor {c['tremor_graus']['video']}° → {c['tremor_graus']['clipe']}°")
     for a in c["avisos"]:
         print("  atenção:", a)
@@ -224,7 +306,7 @@ def montar(arquivos, banco, pasta, nome_mod="via_personagens", titulo="Personage
 
 def main(argv=None):
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument("comando", choices=("achar", "extrair", "banco", "ver", "medir", "distancia", "revisar", "apurar", "esfera", "conferir", "montar"))
+    a.add_argument("comando", choices=("achar", "extrair", "banco", "ver", "medir", "distancia", "revisar", "apurar", "esfera", "rosto", "conferir", "montar"))
     a.add_argument("alvo", nargs="*")
     a.add_argument("--banco", action="append", help="pasta com clipes seus (pode repetir); em 'extrair', onde gravar")
     a.add_argument("--saida")
@@ -238,6 +320,7 @@ def main(argv=None):
     a.add_argument("--esfera", choices=("corpo", "cabeca", "braco_d", "antebraco_d", "braco_e", "antebraco_e", "coxa_d", "canela_d",
                                          "coxa_e", "canela_e"), help="em 'ver': mostra a esfera deste osso")
     a.add_argument("--camera", type=float, help="em 'ver': graus que a câmera do jogo aponta para baixo (40 a 60 é comum em RPG visto de cima)")
+    a.add_argument("--neutro", type=float, help="em 'rosto': segundo do vídeo, dentro do trecho, em que o rosto está relaxado")
     a.add_argument("--inclinacao", type=float, default=0.0, help="em 'extrair': graus que a câmera do VÍDEO aponta para baixo")
     a.add_argument("--parte", choices=("mao", "corpo"), default="mao", help="em 'esfera'")
     a.add_argument("--folhas", type=int, default=8, help="em 'revisar': quantos instantes")
@@ -246,11 +329,14 @@ def main(argv=None):
     if a.comando == "achar":
         import capturar
         capturar.main(["achar", a.alvo[0], "--saida", a.saida, "--modelos", a.modelos])
-    elif a.comando == "extrair":
+    elif a.comando in ("extrair", "rosto"):
         if not (a.nome and a.descricao and a.serve and a.ate):
-            raise SystemExit("extrair precisa de --ate, --nome, --descricao e --serve: clipe sem descrição ninguém acha depois")
-        extrair(a.alvo[0], a.de, a.ate, a.nome, a.descricao, a.serve.split(","), a.ciclo, (a.banco or ["meu_banco"])[0],
-                a.modelos, a.limpeza, a.inclinacao)
+            raise SystemExit(f"{a.comando} precisa de --ate, --nome, --descricao e --serve: clipe sem descrição ninguém acha depois")
+        pasta = (a.banco or ["meu_banco"])[0]
+        if a.comando == "rosto":
+            extrair_rosto(a.alvo[0], a.de, a.ate, a.nome, a.descricao, a.serve.split(","), pasta, a.modelos, a.neutro, a.limpeza)
+        else:
+            extrair(a.alvo[0], a.de, a.ate, a.nome, a.descricao, a.serve.split(","), a.ciclo, pasta, a.modelos, a.limpeza, a.inclinacao)
     elif a.comando == "banco":
         banco = abrir_banco(a.banco)
         print(indice(banco))
@@ -265,7 +351,7 @@ def main(argv=None):
                 camera_jogo.gravar(banco[n], Path(a.saida) / f"{n}.mp4", a.camera)
                 print("\n".join([f"{n}, câmera {a.camera:.0f}° para baixo:", *(camera_jogo.conselhos(banco[n], a.camera) or ["  tudo aparece bem"])]))
             else:
-                ver_clipe(banco[n], Path(a.saida) / f"{n}.mp4", osso=a.esfera)
+                ver_clipe(banco[n], Path(a.saida) / f"{n}.mp4", osso=a.esfera, cara=manequim(a.modelos, banco[n]))
     elif a.comando == "medir":
         import fisica
         banco = abrir_banco(a.banco)

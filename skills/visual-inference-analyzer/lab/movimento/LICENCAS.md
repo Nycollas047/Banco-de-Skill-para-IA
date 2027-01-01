@@ -13,3 +13,10 @@
 | `ai-edge-litert` 2.5.1 | roda os modelos em CPU | Apache-2.0 | não (opcional) |
 | NumPy, Pillow | contas e desenho | BSD-3, MIT-CMU | não |
 | FFmpeg | ler e gravar vídeo | LGPL/GPL conforme a compilação | não (programa externo) |
+
+## Rosto
+
+- `face_attention.tflite` (Face Mesh com atenção, MediaPipe, Google): Apache-2.0. A tabela de índices de `malha_fina.py` e as três
+  operações refeitas em NumPy seguem o que o MediaPipe publica (Apache-2.0); o código é próprio.
+- Formas de expressão (`expressoes/*.target.gz`, MakeHuman/MPFB): CC0 1.0. Só os dados; o código GPL do MPFB não entra.
+- Nenhum desses arquivos vai para o repositório: `obter_modelos.py` os baixa e confere.

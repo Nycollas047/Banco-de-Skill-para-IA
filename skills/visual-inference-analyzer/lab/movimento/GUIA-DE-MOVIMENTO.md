@@ -81,6 +81,21 @@ Salve no seu banco: ela vira um clipe com esse nome. Campos da camada: `gesto`, 
 Mude uma coisa por vez: ritmo (`t` × 0,8 a 1,3), tamanho do arco (× 0,7 a 1,3), inclinação do tronco (± 10°), lado (`espelhar`),
 instante do gesto (`em_s`), para onde olha. Duas pessoas andando iguais parecem clones: dê a cada uma ritmo e postura.
 
+## Rosto
+
+O rosto é mais uma camada. Receita de corpo com rosto:
+
+```json
+{"base": "andar_normal", "voltas": 4, "camadas": [{"gesto": "rosto_susto", "em_s": 0.9}, {"gesto": "olhar_para_tras", "em_s": 1.3}]}
+```
+
+- O rosto reage **antes** do corpo: 0,1 a 0,3 s antes do gesto ou do passo mudar.
+- Susto e dor entram em 0,1 s; alegria e tristeza em 0,4 a 0,7 s. Todas saem mais devagar do que entram.
+- Comece por três lugares: sobrancelha, pálpebra, boca. Um só parece máscara; nos três no máximo parece caricatura.
+- Sorriso sem pálpebra parece falso. Raiva é sobrancelha baixa com olho **aberto**; com olho fechado vira dor.
+- Pisque ao virar a cabeça. Ninguém encara sem piscar por mais de uns 5 s.
+- De longe ou de cima o rosto some: leve a emoção para a postura e a cabeça.
+
 ## Câmera de cima e inclinada
 
 O movimento fica igual ao real; o que se ajusta é a **leitura**. Veja com `ver NOME --camera 45`.

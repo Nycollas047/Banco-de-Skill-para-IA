@@ -104,7 +104,7 @@ def painel(clipe, t, inclina, virado, tamanho=(300, 400), escala=8.0, curvas=Non
         _chao(d, M, meio, escala, clipe.get("velocidade_m_s", 0) * t, tamanho)
         s = [M @ (5 * np.cos(a), 0, 4 * np.sin(a)) for a in np.linspace(0, 2 * np.pi, 24)]
         d.polygon([(meio[0] + x * escala, meio[1] - y * escala) for x, y, _ in s], fill=(14, 15, 19))
-    return desenhar(cl.para_rotacoes(v), float(v[cl.COLUNA["olhos", "fecha"]]), tamanho=tamanho, escala=escala, vista=M, fundo=im, meio=meio)
+    return desenhar(cl.para_rotacoes(v), cl.piscada(v), tamanho=tamanho, escala=escala, vista=M, fundo=im, meio=meio)
 
 
 def gravar(clipe, destino, inclina, direcoes=QUATRO):

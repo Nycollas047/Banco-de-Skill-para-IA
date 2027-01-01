@@ -3,6 +3,28 @@
 Tudo o que foi medido, tentado e corrigido até 01/01/2027. Nomes de arquivos de estudos antigos estão agora em `legado/`.
 Comandos que aparecem aqui podem ter mudado: o jeito atual é o [COMO-USAR.md](COMO-USAR.md).
 
+## Rosto (01/01/2027)
+
+Teste com resposta conhecida: o manequim faz uma mistura de 3 expressões, o rastreador lê, e compara-se. 40 misturas por linha.
+
+| Curva | cabeça até 8° | outro formato de rosto, até 20° |
+| --- | --- | --- |
+| boca.abre | 0,98 | 0,95 |
+| boca.bico | 0,86 | 0,70 |
+| boca.dentes | 0,75 | 0,52 |
+| boca.sorri | 0,55 | 0,50 |
+| olho esquerdo fecha | 0,97 | 0,69 |
+| olho direito fecha | 0,52 | 0,41 |
+| sobrancelha d / e | 0,64 / 0,59 | 0,34 / 0,52 |
+
+(correlação; 1 = perfeito.) As intensidades saem menores que as reais: bico e dentes em torno de um terço.
+
+- O Face Mesh simples não via pálpebra nem sobrancelha de um lado só. O modelo refinado vê; `malha_fina.py` o roda sem o MediaPipe e
+  difere do pacote oficial 0.10.18 em 1,6 px na mediana (rosto de uns 200 px, 44 imagens do manequim).
+- Medir a inclinação da cabeça com o queixo fazia a sobrancelha "descer" quando a boca abria.
+- O manequim não é gente: a diferença entre os dois olhos pode ser do desenho. Falta medir em pessoa com gabarito.
+- Vídeo real: uma pessoa com boa luz acompanhou bem, a olho. Duas cenas escuras erraram a boca; agora há aviso.
+
 # VIA Movimento: laboratório
 
 **Experimental.** Área de testes dentro da VIA. Não entra no pacote publicado da skill e nada aqui foi validado

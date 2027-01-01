@@ -1,0 +1,20 @@
+{
+ "formato": "via-clipe/1",
+ "nome": "rosto_tristeza",
+ "descricao": "Expressão: o meio das sobrancelhas sobe, os cantos da boca descem, o olhar cai e a pálpebra pesa.",
+ "serve_para": [
+  "expressao",
+  "tristeza",
+  "cansaco"
+ ],
+ "ciclo": false,
+ "duracao_s": 2.4,
+ "fonte": "animado à mão no formato do clipe",
+ "velocidade_m_s": 0.0,
+ "poses": [
+  {"t": 0},
+  {"t": 0.7, "sobrancelha_d": {"dentro": 0.9}, "sobrancelha_e": {"dentro": 0.9}, "boca": {"sorri": -0.7}, "olhos": {"fecha": 0.25, "alto": -0.5}, "cabeca": {"inclina": 9}},
+  {"t": 1.8, "sobrancelha_d": {"dentro": 1}, "sobrancelha_e": {"dentro": 1}, "boca": {"sorri": -0.8}, "olhos": {"fecha": 0.32, "alto": -0.6}, "cabeca": {"inclina": 12}},
+  {"t": 2.4, "sobrancelha_d": {"dentro": 0.5}, "sobrancelha_e": {"dentro": 0.5}, "boca": {"sorri": -0.3}, "olhos": {"fecha": 0.1}}
+ ]
+}

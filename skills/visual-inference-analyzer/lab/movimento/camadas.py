@@ -119,7 +119,8 @@ def compor(receita, banco, desviar=True):
         em = _gancho(base, f"braco_{bracos[0]}" if bracos else None, c.get("em_s", 0.0), total)
         # levantar o braço leva tempo: a entrada e a saída crescem com a distância que ele tem de percorrer
         c = dict(c)
-        for chave, tb, tg, minimo in (("entra_s", em, 0.0, 0.25), ("sai_s", em + dura, dura, 0.3)):
+        so_rosto = all(p.split("_")[0] in cl.ROSTO or p == "cabeca" for p in partes)       # rosto reage sem aviso: susto é brusco
+        for chave, tb, tg, minimo in (("entra_s", em, 0.0, 0.06 if so_rosto else 0.25), ("sai_s", em + dura, dura, 0.3)):
             a, b = (cl.para_rotacoes(cl.avaliar(x, y)[0])[0] for x, y in ((base, tb), (g, tg)))
             longe = max([np.degrees(np.arccos(np.clip((a[f"antebraco_{l}"] @ (0, -1, 0)) @ (b[f"antebraco_{l}"] @ (0, -1, 0)), -1, 1)))
                          for l in bracos], default=0.0)
@@ -180,7 +181,7 @@ def compor(receita, banco, desviar=True):
         poses.append(globais())
     v = cl.de_rotacoes(poses)
     for (j, a), i in cl.COLUNA.items():
-        if j in ("boca", "olhos", "quadril"):
+        if j.split("_")[0] in cl.SEM_GRAUS:
             v[:, i] = outras[:, i]
         v[:, i] = np.clip(v[:, i], *cl.LIMITES[j.split("_")[0]][a])
     if receita.get("respira_por_min"):                              # número inteiro de respirações: o ciclo fecha
@@ -196,7 +197,7 @@ def compor(receita, banco, desviar=True):
     for k, t in enumerate(tempos):
         p = {"t": round(float(t), 4)}
         for (j, a), i in cl.COLUNA.items():
-            x = round(float(v[k, i]), 3 if j in ("boca", "olhos", "quadril") else 1)
+            x = round(float(v[k, i]), 3 if j.split("_")[0] in cl.SEM_GRAUS else 1)
             if x:
                 p.setdefault(j, {})[a] = x
         lista.append(p)

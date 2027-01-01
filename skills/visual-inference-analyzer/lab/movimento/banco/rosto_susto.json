@@ -1,0 +1,22 @@
+{
+ "formato": "via-clipe/1",
+ "nome": "rosto_susto",
+ "descricao": "Expressão: pisca, e então olhos e boca abrem de uma vez e as sobrancelhas sobem. Dura pouco.",
+ "serve_para": [
+  "expressao",
+  "susto",
+  "medo",
+  "surpresa"
+ ],
+ "ciclo": false,
+ "duracao_s": 1.2,
+ "fonte": "animado à mão no formato do clipe",
+ "velocidade_m_s": 0.0,
+ "poses": [
+  {"t": 0, "olhos": {"fecha": 0.2}},
+  {"t": 0.07, "olhos": {"fecha": 1}, "cabeca": {"inclina": -3}},
+  {"t": 0.17, "sobrancelha_d": {"sobe": 1, "dentro": 0.3}, "sobrancelha_e": {"sobe": 1, "dentro": 0.3}, "olhos": {"arregala": 1}, "boca": {"abre": 0.55}, "cabeca": {"inclina": -7}},
+  {"t": 0.7, "sobrancelha_d": {"sobe": 0.9, "dentro": 0.4}, "sobrancelha_e": {"sobe": 0.9, "dentro": 0.4}, "olhos": {"arregala": 0.9}, "boca": {"abre": 0.4}, "cabeca": {"inclina": -5}},
+  {"t": 1.2, "sobrancelha_d": {"sobe": 0.3, "dentro": 0.3}, "sobrancelha_e": {"sobe": 0.3, "dentro": 0.3}, "olhos": {"arregala": 0.2}, "boca": {"abre": 0.1}}
+ ]
+}

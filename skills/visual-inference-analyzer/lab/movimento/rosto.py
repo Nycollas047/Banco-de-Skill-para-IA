@@ -50,7 +50,13 @@ def _ancoras():
 class Rosto:
     def __init__(self, pasta):
         self.det, self.det_e, self.det_s = _interprete(pasta, "face_detection_short_range.tflite")
-        self.malha, self.malha_e, self.malha_s = _interprete(pasta, "face_landmark.tflite")
+        fina = Path(pasta) / "face_attention.tflite"                        # vê pálpebra, sobrancelha e íris de cada lado
+        if fina.is_file():
+            import malha_fina
+            self.fina = malha_fina.MalhaFina(fina)
+        else:
+            self.fina = None
+            self.malha, self.malha_e, self.malha_s = _interprete(pasta, "face_landmark.tflite")
         self.ancoras = _ancoras()
 
     def detectar(self, imagem, caixa=None):
@@ -92,6 +98,11 @@ class Rosto:
         t = np.asarray(centro, float) - m @ (LADO / 2, LADO / 2)
         rec = imagem.transform((LADO, LADO), Image.AFFINE, (m[0, 0], m[0, 1], t[0], m[1, 0], m[1, 1], t[1]),
                                resample=Image.BILINEAR)
+        if self.fina:
+            import malha_fina
+            s = self.fina(np.asarray(rec, np.float32) / 255.0)
+            p, bruto = malha_fina.juntar(s), float(s["conv_faceflag"][0])
+            return np.column_stack((p[:, :2] @ m.T + t, p[:, 2] * k)), float(1 / (1 + np.exp(-np.clip(bruto, -50, 50))))
         self.malha.set_tensor(self.malha_e, np.asarray(rec, np.float32)[None] / 255.0)
         self.malha.invoke()
         p = self.malha.get_tensor(self.malha_s["conv2d_21"]).reshape(468, 3)
@@ -187,6 +198,21 @@ def pupila(luma, p, olho):
     return np.clip(x / 0.28, -1, 1), np.clip(y / 0.3, -1, 1), float(min(1.0, (claro - escuro) / 60) * coluna[c] / peso.sum())
 
 
+def iris(p, olho):
+    """(x, y, confiança) como em `pupila`, mas pelo centro da íris que o modelo refinado dá."""
+    o = OLHOS[olho]
+    a, b = p[o["canto"][0], :2], p[o["canto"][1], :2]
+    if olho == "e":
+        a, b = b, a
+    largura = np.linalg.norm(b - a)
+    abertura = np.linalg.norm(p[list(o["cima"]), :2].mean(0) - p[list(o["baixo"]), :2].mean(0))
+    if largura < OLHO_MINIMO_PX or abertura < 0.14 * largura:
+        return None
+    ex = (b - a) / largura
+    d = p[468 if olho == "d" else 473, :2] - (a + b) / 2
+    return float(np.clip(d @ ex / (0.28 * largura), -1, 1)), float(np.clip(d @ (ex[1], -ex[0]) / (0.16 * largura), -1, 1)), 1.0
+
+
 def medir(quadro, p):
     """Medidas de um quadro, sem alisar. Razões entre distâncias do próprio rosto, no espaço 3D da malha."""
     d = lambda a, b: float(np.linalg.norm(p[a] - p[b]))
@@ -203,7 +229,7 @@ def medir(quadro, p):
         m[f"olho_{s}"] = float(np.linalg.norm(cima - baixo)) / max(d(*o["canto"]), 1e-6)
         m[f"sobrancelha_{s}"] = float(np.linalg.norm(p[list(o["sobrancelha"])].mean(0) - cima)) / max(altura_rosto, 1e-6)
         if not m["perfil"] and not (virar > 25 and s == "e") and not (virar < -25 and s == "d"):
-            olhares.append(pupila(luma, p, s))
+            olhares.append(iris(p, s) if len(p) > 468 else pupila(luma, p, s))
     olhares = [o for o in olhares if o and o[2] > 0.5]
     if m["perfil"] or m["cortado"]:                                        # não medido é diferente de fechado
         if m["cortado"] or fora > 55:
@@ -292,11 +318,29 @@ def desenhar(quadro, leitura, medida, curvas, k):
     return im
 
 
-def capturar(quadros, fps, modelos, cabecas=None):
-    """(leituras, medidas, curvas, relato) de um trecho."""
-    leituras = Rosto(modelos).seguir(quadros, cabecas)
+def capturar(quadros, fps, modelos, cabecas=None, neutro_s=None):
+    """(leituras, medidas, curvas, relato) de um trecho. Com o modelo refinado, `curvas` traz também a expressão
+    ("expr_boca.sorri"...). `neutro_s` = instante, dentro do trecho, em que o rosto está relaxado."""
+    r = Rosto(modelos)
+    leituras = r.seguir(quadros, cabecas)
     medidas = [medir(q, l["p"]) if l else None for q, l in zip(quadros, leituras)]
-    return leituras, medidas, series(medidas, fps), relato(leituras, medidas)
+    curvas, rel = series(medidas, fps), relato(leituras, medidas)
+    if r.fina and any(medidas):
+        import expressao
+        ex, como = expressao.extrair(leituras, medidas, fps, expressao.fazer_base(modelos, r), neutro_s, {l: curvas[f"palpebra_{l}"] for l in "de"})
+        curvas.update({f"expr_{j}.{a}": v for (j, a), v in ex.items()})
+        curvas.update({"expr_olhos.lado": curvas["olhar_x"], "expr_olhos.alto": curvas["olhar_y"]})
+        luz = []
+        for q, l in zip(quadros, leituras):
+            if l:
+                (x0, y0), (x1, y1) = np.clip(l["p"][:468, :2].min(0), 0, None).astype(int), l["p"][:468, :2].max(0).astype(int)
+                luz.append(float(np.median(q[y0:y1, x0:x1].mean(2))) if x1 > x0 and y1 > y0 else 0.0)
+        rel["expressao"] = {**como, "brilho_do_rosto": round(float(np.median(luz)))}
+        if rel["expressao"]["brilho_do_rosto"] < expressao.ESCURO:
+            rel["avisos"].append(f"rosto escuro (brilho {rel['expressao']['brilho_do_rosto']} de 255): a boca costuma sair errada")
+        if como["neutro"] == "estimado":
+            rel["avisos"].append("rosto neutro estimado: diga um instante relaxado com --neutro para a expressão sair certa")
+    return leituras, medidas, curvas, rel
 
 
 def main(argv=None):

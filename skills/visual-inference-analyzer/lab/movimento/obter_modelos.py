@@ -6,6 +6,7 @@ Uso: python obter_modelos.py [PASTA]      (padrão: ./modelos)
 Precisa do npm instalado. Cada arquivo é conferido por SHA-256 antes de ser aceito.
 """
 import hashlib
+import json
 import shutil
 import subprocess
 import sys
@@ -30,6 +31,7 @@ MODELOS = {
 
 # rosto: pedaços (início, fim) de um arquivo que junta vários modelos
 PEDACOS = {
+    "face_attention.tflite": ("883b7411747bac657c30c462d305d312e9dec6adbf8b85e2f5d8d722fca9455d", 0, 2495952),
     "face_landmark.tflite": ("c603fa6149219a3e9487dc9abd7a0c24474c77263273d24868378cdf40aa26d1", 2495952, 3737848),
     "face_detection_short_range.tflite": ("3bc182eb9f33925d9e58b5c8d59308a760f4adea8f282370e428c51212c26633", 3757224, 3986256),
 }
@@ -52,6 +54,11 @@ DIRETOS.update({
     "LICENSE.ASSETS.md": (MPFB + "LICENSE.ASSETS.md",
                           "f6089cba01cb570a24712b41ab8a586ccd3cc5ef53dc266ca50b95c288956d2c"),
 })
+
+# formas de expressão do rosto do manequim (CC0, MakeHuman/MPFB), presas a um commit; a lista com os SHA-256 fica ao lado
+EXPRESSOES = "https://raw.githubusercontent.com/makehumancommunity/mpfb2/3f068e5f1ee406e3b9db20d8b28562c130a66d52/src/mpfb/data/targets/expression/units/"
+DIRETOS.update({f"expressoes/{n.replace('/', '.')}.target.gz": (f"{EXPRESSOES}{n}.target.gz", sha) for n, sha in
+                json.loads((Path(__file__).parent / "expressoes_sha256.json").read_text()).items()})
 
 
 def conferir(alvo: Path, esperado: str) -> bool:
@@ -91,6 +98,7 @@ def obter(destino: Path) -> int:
             return 1
     for nome, (endereco, esperado) in DIRETOS.items():
         alvo = destino / nome
+        alvo.parent.mkdir(exist_ok=True)
         if not alvo.is_file():
             urllib.request.urlretrieve(endereco, alvo)
         if not conferir(alvo, esperado):

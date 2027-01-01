@@ -22,6 +22,18 @@ Vídeo filmado de cima: `--inclinacao GRAUS`. Testado num vídeo a 18,7°: as pe
 
 Leia os avisos. "ficou neutra" quer dizer que o vídeo não mostrou aquela parte: complete à mão e diga isso à pessoa.
 
+**Rosto, num vídeo de perto:**
+
+```bash
+python via_mov.py rosto VIDEO --de 2 --ate 5 --neutro 2.2 --nome raiva_minha --serve raiva \
+       --descricao "Fecha a cara e mostra os dentes." --banco MEU_BANCO
+```
+
+A prévia mostra o vídeo e o manequim lado a lado. `--neutro` é um segundo em que o rosto está relaxado: sem ele a
+expressão sai pela metade. Para pôr no corpo, use o clipe como `gesto` numa receita
+([GUIA-DE-MOVIMENTO.md](GUIA-DE-MOVIMENTO.md)). Confie nesta ordem: boca abrir, pálpebras, olhar, sorriso, dentes,
+sobrancelhas. Nariz, olho arregalado e o meio da sobrancelha só existem à mão.
+
 ## 3. Refinar à mão
 
 Cada linha de `poses` é um instante. Junta que não aparece vale 0 (em pé, braço solto).
@@ -31,7 +43,9 @@ Cada linha de `poses` é um instante. Junta que não aparece vale 0 (em pé, bra
 | `coluna`, `cabeca` | `inclina` + frente · `tomba` + esquerda dele · `gira` + esquerda dele |
 | `braco_d/e`, `perna_d/e` | `frente` + para a frente · `abre` + para longe do corpo · `gira` + para fora |
 | `cotovelo_d/e`, `joelho_d/e` | `dobra`, de 0 para cima |
-| `boca` `abre`, `olhos` `fecha` | 0 a 1 |
+| `boca` | `abre`, `sorri` (negativo = cantos para baixo), `bico`, `estica`, `dentes`: 0 a 1 |
+| `olhos` | `fecha`, `arregala` 0 a 1 · `lado` + esquerda dele, `alto`: -1 a 1. Um olho só: `olho_d/e` `fecha` |
+| `sobrancelha_d/e`, `nariz` | `sobe` -1 a 1 (negativo = desce), `dentro` 0 a 1 · `franze` 0 a 1 |
 | `quadril` `sobe` | só para pulo; em pernas. O pé mais baixo já fica no chão sozinho |
 
 O mesmo número nos dois lados é a pose espelhada. Receitas que funcionam:
@@ -74,7 +88,7 @@ escreve na tela qual clipe toca e por quê.
 ## Gravar bem
 
 Corpo inteiro, celular apoiado, boa luz, 2 s parado no começo. De lado para andar; de frente e de perto, num segundo
-vídeo, para o rosto.
+vídeo, para o rosto: comece relaxado por 2 s, com luz clara na cara e sem legenda por cima da boca.
 
 ## Não prometa
 

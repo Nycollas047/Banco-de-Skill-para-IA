@@ -1,0 +1,21 @@
+{
+ "formato": "via-clipe/1",
+ "nome": "rosto_dor",
+ "descricao": "Expressão: olhos apertam, sobrancelhas descem e a boca estica mostrando os dentes. Combine com levar dano.",
+ "serve_para": [
+  "expressao",
+  "dor",
+  "levar_dano",
+  "ferido"
+ ],
+ "ciclo": false,
+ "duracao_s": 1.1,
+ "fonte": "animado à mão no formato do clipe",
+ "velocidade_m_s": 0.0,
+ "poses": [
+  {"t": 0, "olhos": {"fecha": 0.5}, "sobrancelha_d": {"sobe": -0.4}, "sobrancelha_e": {"sobe": -0.4}},
+  {"t": 0.1, "olhos": {"fecha": 1}, "sobrancelha_d": {"sobe": -0.9, "dentro": 0.3}, "sobrancelha_e": {"sobe": -0.9, "dentro": 0.3}, "nariz": {"franze": 0.9}, "boca": {"dentes": 0.8, "estica": 0.9, "abre": 0.15}, "cabeca": {"inclina": 6, "tomba": 5}},
+  {"t": 0.6, "olhos": {"fecha": 0.85}, "sobrancelha_d": {"sobe": -0.7, "dentro": 0.5}, "sobrancelha_e": {"sobe": -0.7, "dentro": 0.5}, "nariz": {"franze": 0.6}, "boca": {"dentes": 0.6, "estica": 0.7, "abre": 0.2}, "cabeca": {"inclina": 8, "tomba": 6}},
+  {"t": 1.1, "olhos": {"fecha": 0.2}, "sobrancelha_d": {"sobe": -0.2, "dentro": 0.4}, "sobrancelha_e": {"sobe": -0.2, "dentro": 0.4}, "boca": {"estica": 0.2}}
+ ]
+}

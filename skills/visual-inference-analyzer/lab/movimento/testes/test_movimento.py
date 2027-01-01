@@ -2334,3 +2334,83 @@ def test_corredor_decide_o_proprio_olhar_no_mod(tmp_path, monkeypatch):
         olhar = lambda n: ler(f"entity/{n}.entity.json")["minecraft:client_entity"]["description"]["animations"]["olhar"]
         assert olhar("corredor") == "animation.via.so_pisca" and olhar("zumbi") == "animation.via.olhar"
         assert "cabeca" not in ler("via_zumbi.animation.json")["animations"]["animation.via.so_pisca"]["bones"]
+
+
+# ---------------------------------------------------------------- rosto: clipe, manequim e expressão
+
+import expressao as ex  # noqa: E402
+import malha_fina as mf  # noqa: E402
+
+MODELOS = Path(__file__).resolve().parents[1] / "modelos"
+com_rosto = pytest.mark.skipif(not (MODELOS / "face_attention.tflite").is_file() or not (MODELOS / "expressoes").is_dir(),
+                               reason="precisa de obter_modelos.py")
+
+
+def test_rosto_entra_no_corpo_como_camada_e_as_pernas_seguem():
+    c, t = BANCO["andar_e_levar_susto"], np.arange(0, 4, 1 / 30)
+    v = cl.avaliar(c, t)
+    boca, olho = v[:, cl.COLUNA["boca", "abre"]], v[:, cl.COLUNA["olhos", "arregala"]]
+    assert boca.max() > 0.4 and olho.max() > 0.8 and boca[:20].max() < 0.02
+    assert np.ptp(olho[28:34]) > 0.7                                                    # susto entra em menos de 0,2 s
+    perna = cl.COLUNA["perna_d", "frente"]
+    assert np.abs(v[:, perna] - cl.avaliar(BANCO["andar_normal"], t)[:, perna]).max() < 12
+    assert cl.tem_rosto(c) and not cl.tem_rosto(BANCO["correr"])
+
+
+def test_espelhar_troca_o_olhar_e_a_sobrancelha():
+    c = {"nome": "x", "descricao": "", "serve_para": [], "ciclo": False, "duracao_s": 1, "poses": [
+        {"t": 0, "olhos": {"lado": 0.5}, "sobrancelha_d": {"sobe": 1}, "olho_e": {"fecha": 1}}]}
+    e = cl.espelhar(c)["poses"][0]
+    assert e["olhos"]["lado"] == -0.5 and e["sobrancelha_e"]["sobe"] == 1 and e["olho_d"]["fecha"] == 1
+
+
+def test_recorte_bilinear_le_o_lugar_certo():
+    mapa = np.arange(48 * 48, dtype=np.float32).reshape(48, 48, 1)
+    m = np.eye(4)
+    m[0, 3], m[1, 3] = 10, 20
+    assert np.allclose(mf.recortar(mapa, m, 4, 4)[:, :, 0], mapa[20:24, 10:14, 0])
+    p = np.array([[10.0, 20, 0], [30, 20, 0], [20, 15, 0], [20, 25, 0]])
+    o = {"left_rotation_idx": 0, "right_rotation_idx": 1, "target_rotation_radians": 0.0, "subset_idxs": [0, 1, 2, 3],
+         "output_width": 16, "output_height": 16, "scale_x": 1.0, "scale_y": 1.0}
+    assert np.allclose(mf.matriz_do_recorte(p, o) @ (8, 8, 0, 1), (20, 20, 0, 1))
+
+
+def test_expressao_recupera_a_mistura_e_ignora_giro_de_cabeca():
+    sorte = np.random.default_rng(0)
+    base = {"mais": sorte.normal(0, 0.01, (len(ex.CURVAS), 468, 3)), "menos": sorte.normal(0, 0.01, (len(ex.CURVAS), 468, 3))}
+    boca = [ex.CURVAS.index(c) for c in (("boca", "abre"), ("boca", "bico"))]
+    x = ex.resolver(0.7 * base["mais"][boca[0]] + 0.3 * base["mais"][boca[1]], base)
+    assert abs(x[boca[0]] - 0.7) < 0.05 and abs(x[boca[1]] - 0.3) < 0.05
+    rosto_a = sorte.normal(0, 1, (468, 3))
+    import minecraft as mc
+    girado = rosto_a @ mc.de_euler((10, 20, 5)) * 1.7 + 4
+    assert np.allclose(ex.encaixar(girado, rosto_a), rosto_a)
+
+
+@com_rosto
+def test_manequim_mexe_o_lado_certo():
+    import face3d
+    c = face3d.Rosto3D(MODELOS)
+    d = c.deformar({("sobrancelha_d", "sobe"): 1.0}) - c.v
+    quem = np.linalg.norm(d, axis=1) > 0.3 * np.linalg.norm(d, axis=1).max()
+    assert c.v[quem, 0].max() < 0.02 and d[quem, 1].mean() > 0                          # x negativo = direita dele; sobe
+    a, b = (np.asarray(c.desenhar(x, tamanho=(200, 200))) for x in ({}, {("boca", "abre"): 1.0}))
+    assert (a != b).any(2).mean() > 0.01
+
+
+@com_rosto
+def test_expressao_conhecida_do_manequim_volta_pelo_rastreador():
+    import face3d
+    import rosto
+    c, r = face3d.Rosto3D(MODELOS), rosto.Rosto(MODELOS)
+    base = ex.fazer_base(MODELOS, r)
+    ler = lambda x, g=0.0: r.seguir([np.asarray(c.desenhar(x, g, tamanho=(512, 512)))])[0]["p"]
+    neutro = ex.normalizar(ler({}))
+    p0 = ex.pose(ler({}), base["neutro"])
+    mede = lambda x, g=0.0: dict(zip(ex.CURVAS, ex.resolver(ex.deslocar(ler(x, g), neutro, p0, base), base)))
+    assert mede({("boca", "abre"): 0.8}, 8)["boca", "abre"] > 0.55
+    assert mede({("boca", "sorri"): 1.0})["boca", "sorri"] > 0.3 > mede({("boca", "sorri"): -1.0})["boca", "sorri"]
+    um = mede({("olho_e", "fecha"): 1.0})
+    assert um["olho_e", "fecha"] > 0.6 and um["olho_e", "fecha"] > um["olho_d", "fecha"] + 0.3
+    parado = mede({}, 8)
+    assert max(abs(x) for x in parado.values()) < 0.35
