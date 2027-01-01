@@ -519,9 +519,19 @@ def filtrar_profundidade(trilhas, quadros, especificacao, inicio_s, fps):
 
 
 def quadros_novos(quadros):
-    """Quadros que não repetem o anterior."""
-    return {0} | {k for k in range(1, len(quadros))
-                  if np.abs(quadros[k][::8, ::8].astype(np.int16) - quadros[k - 1][::8, ::8]).mean() > 0.5}
+    """Quadros que não repetem o anterior.
+
+    Repetido é o que mudou pouco na tela (média até 0,5) E bem menos que os vizinhos (um quarto do que mudam os
+    mais movimentados em meio segundo). Só a média não serve: num vídeo escuro com a pessoa pequena ela fica sempre
+    abaixo de 0,5, e o clipe inteiro era dado como parado: sem contato, sem coerência e sem conferência da VIA.
+    """
+    muda = np.array([np.abs(b[::8, ::8].astype(np.int16) - a[::8, ::8]).mean() for a, b in zip(quadros, quadros[1:])])
+    novos = {0}
+    for k, m in enumerate(muda, 1):
+        perto = np.percentile(muda[max(0, k - 16):k + 15], 75)
+        if m > 0.5 or (m > 0.01 and m > 0.25 * perto):
+            novos.add(k)
+    return novos
 
 
 def calibrar(quadros, trilha, ordem):

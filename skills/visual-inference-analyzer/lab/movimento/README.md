@@ -458,7 +458,15 @@ câmera parada (0 a 18,2 s); o corte em 15,3 s foi a olho, porque ali ele para d
   duas versões, tremor do punho 0,73 px (original) e 0,88 px (clareado). A captura usou o original.
 - O .json relido do pacote bate com os pontos (0,02° no máximo): prova a exportação, não a captura.
 - Perda do rig: mãos (a mão pendurada do ator some), dedos, pés e coluna.
-- Duvidoso: joelho esquerdo dobrado uns 25° o tempo todo (profundidade vista de frente). A cabeça desce 11° fixos,
+- **Falha achada depois da entrega, corrigida:** `quadros_novos` media a mudança média da tela inteira e deu 205 dos
+  207 quadros como repetidos (vídeo escuro, ator pequeno). VIA, coerência e contato ficaram desligados, só com uma
+  linha no terminal. Agora compara com os quadros vizinhos: 5 repetidos; Dark Souls (124 e 102), anime (66) e garagem
+  (0) não mudaram. Refeito: VIA confere 94% dos pontos, sobra mediana 0,73 px (96% e 0,79 px no clareado); nenhuma
+  perna cruzada, acordo tela × 3D 0,64. Os pontos da captura são os mesmos, então o mod não mudou.
+- **Aberto:** contato dos pés sai todo "não sei": o detector precisa de textura no piso, e aqui ele é liso e escuro.
+  Sem contato, a correção não prende o pé no chão. O passo também é lento demais para o limite atual por quadro.
+- Duvidoso: joelho esquerdo dobrado uns 25° o tempo todo. No rastreio cru os dois dobram parecido (30° e 25°); a
+  correção esticou só o direito (3°), então a diferença entre as pernas pode ser dela, não do ator. A cabeça desce 11° fixos,
   viés medido noutro vídeo. Altura de 1,65–1,70 m e lente supostas. Velocidade da entidade é chute.
 
 ## Manequim padrão (`esqueleto.py`, 31/12) — experimental

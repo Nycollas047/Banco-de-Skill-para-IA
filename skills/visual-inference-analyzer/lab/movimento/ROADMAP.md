@@ -292,6 +292,14 @@ programa de animação, câmera em movimento.
 Feito: `minecraft.py` exporta para Bedrock e Horizon, com prévia refeita a partir do pacote. Aberto: abrir no jogo,
 gravar a tela e extrair de novo para comparar (o ciclo previsto na fase 6).
 
+Lições do vídeo do zumbi para a captura, em ordem:
+
+1. Contato dos pés em piso liso: usar o movimento da grade quando não houver textura, e velocidade em janela de tempo.
+2. Programa deve parar ou avisar alto quando VIA, coerência ou contato não medem nada (hoje é uma linha no terminal).
+3. Assimetria dos joelhos criada pela correção.
+4. Achar sozinho o trecho de atuação (hoje o fim do trecho foi decidido a olho).
+5. Zumbi como segundo perfil de estudo: assimetria, balanço do tronco e mão pendurada no descritor.
+
 ## Próximas etapas
 
 ```

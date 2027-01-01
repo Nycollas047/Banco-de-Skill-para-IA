@@ -1787,3 +1787,20 @@ def test_minecraft_pacotes_completos(tmp_path):
         conf = json.loads(z.read("t/build.config"))["defaultConfig"]
         assert any(n.startswith("t/" + conf["resourcePacksDir"]) for n in z.namelist())
         assert any(n.startswith("t/" + conf["behaviorPacksDir"]) for n in z.namelist())
+
+
+def test_quadros_novos_em_video_escuro_com_pessoa_pequena_e_em_repetido_de_verdade():
+    import varios
+    rng = np.random.default_rng(0)
+    fundo = rng.integers(10, 30, (240, 320, 3)).astype(np.uint8)
+
+    def cena(x):
+        q = fundo.copy()
+        q[100:180, x:x + 24] = 45
+        return q
+    escuro = [cena(40 + 2 * k) for k in range(40)]
+    assert np.abs(escuro[1].astype(int) - escuro[0]).mean() < 0.5      # a média da tela acharia que nada mudou
+    assert len(varios.quadros_novos(escuro)) >= 38
+    dobrado = [q for q in escuro for _ in (0, 1)]                      # 60 quadros feitos de 30: metade repete
+    assert varios.quadros_novos(dobrado) <= set(range(0, 80, 2))
+    assert varios.quadros_novos([fundo] * 20) == {0}
