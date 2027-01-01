@@ -1,5 +1,16 @@
 ================================================================================
-VISUAL INFERENCE ANALYZER v5.15.0 — GUIA PRATICO DE USO
+VISUAL INFERENCE ANALYZER v5.16.0 — GUIA PRATICO DE USO
+================================================================================
+NOVIDADES DA 5.16 - PARALAXE E CAMERA EM ANGULO ESTRANHO (EXPERIMENTAL)
+================================================================================
+a) Cenario em camadas: a que velocidade cada uma anda, e quanto parece distante.
+   Use quadros seguidos do mesmo trecho, enquanto a cena rola:
+    python3 scripts/perspective.py q1.png --layers q2.png q3.png --png mapa.png
+   Se for um chao 3D de verdade, a resposta traz o horizonte no lugar das camadas.
+b) A camera agora diz tambem se esta torta (roll_deg), a abertura da lente
+   (field_of_view_deg) e o nome da tomada (shot).
+c) Guia: references/estudo/perspective_guide.md. Para voltar a 5.15: docs/instalacao.md.
+
 ================================================================================
 NOVIDADES DA 5.15 - ANGULO DA CAMERA SEM LINHA RETA (EXPERIMENTAL)
 ================================================================================
@@ -466,7 +477,7 @@ Para executar categorias especificas:
   pytest -v evaluations/stress/        # 4K, banners extremos, 8x8 e streaming
   pytest -v evaluations/calibration/   # Gabarito de regressao v2.1 (ondas 1 e 2)
 
-Resultado esperado na v5.15.0: nenhum teste falha. Sem FFmpeg, alguns testes de
+Resultado esperado na v5.16.0: nenhum teste falha. Sem FFmpeg, alguns testes de
 video e audio podem ser pulados.
 
 No GitHub (.github/workflows/via.yml) os testes rodam sozinhos a cada envio:
