@@ -13,13 +13,18 @@ e, salvo aviso, rodam na pasta principal do repositório.
 
 ## 1. Baixar
 
-- **VIA 5.14.0:** baixe o [`.zip` pronto](https://github.com/Nycollas047/Banco-de-Skill-para-IA/raw/main/downloads/visual-inference-analyzer-5.14.0.zip). Não precisa extrair para enviar ao app do Claude.
+- **VIA 5.15.0:** baixe o [`.zip` pronto](https://github.com/Nycollas047/Banco-de-Skill-para-IA/raw/main/downloads/visual-inference-analyzer-5.15.0.zip). Não precisa extrair para enviar ao app do Claude.
 - **Outra skill:** baixe o repositório (`git clone` ou **Code → Download ZIP**) e gere o pacote:
 
 ```bash
 python scripts/banco.py empacotar lexical-text-decomposer
 # cria dist/lexical-text-decomposer.zip
 ```
+
+### Voltar para a versão anterior
+
+Instale o `.zip` antigo por cima: todas as versões ficam em [`downloads`](https://github.com/Nycollas047/Banco-de-Skill-para-IA/tree/main/downloads).
+No repositório, cada versão tem uma etiqueta: `git restore --source=v5.14.0 --staged --worktree -- skills/visual-inference-analyzer` traz a pasta como era.
 
 ## 2. Instalar
 
@@ -40,7 +45,7 @@ Coloque a pasta da skill em `~/.claude/skills/` ([documentação](https://code.c
 mkdir -p ~/.claude/skills
 cp -r skills/lexical-text-decomposer ~/.claude/skills/
 # ou, com o .zip baixado:
-unzip visual-inference-analyzer-5.14.0.zip -d ~/.claude/skills/
+unzip visual-inference-analyzer-5.15.0.zip -d ~/.claude/skills/
 ```
 
 No Windows, a pasta é `%USERPROFILE%\.claude\skills`; copie pelo Explorador de Arquivos.
