@@ -1043,3 +1043,13 @@ incluindo como o membro se encaixa no corpo quando o sistema não o detecta. Já
 Material que ajuda (gravado pelo usuário): trecho curto, câmera parada, pés no quadro, de frente e de lado (etapas 3 e 6);
 o mesmo movimento com roupa justa e larga (etapa 5). Pendências antigas que seguem valendo: definir os números de
 aprovação e fazer O-1 a O-3; nas mãos, usar o detector de palma no lugar da busca em grade.
+
+## Personagem inteiro, porta única e câmera torta (01/01/2027)
+
+- **Ligação com a VIA.** Sete arquivos importavam a VIA por conta própria, ignorando `VIA_PASTA`; fora do repositório quebravam com erro do Python.
+  Agora só `via_normal.py` importa, confere versão e argumentos, e `ponte testar` faz uma conta de resposta conhecida.
+- **Personagem 3D.** `corpo3d.py`: 55 ossos, 16 formas de rosto, partes separadas ou juntas. Validador oficial do glTF: 0 erros, 0 avisos.
+  Blender 5.3: cada vértice a menos de 0,3 mm da nossa conta (a diferença é o instante entre dois quadros).
+  Erro achado ali: a prévia usava todos os pesos e o arquivo só quatro por vértice (2,6 mm); agora os dois usam quatro.
+- **Câmera torta.** `extrair --tombo`, com o sinal do `roll_deg` da VIA.
+- Falta: abrir numa engine (Godot, Unity ou Unreal); medir tornozelo e ombro no vídeo em vez de completar; pele e cabelo.

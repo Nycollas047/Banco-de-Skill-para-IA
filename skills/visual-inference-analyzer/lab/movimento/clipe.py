@@ -371,26 +371,31 @@ PONTOS = {"coluna": (11, 12, 23, 24), "cabeca": (0, 7, 8), "braco_e": (11, 13), 
           "cotovelo_d": (14, 16), "perna_e": (23, 25), "perna_d": (24, 26), "joelho_e": (25, 27), "joelho_d": (26, 28)}
 
 
-def nivelar(graus):
-    """Rotação que leva os eixos de uma câmera apontada `graus` para baixo (x direita, y baixo, z longe) aos do piso."""
+def nivelar(graus, tombo=0.0):
+    """Rotação que leva os eixos de uma câmera apontada `graus` para baixo (x direita, y baixo, z longe) aos do piso.
+
+    `graus` negativo = câmera olhando para cima. `tombo` = giro da câmera sobre a própria mira (ângulo holandês), com o sinal do
+    `roll_deg` da VIA: positivo quando o "para baixo" do mundo aparece virado para a direita da imagem."""
     c, s = np.cos(np.radians(graus)), np.sin(np.radians(graus))
-    return np.array([[1, 0, 0], [0, c, s], [0, -s, c]])
+    ct, st = np.cos(np.radians(tombo)), np.sin(np.radians(tombo))
+    return np.array([[1, 0, 0], [0, c, s], [0, -s, c]]) @ np.array([[ct, -st, 0], [st, ct, 0], [0, 0, 1]])
 
 
 def de_captura(npz, nome, descricao, serve_para, ciclo=False, forca=1.0, fonte="", virar_para_frente=True,
-               inclinacao=0.0, desviar=True, maos=None):
+               inclinacao=0.0, desviar=True, maos=None, tombo=0.0):
     """Captura do capturar.py (captura.npz) → clipe limpo.
 
     `inclinacao` = graus que a câmera aponta para baixo. Sem ela, quem foi filmado de cima sai deitado para trás.
+    `tombo` = graus que ela está torta para o lado (ver `nivelar`).
     `desviar` = afasta os membros que a captura pôs dentro do corpo."""
     import minecraft as mc
     fps = float(npz["fps"])
-    nivel = nivelar(inclinacao)
+    nivel = nivelar(inclinacao, tombo)
     rot = mc.rotacoes(npz["pontos33"] @ nivel.T)
     F = len(rot)
     boca = npz["rosto_boca"] if "rosto_boca" in npz.files else np.full(F, np.nan)
     if "rosto_virar" in npz.files:
-        rosto = mc.por_rosto(mc.rotacoes(npz["pontos33"]) if inclinacao else rot, np.zeros(F),
+        rosto = mc.por_rosto(mc.rotacoes(npz["pontos33"]) if inclinacao or tombo else rot, np.zeros(F),
                              np.stack([npz[f"rosto_{n}"] for n in ("virar", "erguer", "tombar")], 1))
         mundo = np.diag((-1.0, -1.0, 1.0)) @ nivel @ np.diag((-1.0, -1.0, 1.0))       # a mesma conta nos eixos do boneco
         rot = [{**r, **{n: mundo @ q[n] for n in ("cabeca", "mandibula", "olho_d", "olho_e")}} for r, q in zip(rot, rosto)]

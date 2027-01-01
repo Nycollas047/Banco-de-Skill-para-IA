@@ -8,6 +8,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from via_normal import precisa
+
 LADO = 224
 
 
@@ -36,7 +38,7 @@ def blocos(largura, altura, niveis):
 
 class Detector:
     def __init__(self, pasta):
-        from ai_edge_litert.interpreter import Interpreter
+        Interpreter = precisa("ai_edge_litert.interpreter", "ai-edge-litert").Interpreter
         caminho = Path(pasta) / "pose_detection.tflite"
         if not caminho.is_file():
             raise SystemExit(f"Falta {caminho}. Rode: python obter_modelos.py {pasta}")
@@ -83,7 +85,7 @@ class DetectorYolox:
     ENTRADA = 416
 
     def __init__(self, pasta):
-        import onnxruntime
+        onnxruntime = precisa("onnxruntime")
         caminho = Path(pasta) / "yolox_tiny.onnx"
         if not caminho.is_file():
             raise SystemExit(f"Falta {caminho}. Rode: python obter_modelos.py {pasta}")

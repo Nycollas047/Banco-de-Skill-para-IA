@@ -3,7 +3,9 @@
 Rodar, a partir de lab/movimento:  python -m pytest -q testes
 Eles conferem a conta e o desenho. NÃO dizem se o rastreio acerta em vídeo real.
 """
+import json
 import shutil
+import subprocess
 import sys
 import functools
 from pathlib import Path
@@ -31,6 +33,7 @@ import piso  # noqa: E402
 import rastreio  # noqa: E402
 import varios  # noqa: E402
 import volumes  # noqa: E402
+import via_normal  # noqa: E402
 
 
 def rot(eixo, graus):
@@ -1994,6 +1997,7 @@ def test_imagem_manda_no_plano_e_o_modelo_na_profundidade():
 
 import arvore  # noqa: E402
 import clipe as cl  # noqa: E402
+import via_normal
 import via_mov  # noqa: E402
 
 BANCO = via_mov.abrir_banco([])
@@ -2659,7 +2663,7 @@ def test_ponte_com_a_via_de_verdade(tmp_path):
     import ponte
     import saida
     from PIL import Image
-    if not ponte.pasta_da_via():
+    if not via_normal.pasta():
         pytest.skip("sem a VIA normal em volta")
     rng = np.random.default_rng(0)
     fundo = [Image.fromarray(rng.integers(0, 255, (18, 32, 3), dtype=np.uint8)).resize((320, 180), Image.BICUBIC) for _ in range(2)]
@@ -2706,7 +2710,7 @@ def test_chave_desliga_tudo_menos_a_ponte(tmp_path, monkeypatch, capsys):
 def test_a_via_normal_nao_conhece_o_laboratorio():
     """A volta fácil depende disto: apagar lab/movimento não pode quebrar nada na VIA."""
     import ponte
-    via = ponte.pasta_da_via()
+    via = via_normal.pasta()
     if not via:
         pytest.skip("sem a VIA normal em volta")
     guias = [f for f in (via / "references").rglob("*.md") if "historico" not in f.parts]           # o histórico só conta o que houve
@@ -3012,3 +3016,244 @@ def test_glb_da_mao_relido_da_a_mesma_malha(tmp_path, lado):
     tri = ler(g["meshes"][0]["primitives"][0]["indices"]).reshape(-1, 3)        # faces para fora: volume positivo
     assert np.einsum("ij,ij->i", pos[tri[:, 0]], np.cross(pos[tri[:, 1]], pos[tri[:, 2]])).sum() > 0
     assert 0.15 < np.ptp(pos[:, 1]) < 0.35                                   # metros: mão e um pedaço do antebraço
+
+
+# ---------------------------------------------------------------- a porta para a VIA normal
+
+AQUI = Path(__file__).resolve().parents[1]
+
+
+def _rodar(pasta, *args, **ambiente):
+    import os
+    amb = {k: v for k, v in os.environ.items() if k not in ("VIA_PASTA", "PYTHONPATH")} | ambiente
+    return subprocess.run([sys.executable, "-B", *args], cwd=pasta, env=amb, capture_output=True, text=True)
+
+
+@pytest.fixture(scope="module")
+def sozinha(tmp_path_factory):
+    """O laboratório copiado para longe da VIA, como quem baixa só ele."""
+    destino = tmp_path_factory.mktemp("longe") / "a" / "b" / "mov"
+    shutil.copytree(AQUI, destino, ignore=shutil.ignore_patterns("modelos", "testes", "__pycache__"))
+    return destino
+
+
+def test_so_uma_porta_para_a_via():
+    import re
+    culpados = [f.name for f in [*AQUI.glob("*.py"), *(AQUI / "legado").glob("*.py")] if f.name != "via_normal.py"
+                and re.search(r"^\s*(from via[. ]|import via\b(?!_))|parents\[2\]", f.read_text(encoding="utf-8"), re.M)]
+    assert culpados == []
+
+
+def test_sem_a_via_tudo_abre_e_quem_precisa_dela_explica(sozinha):
+    nomes = sorted(f.stem for f in sozinha.glob("*.py"))
+    r = _rodar(sozinha, "-c", f"import importlib\nfor n in {nomes!r}: importlib.import_module(n)")
+    assert r.returncode == 0 or "pip install" in r.stderr, r.stderr
+    r = _rodar(sozinha, "via_mov.py", "menu")
+    assert r.returncode == 0
+    r = _rodar(sozinha, "-c", "import via_normal; via_normal.optical_flow.track")
+    assert r.returncode == 1 and "VIA_PASTA" in r.stderr and "Traceback" not in r.stderr
+    r = _rodar(sozinha, "via_mov.py", "ponte", "testar")
+    assert r.returncode == 0 and json.loads(r.stdout)["itens"][0]["ok"] is False
+
+
+def test_via_apontada_de_longe_ou_ao_lado(sozinha):
+    import via_normal
+    via = via_normal.pasta()
+    if not via:
+        pytest.skip("sem a VIA normal em volta")
+    r = json.loads(_rodar(sozinha, "via_mov.py", "ponte", "testar", VIA_PASTA=str(via)).stdout)
+    assert [i["ok"] for i in r["itens"][:3]] == [True] * 3 and r["itens"][2]["item"] == "conta de verdade"
+    r = json.loads(_rodar(sozinha, "via_mov.py", "ponte", "testar", VIA_PASTA=str(sozinha)).stdout)
+    assert not r["itens"][0]["ok"] and str(sozinha) in r["itens"][0]["diz"]                    # endereço errado não cai em outra VIA calado
+
+
+def test_via_de_versao_que_nao_combina_e_funcao_que_mudou(sozinha, tmp_path):
+    def falsa(nome, versao, fluxo="def grid_points(width, height, step=1): pass\ndef pyramid(luma): pass\ndef track(pyr_a, pyr_b, pontos, initial=0): pass\n"):
+        d = tmp_path / nome / "scripts" / "via"
+        (d / "analyzers").mkdir(parents=True)
+        (d / "__init__.py").write_text(f'__version__ = "{versao}"\n')
+        (d / "analyzers" / "__init__.py").write_text("")
+        (d / "core.py").write_text("def to_luma(rgb): pass\n")
+        (d / "perspective.py").write_text("def solve(luma, spec, reach): pass\n")
+        (d / "analyzers" / "optical_flow.py").write_text(fluxo)
+        (d / "analyzers" / "registration.py").write_text("def _fit_homography(): pass\n")
+        return str(tmp_path / nome)
+    pergunta = ("-c", "import via_normal; print(via_normal.conferir())")
+    r = _rodar(sozinha, *pergunta, VIA_PASTA=falsa("velha", "4.0.0")).stdout
+    assert "4.0.0" in r and "5.14" in r
+    r = _rodar(sozinha, *pergunta, VIA_PASTA=falsa("mudada", "5.99.0")).stdout
+    assert "track agora recebe" in r and "_params não existe mais" in r and "to_luma" not in r
+
+
+def test_funcoes_da_via_que_usamos_continuam_la():
+    import via_normal
+    if not via_normal.pasta():
+        pytest.skip("sem a VIA normal em volta")
+    assert via_normal.conferir() == []
+
+
+def test_camera_torta_para_o_lado_volta_a_ficar_de_pe():
+    pe = np.array([[0.1, -0.9, 0.0], [0.1, 0.0, 0.2], [0.4, 0.8, -0.1]])
+    for graus, tombo in ((0, 20), (35, -15), (-25, 10)):
+        visto = pe @ cl.nivelar(graus, tombo)                                 # a câmera vê a cena ao contrário da correção
+        assert np.allclose(visto @ cl.nivelar(graus, tombo).T, pe)
+    baixo = cl.nivelar(0, 20).T @ (0, 1, 0)                                    # o "para baixo" do mundo, na imagem
+    assert np.isclose(np.degrees(np.arctan2(baixo[0], baixo[1])), 20)          # mesmo sinal do roll_deg da VIA
+
+
+def test_ponte_le_camera_torta_e_chao_em_movimento():
+    import ponte
+    c = ponte.camera_de({"camera": {"state": "found", "looks_down_deg": 30.0, "roll_deg": 20.0}})
+    assert c["usar"].startswith("extrair --inclinacao 30 --tombo 20 ")
+    assert "--tombo" not in ponte.camera_de({"camera": {"state": "found", "looks_down_deg": 30.0}})["usar"]           # VIA 5.15: sem roll_deg
+    assert "usar" not in ponte.camera_de({"camera": {"state": "found", "looks_down_deg": 84.0, "roll_deg": None}})
+    chao = {"kind": "backdrop_layers", "state": "floor_in_depth", "floor": {"horizon_tilt_deg": 12.0, "looks_down_deg_by_field_of_view": {"60": 20.8}}}
+    assert ponte.camera_de(chao)["graus"] is None and ponte.camera_de(chao)["tombo"] == -12.0
+    assert ponte.camera_de({"kind": "backdrop_layers", "state": "flat_layers"})["graus"] is None
+
+
+# ---------------------------------------------------------------- personagem 3D inteiro
+
+@pytest.fixture(scope="module")
+def corpo3():
+    import corpo3d
+    if not (MODELOS / "rig.game_engine.json").is_file():
+        pytest.skip("sem a malha humana")
+    return corpo3d.carregar(str(MODELOS))
+
+
+def _clipes3():
+    import via_mov
+    b = via_mov.abrir_banco(None)
+    return {"corpo": b["andar_normal"], "rosto": b["rosto_raiva"], "maos": b["mao_punho"]}
+
+
+def _refazer(caminho, instante):
+    """Lê o .glb como um programa qualquer leria: {parte: vértices na pose do quadro `instante`}."""
+    import glb
+    g, tab = glb.ler(caminho)
+    locais = [(np.array(n.get("translation", (0, 0, 0)), float), np.eye(3)) for n in g["nodes"]]
+    formas = {}
+    a = g["animations"][0]
+    for c in a["channels"]:
+        s, no = a["samplers"][c["sampler"]], c["target"]["node"]
+        x = tab(s["output"])
+        k = min(instante, g["accessors"][s["input"]]["count"] - 1)
+        if c["target"]["path"] == "rotation":
+            locais[no] = (locais[no][0], glb.matriz(x[k]))
+        elif c["target"]["path"] == "translation":
+            locais[no] = (x[k].astype(float), locais[no][1])
+        else:
+            formas[no] = x.reshape(g["accessors"][s["input"]]["count"], -1)[k]
+    mundo = {}
+
+    def desce(i, T, R):
+        t, r = locais[i]
+        mundo[i] = (T + R @ t, R @ r)
+        for f in g["nodes"][i].get("children", []):
+            desce(f, *mundo[i])
+    for i in g["scenes"][0]["nodes"]:
+        desce(i, np.zeros(3), np.eye(3))
+    inv = tab(g["skins"][0]["inverseBindMatrices"]).reshape(-1, 4, 4).transpose(0, 2, 1)
+    sai = {}
+    for i, n in enumerate(g["nodes"]):
+        if "mesh" in n:
+            p = g["meshes"][n["mesh"]]["primitives"][0]
+            v = tab(p["attributes"]["POSITION"]).astype(float)
+            for w, t in zip(formas.get(i, ()), p.get("targets", ())):
+                v = v + w * tab(t["POSITION"])
+            ossos, pesos = tab(p["attributes"]["JOINTS_0"]), tab(p["attributes"]["WEIGHTS_0"])
+            assert np.allclose(pesos.sum(1), 1, atol=1e-5)
+            x = np.zeros_like(v)
+            for c in range(4):
+                for b in np.unique(ossos[:, c]):
+                    k = ossos[:, c] == b
+                    T, R = mundo[g["skins"][0]["joints"][b]]
+                    x[k] += pesos[k, c:c + 1] * ((v[k] @ inv[b, :3, :3].T + inv[b, :3, 3]) @ R.T + T)
+            sai[n["name"]] = x
+    return sai, g
+
+
+def test_personagem_separado_e_junto_sao_o_mesmo(corpo3, tmp_path):
+    import corpo3d
+    k = _clipes3()
+    corpo3d.gravar_glb(corpo3, tmp_path / "i.glb", clipes=k)
+    le = corpo3d.instantes(k, 30)
+    for q in (0, 9):
+        junto, g = _refazer(tmp_path / "i.glb", q)
+        certo = corpo3.deformar(corpo3d.juntar(k, le[q:q + 1])[0])
+        for parte in corpo3d.PARTES:
+            usa = np.unique(np.vstack([x for _, x in corpo3.pecas[parte]]))
+            assert np.abs(junto[parte] - certo[usa]).max() < 2e-5                    # metros: o arquivo é o que se vê na prévia
+            corpo3d.gravar_glb(corpo3, tmp_path / "p.glb", (parte,), k)
+            so, h = _refazer(tmp_path / "p.glb", q)
+            assert list(so) == [parte] and np.abs(so[parte] - junto[parte]).max() < 1e-6
+            assert [n["name"] for n in h["nodes"][:len(corpo3d.OSSOS)]] == [n["name"] for n in g["nodes"][:len(corpo3d.OSSOS)]] == corpo3d.OSSOS
+
+
+def test_partes_cobrem_a_malha_sem_repetir_e_a_emenda_encosta(corpo3):
+    faces = {p: np.vstack([q for _, q in l]) for p, l in corpo3.pecas.items()}
+    todas = np.sort(np.vstack(list(faces.values())), 1)
+    assert len(np.unique(todas, axis=0)) == len(todas)
+    for parte in ("rosto", "maos"):
+        borda = np.intersect1d(faces["corpo"], faces[parte])
+        assert len(borda) > 20
+        if parte == "rosto":                                                          # a expressão não pode abrir a gola
+            assert max(np.linalg.norm(d[borda], axis=1).max() for _, d in corpo3.formas) < 5e-4
+
+
+def test_cada_parte_segue_o_seu_clipe(corpo3):
+    import corpo3d
+    k = _clipes3()
+    t = np.array([0.1, 0.3])
+    v = corpo3d.juntar(k, t)
+    for (j, _), i in cl.COLUNA.items():
+        dono = "rosto" if j.split("_")[0] in cl.ROSTO else "maos" if j.split("_")[0] in cl.MAOS else "corpo"
+        if dono == "maos" and j[-1] not in cl.tem_mao(k["maos"]):
+            continue
+        assert np.allclose(v[:, i], cl.avaliar(k[dono], t)[:, i])
+    so = corpo3d.juntar({"corpo": k["corpo"]}, t)
+    assert np.allclose(so[:, cl.COLUNA["mao_d", "medio"]], corpo3d.RELAXADA["medio"])
+
+
+def test_gesto_mais_comprido_que_o_passo_nao_e_cortado():
+    import corpo3d
+    passo = {"duracao_s": 1.4, "ciclo": True}
+    assert corpo3d.duracao({"corpo": passo}) == 1.4
+    assert corpo3d.duracao({"corpo": passo, "maos": {"duracao_s": 7.3, "ciclo": False}}) == pytest.approx(6 * 1.4)
+    assert corpo3d.duracao({"corpo": passo, "rosto": None, "maos": {"duracao_s": 0.5, "ciclo": False}}) == 1.4
+    assert corpo3d.duracao({"corpo": {"duracao_s": 1.0, "ciclo": False}, "maos": {"duracao_s": 2.0, "ciclo": True}}) == 2.0
+
+
+def test_pose_zero_e_sentidos_do_personagem(corpo3):
+    import corpo3d
+    N, z = corpo3d.N, np.zeros(len(cl.CURVAS))
+
+    def com(**k):
+        v = z.copy()
+        for n, x in k.items():
+            v[cl.COLUNA[tuple(n.split("__"))]] = x
+        return corpo3.posar(v)
+    R, T = com()
+    assert T[N["hand_r"], 0] < 0 < T[N["hand_l"], 0]                                   # a esquerda dele é +X
+    assert abs(corpo3.deformar(z)[corpo3.sola, 1].min()) < 1e-9 and 1.5 < corpo3.altura < 1.9
+    for s, x in (("r", 1), ("l", -1)):                                                 # palma para a coxa
+        palma = R[N[f"hand_{s}"]] @ corpo3.eixos_da_mao[{"r": "d", "l": "e"}[s]][:, 2]
+        assert palma @ (x, 0, 0) > 0.99
+    assert com(braco_d__frente=90)[1][N["hand_r"], 2] > 0.4                              # +Z é a frente
+    assert com(braco_e__abre=90)[1][N["hand_l"], 0] > 0.5
+    assert com(joelho_d__dobra=90)[1][N["foot_r"], 2] < -0.3
+    assert com(cabeca__gira=60)[0][N["head"]][0, 2] * com(cabeca__gira=-60)[0][N["head"]][0, 2] < 0
+    R, _ = com(joelho_d__dobra=15)                                                       # dentro do limite do tornozelo, a sola fica plana
+    assert abs((R[N["foot_r"]] @ (0, 0, 1))[1]) < 1e-9
+    assert com(quadril__sobe=0.5)[1][N["pelvis"], 1] - T[N["pelvis"], 1] == pytest.approx(0.5 * corpo3.perna)
+
+
+def test_comando_corpo3d_recusa_com_explicacao(corpo3, tmp_path):
+    import via_mov
+    for alvo, diz in ((["maos=andar_normal"], "não mexe nas mãos"), (["rosto=nada"], "não há clipe"), (["pe=andar_normal"], "use corpo="),
+                      (["andar_normal", "corpo=correr"], "duas vezes")):
+        with pytest.raises(SystemExit, match=diz):
+            via_mov.main(["corpo3d", *alvo, "--saida", str(tmp_path), "--modelos", str(MODELOS)])
+    p = via_mov.partes_do_pedido(["maos=mao_punho"], via_mov.abrir_banco(None))
+    assert p["corpo"]["duracao_s"] == p["maos"]["duracao_s"] and not p["corpo"]["poses"][0].get("braco_d")

@@ -19,6 +19,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
+from via_normal import precisa
+
 LADO = 192
 OLHOS = {"d": dict(canto=(33, 133), cima=(159, 158, 160), baixo=(145, 153, 144), sobrancelha=(105, 66, 107)),
          "e": dict(canto=(263, 362), cima=(386, 385, 387), baixo=(374, 380, 373), sobrancelha=(334, 296, 336))}
@@ -28,7 +30,7 @@ PERFIL_GRAUS = 32         # rosto a mais que isto da câmera (somando virar e er
 
 
 def _interprete(pasta, nome):
-    from ai_edge_litert.interpreter import Interpreter
+    Interpreter = precisa("ai_edge_litert.interpreter", "ai-edge-litert").Interpreter
     caminho = Path(pasta) / nome
     if not caminho.is_file():
         raise SystemExit(f"Falta {caminho}. Rode: python obter_modelos.py {pasta}")

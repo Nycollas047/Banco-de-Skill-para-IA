@@ -51,7 +51,7 @@ Details: [workspace.md](./references/workspace.md).
 | Change colors, light, fog | `analyze_visual_inference.py IMG [REFERENCE] --palette` (`--ignore-sky`) | [color guide](./references/color_guide.md) |
 | Art direction, ideas for a scene | `analyze_visual_inference.py IMG --suggest` | [art direction](./references/art_direction.md) |
 | "Something looks wrong and I can't say what" | order in [visual integration](./references/estudo/integracao_visual.md) | same page |
-| Perspective, isometric, camera tilt, even without edges | `perspective.py IMG --find --svg n.svg` | [perspective guide](./references/estudo/perspective_guide.md) |
+| Perspective, isometric, camera angle, parallax (`--layers`) | `perspective.py IMG --find --svg n.svg` | [perspective guide](./references/estudo/perspective_guide.md) |
 | Shadow at the feet, mesh, ray tracing, cost | `scene_tools.py --help` | [project decisions](./references/estudo/project_decisions.md) |
 | Pixel art grid | `scene_tools.py pixels IMG` | [style profiles](./references/estudo/style_profiles.md) |
 | FPS or frametime log | `analyze_visual_inference.py --fps-csv LOG.csv --answer` | [metrics](./references/metrics.md) |

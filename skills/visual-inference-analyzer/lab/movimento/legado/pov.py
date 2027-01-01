@@ -23,7 +23,7 @@ import corpo
 import rastreio
 import saida
 import testemunha
-from testemunha import optical_flow, to_luma
+from via_normal import core, optical_flow
 
 LADOS = ("esq", "dir")
 
@@ -43,7 +43,7 @@ def camera(a, b, fora, reduzir=2, passo=20):
     `fora` = caixas (x0, y0, x1, y1) de mãos e pés, que não são fundo. O corpo que sobra é tratado pelo ajuste robusto.
     """
     h, w = a.shape[:2]
-    luma = [np.asarray(Image.fromarray(to_luma(q), mode="F").resize((w // reduzir, h // reduzir), Image.Resampling.BOX),
+    luma = [np.asarray(Image.fromarray(core.to_luma(q), mode="F").resize((w // reduzir, h // reduzir), Image.Resampling.BOX),
                        np.float32) for q in (a, b)]
     tam = (w // reduzir, h // reduzir)
     pontos, _ = optical_flow.grid_points(*tam, passo)
@@ -52,7 +52,7 @@ def camera(a, b, fora, reduzir=2, passo=20):
         x, y = pontos[:, 0] * reduzir, pontos[:, 1] * reduzir
         livre &= ~((x >= x0) & (x <= x1) & (y >= y0) & (y <= y1))
     pontos = pontos[livre]
-    cheia = [to_luma(q) for q in (a, b)]
+    cheia = [core.to_luma(q) for q in (a, b)]
     bloco = testemunha.arrasto(*cheia, (0.2 * w, 0.2 * h, 0.8 * w, 0.8 * h), n=8)   # movimento grande da cabeça
     partida = (0.0, 0.0) if bloco is None else tuple(bloco / reduzir)
     fluxo, ok = optical_flow.track(*(optical_flow.pyramid(x) for x in luma), pontos, partida)

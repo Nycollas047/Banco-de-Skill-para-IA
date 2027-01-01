@@ -7,7 +7,7 @@ import numpy as np
 from PIL import Image
 
 import chao
-from via.analyzers import optical_flow  # o caminho da VIA é incluído por chao
+from via_normal import optical_flow
 
 PARADA = 0.002          # deslocamento por 1/30 s, em fração da largura (1 px num vídeo de 478 px)
 RAPIDA = 0.02

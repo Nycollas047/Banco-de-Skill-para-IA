@@ -16,7 +16,7 @@ from PIL import Image
 import chao
 import confianca
 import testemunha
-from via.analyzers import optical_flow  # o caminho da VIA é incluído por chao
+from via_normal import optical_flow
 
 PONTAS = {"pé E": ([29, 31], "perna_esq"), "pé D": ([30, 32], "perna_dir"),
           "mão E": ([(17, 19)], "braco_esq"), "mão D": ([(18, 20)], "braco_dir")}

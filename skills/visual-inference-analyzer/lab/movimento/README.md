@@ -36,7 +36,8 @@ decisões, por data: [HISTORICO.md](HISTORICO.md). Licenças: [LICENCAS.md](LICE
 | Ver direção e giro | `esfera.py` (mão ou tronco filmados), `ver --esfera` (osso de um clipe) |
 | Pedido em palavras e kit | `pedido.py`, explicado em [KIT.md](KIT.md): o modelo escolhe, o programa faz as contas |
 | Mãos | `maos.py` (números ↔ 21 pontos), `mao3d.py` (as duas mãos do manequim humano, e o `.glb`), `dedos.py` (acha as mãos no corpo) |
-| Conector com a VIA normal | `ponte.py`, explicado em [CONECTORES.md](CONECTORES.md): **o agente começa por ali** |
+| Personagem 3D inteiro | `corpo3d.py` (corpo, rosto e mãos num esqueleto só; separa e junta), `glb.py` (grava e lê `.glb`) |
+| Conector com a VIA normal | `via_normal.py` (a única porta: acha a VIA e confere as funções), `ponte.py`, explicado em [CONECTORES.md](CONECTORES.md): **o agente começa por ali** |
 | Personagem de blocos | `blocos.py` (corpo: desenha o boneco e ajusta até coincidir), `rosto_blocos.py` (rosto: desentorta o quadrado e mede) |
 | Rosto | `rosto.py` (pontos), `malha_fina.py` (pálpebra, lábio e íris), `expressao.py` (pontos → curvas), `face3d.py` (manequim) |
 | Testemunha | `testemunha.py`: a VIA confere pelos pixels todo ponto capturado |

@@ -7,13 +7,12 @@ mesmo clipe serve para a mão simples, para esta e para outro boneco. Dados CC0;
 """
 import functools
 import json
-import struct
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
 
 import clipe as cl
+import glb
 import malha
 import maos
 import medidas as md
@@ -61,6 +60,7 @@ class Mao3D:
             for i in range(4):
                 p[1 + 4 * d + i] = juntas[f"joint-{s}-finger-{d + 1}-{i + 1}"]
         eixos = md.triedro_mao(p, "direita" if lado == "d" else "esquerda")
+        self.eixos = eixos                                             # colunas = eixos da mão no mundo da malha
         self.palma = float(np.linalg.norm(p[9] - p[0]))                   # em unidades da malha (1 = 10 cm)
         para = lambda q: (q - p[0]) @ eixos / self.palma
         self.p = para(p)
@@ -125,6 +125,12 @@ def carregar(lado, pasta):
     return Mao3D(lado, pasta)
 
 
+def triangulos(quads):
+    """Faces de quatro lados → triângulos; a tampa e a íris repetem um vértice, e o triângulo vazio que sobra sai."""
+    t = np.vstack((quads[:, [0, 1, 2]], quads[:, [0, 2, 3]]))
+    return t[(t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 0] != t[:, 2])]
+
+
 def normais(v, quads):
     n = np.cross(v[quads[:, 2]] - v[quads[:, 0]], v[quads[:, 3]] - v[quads[:, 1]])
     s = np.zeros_like(v)
@@ -133,19 +139,10 @@ def normais(v, quads):
     return s / np.maximum(np.linalg.norm(s, axis=1, keepdims=True), 1e-12)
 
 
-def desenhar(mao, curvas, eixos, tamanho=(420, 420), escala=None, centro=None, cor=PELE, fundo=(24, 26, 32)):
-    """A malha com profundidade e luz ponto a ponto. Mesmos argumentos de `maos.desenhar`."""
+def rasterizar(tela, z, n, tri, tamanho):
+    """(profundidade, normal, triângulo visto) em cada ponto da imagem. `z` cresce para longe."""
     w, h = tamanho
-    k = escala or min(w, h) / 2.75
-    eixos = np.asarray(eixos)
-    v = mao.deformar(curvas)
-    q = mao.quads if np.linalg.det(eixos) > 0 else mao.quads[:, ::-1]     # eixos espelhados viram a face do avesso
-    p = v @ eixos.T
-    n = normais(p, q)
-    meio = np.array(centro, float) if centro is not None else np.array((w, h)) / 2 - (eixos @ (0, 0.9, 0))[:2] * k
-    tela, z = p[:, :2] * k + meio, p[:, 2] * k
-    prof, N = np.full((h, w), np.inf), np.zeros((h, w, 3))
-    tri = np.vstack((q[:, [0, 1, 2]], q[:, [0, 2, 3]]))
+    prof, N, dono = np.full((h, w), np.inf), np.zeros((h, w, 3)), np.full((h, w), -1)
     a, b, c = (tela[tri[:, i]] for i in range(3))
     area = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0])
     x0, y0 = np.maximum(np.floor(np.minimum(np.minimum(a, b), c)), 0).astype(int).T
@@ -162,18 +159,26 @@ def desenhar(mao, curvas, eixos, tamanho=(420, 420), escala=None, centro=None, c
         if ok.any():
             d[ok] = zz[ok]
             N[y0[t]:y1[t], x0[t]:x1[t]][ok] = (u[..., None] * n[i] + s[..., None] * n[j] + r[..., None] * n[m])[ok]
+            dono[y0[t]:y1[t], x0[t]:x1[t]][ok] = t
+    return prof, N, dono
+
+
+def desenhar(mao, curvas, eixos, tamanho=(420, 420), escala=None, centro=None, cor=PELE, fundo=(24, 26, 32)):
+    """A malha com profundidade e luz ponto a ponto. Mesmos argumentos de `maos.desenhar`."""
+    w, h = tamanho
+    k = escala or min(w, h) / 2.75
+    eixos = np.asarray(eixos)
+    v = mao.deformar(curvas)
+    q = mao.quads if np.linalg.det(eixos) > 0 else mao.quads[:, ::-1]     # eixos espelhados viram a face do avesso
+    p = v @ eixos.T
+    n = normais(p, q)
+    meio = np.array(centro, float) if centro is not None else np.array((w, h)) / 2 - (eixos @ (0, 0.9, 0))[:2] * k
+    tela, z = p[:, :2] * k + meio, p[:, 2] * k
+    prof, N, _ = rasterizar(tela, z, n, np.vstack((q[:, [0, 1, 2]], q[:, [0, 2, 3]])), tamanho)
     return maos.iluminar(prof, N, k, cor, fundo)
 
 
 # ---------------------------------------------------------------- arquivo para outros programas
-
-def _quat(R):
-    """Rotação → (x, y, z, w)."""
-    K = np.array([[R[0, 0] - R[1, 1] - R[2, 2], 0, 0, 0], [R[0, 1] + R[1, 0], R[1, 1] - R[0, 0] - R[2, 2], 0, 0],
-                  [R[0, 2] + R[2, 0], R[1, 2] + R[2, 1], R[2, 2] - R[0, 0] - R[1, 1], 0],
-                  [R[2, 1] - R[1, 2], R[0, 2] - R[2, 0], R[1, 0] - R[0, 1], np.trace(R)]]) / 3
-    return np.linalg.eigh(K, "L")[1][:, -1]
-
 
 def gravar_glb(mao, caminho, clipe=None, fps=30):
     """A mão em glTF binário, em metros, com pele presa aos 16 ossos e, se houver `clipe`, a animação. Abre em Blender, Godot, Unity
@@ -182,29 +187,12 @@ def gravar_glb(mao, caminho, clipe=None, fps=30):
     v, j = (mao.v - mao.juntas[0]) * espelho * metros, (mao.juntas - mao.juntas[0]) * espelho * metros
     M = np.diag(espelho)
     q = mao.quads if mao.lado == "d" else mao.quads[:, ::-1]
-    ordem = np.argsort(-mao.pesos, 1)[:, :4]
-    pesos = np.take_along_axis(mao.pesos, ordem, 1)
-    pesos = (pesos / pesos.sum(1, keepdims=True)).astype(np.float32)
-    dados, vistas, acessos = b"", [], []
-
-    def por(a, tipo, comp, alvo=None, limites=False):
-        nonlocal dados
-        dados += b"\0" * (-len(dados) % 4)
-        bruto = a.tobytes()
-        vistas.append({"buffer": 0, "byteOffset": len(dados), "byteLength": len(bruto), **({"target": alvo} if alvo else {})})
-        dados += bruto
-        acessos.append({"bufferView": len(vistas) - 1, "componentType": comp, "count": len(a) if tipo != "SCALAR" else a.size, "type": tipo,
-                        **({"min": np.atleast_1d(a.min(0)).astype(float).tolist(), "max": np.atleast_1d(a.max(0)).astype(float).tolist()} if limites else {})})
-        return len(acessos) - 1
-    f32 = lambda a: np.asarray(a, np.float32)
-    pos = por(f32(v), "VEC3", 5126, 34962, True)
-    nor = por(f32(normais(v, q)), "VEC3", 5126, 34962)
-    jun = por(ordem.astype(np.uint8), "VEC4", 5121, 34962)
-    pes = por(pesos, "VEC4", 5126, 34962)
-    ind = por(np.vstack((q[:, [0, 1, 2]], q[:, [0, 2, 3]])).astype(np.uint16).ravel(), "SCALAR", 5123, 34963)
-    solta = np.repeat(np.eye(4)[None], 16, 0)
-    solta[:, 3, :3] = -j                                                 # por colunas, como o glTF pede
-    inv = por(f32(solta.reshape(16, 16)), "MAT4", 5126)
+    ossos, pesos = glb.maiores_pesos(mao.pesos)
+    P = glb.Pacote()
+    pos, nor = P.por(v, "VEC3", 5126, 34962, True), P.por(normais(v, q), "VEC3", 5126, 34962)
+    jun, pes = P.por(ossos, "VEC4", 5121, 34962), P.por(pesos, "VEC4", 5126, 34962)
+    ind = P.por(triangulos(q).ravel(), "SCALAR", 5123, 34963)
+    inv = P.por(glb.inversas(j), "MAT4")
     nos = [{"name": NOMES[b], "translation": (j[b] - (j[PAI[b]] if b else 0)).astype(float).tolist(),
             **({"children": [c for c in range(16) if PAI[c] == b]} if b in PAI else {})} for b in range(16)]
     nome = "mao_direita" if mao.lado == "d" else "mao_esquerda"
@@ -216,23 +204,15 @@ def gravar_glb(mao, caminho, clipe=None, fps=30):
     if clipe:
         F = max(2, int(round(clipe["duracao_s"] * fps)) + 1)
         t = np.linspace(0, clipe["duracao_s"], F)
-        quats = np.zeros((16, F, 4))
+        giros = np.zeros((16, F, 3, 3))
         instantes = np.append(t[:-1], t[-1] if not clipe["ciclo"] else 0.0)
         for k, c in enumerate(cl.avaliar(clipe, instantes)):
             R = mao.rotacoes(c)
             punho = maos.eixos_do_punho({a: c[cl.COLUNA[f"punho_{mao.lado}", a]] for a in cl.LIMITES["punho"]})
             for b in range(16):
-                local = punho if b == 0 else R[PAI[b]].T @ R[b]
-                x = _quat(M @ local @ M)
-                quats[b, k] = x if k == 0 or x @ quats[b, k - 1] >= 0 else -x
-        tempo = por(f32(t), "SCALAR", 5126, None, True)
-        canais = [por(f32(quats[b]), "VEC4", 5126) for b in range(16)]
+                giros[b, k] = M @ (punho if b == 0 else R[PAI[b]].T @ R[b]) @ M
+        tempo = P.por(t, "SCALAR", 5126, None, True)
+        canais = [P.por(glb.quats(x), "VEC4") for x in giros]
         g["animations"] = [{"name": clipe["nome"], "samplers": [{"input": tempo, "output": c, "interpolation": "LINEAR"} for c in canais],
                             "channels": [{"sampler": b, "target": {"node": b, "path": "rotation"}} for b in range(16)]}]
-    dados += b"\0" * (-len(dados) % 4)
-    g.update(accessors=acessos, bufferViews=vistas, buffers=[{"byteLength": len(dados)}])
-    texto = json.dumps(g, ensure_ascii=False).encode("utf-8")
-    texto += b" " * (-len(texto) % 4)
-    Path(caminho).write_bytes(struct.pack("<4sII", b"glTF", 2, 28 + len(texto) + len(dados)) + struct.pack("<I4s", len(texto), b"JSON") + texto +
-                              struct.pack("<I4s", len(dados), b"BIN\0") + dados)
-    return Path(caminho)
+    return P.gravar(caminho, g)

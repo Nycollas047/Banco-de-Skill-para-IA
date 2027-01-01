@@ -6,23 +6,26 @@ A VIA normal não sabe que este laboratório existe: apagar a pasta `lab/movimen
 Se a VIA mudar o formato do JSON, a ponte avisa e para; o laboratório continua funcionando sem ela.
 
     python via_mov.py ponte estado                                  o que existe, com que prova, e se está ligado
+    python via_mov.py ponte testar                                  a ligação funciona nesta máquina? diz o que instalar
     python via_mov.py ponte preparar VIDEO --saida S [--perspectiva P.json]    a VIA acha os trechos; sai S/preparo.json
     python via_mov.py ponte provar   N ... [--banco DIR]            o que se pode e o que não se pode afirmar do clipe
     python via_mov.py ponte desligar | ligar                        chave geral
 
 Quando usar cada um: CONECTORES.md.
 """
+import importlib.util
 import json
-import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
+import via_normal
+
 AQUI = Path(__file__).resolve().parent
 CONTRATO = "via-ponte/1"
 CHAVE = AQUI / "DESLIGADA"
-VERSAO_TESTADA = (5, 14)                       # a menor VIA com a varredura que a ponte lê
 CAMPOS_DA_VARREDURA = ("source", "cuts_s", "dark_s", "frozen_s", "still_stretches")
 MINIMO_S = 1.0                                 # trecho menor que isto não dá para animar
 
@@ -48,29 +51,51 @@ def conferir_ligada(a):
         raise SystemExit(f"A VIA Movimento está desligada ({CHAVE.name}). Para ligar: python via_mov.py ponte ligar")
 
 
-def pasta_da_via():
-    """Onde está a VIA normal: a variável VIA_PASTA ou a skill em volta deste laboratório. None = não achei."""
-    for p in ([Path(os.environ["VIA_PASTA"])] if os.environ.get("VIA_PASTA") else [AQUI.parents[1]]):
-        if (p / "scripts" / "analyze_visual_inference.py").is_file():
-            return p
-    return None
-
-
-def versao_da_via(pasta):
-    achado = re.search(r'__version__ = "([\d.]+)"', (pasta / "scripts" / "via" / "__init__.py").read_text(encoding="utf-8"))
-    return tuple(int(x) for x in achado.group(1).split(".")) if achado else None
-
-
 def estado():
-    via = pasta_da_via()
-    versao = versao_da_via(via) if via else None
-    combina = bool(versao) and versao[0] == VERSAO_TESTADA[0] and versao[:2] >= VERSAO_TESTADA
+    via, versao = via_normal.pasta(), via_normal.versao()
     return {"contrato": CONTRATO, "ligada": not CHAVE.exists(),
-            "via_normal": {"encontrada": bool(via), "versao": ".".join(map(str, versao)) if versao else None, "combina": combina,
-                           "sem_ela": "achar, extrair e montar continuam; só `ponte preparar` e a conferência pelos pixels param"},
+            "via_normal": {"encontrada": bool(via), "versao": ".".join(map(str, versao)) if versao else None, "combina": via_normal.combina(versao),
+                           "sem_ela": "o resto continua; param `ponte preparar`, a esfera, a medida de chão e câmera, e a conferência pelos pixels"},
             "modelos_baixados": (AQUI / "modelos").is_dir(),
             "recursos": [dict(zip(("recurso", "comando", "situacao", "prova", "falta"), r)) for r in RECURSOS],
             "leia": "Nada aqui está validado. Trate a saída como rascunho que alguém vai olhar."}
+
+
+# biblioteca: (nome no pip, o que para sem ela)
+OPCIONAIS = {"ai_edge_litert": ("ai-edge-litert", "extrair, rosto, mao"), "onnxruntime": ("onnxruntime", "achar, extrair"),
+             "cv2": ("opencv-python-headless", "blocos --parte rosto")}
+
+
+def testar():
+    """A ligação funciona AQUI? Usa a VIA de verdade numa imagem de resposta conhecida; não confia só no número da versão."""
+    import numpy as np
+    itens = []
+
+    def item(nome, ok, diz, para=""):
+        itens.append({"item": nome, "ok": bool(ok), "diz": diz, **({"sem_isto_para": para} if para and not ok else {})})
+    versao = via_normal.versao()
+    item("VIA normal", via_normal.combina(versao), f"{'.'.join(map(str, versao))} em {via_normal.pasta()}" if versao else via_normal._falta(),
+         "ponte preparar, esfera, medida de chão e de câmera, conferência pelos pixels")
+    if via_normal.combina(versao):
+        mudou = via_normal.conferir()
+        item("funções que usamos", not mudou, "; ".join(mudou) or "todas lá, com os mesmos argumentos")
+        if not mudou:
+            f = via_normal.optical_flow
+            ruido = np.random.default_rng(7).random((12, 20))
+            a = np.kron(ruido, np.ones((12, 12)))
+            a = sum(np.roll(a, (i, j), (0, 1)) for i in range(5) for j in range(5)).astype(np.float32) / 25
+            pontos = f.grid_points(200, 120, 20)[0] + 10
+            fluxo, bons = f.track(f.pyramid(a), f.pyramid(np.roll(a, (2, 3), (0, 1))), pontos)
+            andou = np.median(fluxo[bons], 0) if bons.sum() > 5 else np.full(2, np.nan)
+            item("conta de verdade", np.allclose(andou, (3, 2), atol=0.1), f"imagem andou (3, 2) px; a VIA mediu ({andou[0]:.2f}, {andou[1]:.2f})")
+    for b, (pip, para) in OPCIONAIS.items():
+        tem = importlib.util.find_spec(b) is not None
+        item(b, tem, "instalada" if tem else f"pip install {pip}", para)
+    for b in ("ffmpeg", "ffprobe"):
+        item(b, shutil.which(b), "encontrado" if shutil.which(b) else "instale o FFmpeg", "ler vídeo; as prévias saem em GIF")
+    modelos = (AQUI / "modelos").is_dir()
+    item("modelos", modelos, "baixados" if modelos else "python obter_modelos.py", "achar, extrair, rosto, mao, mao3d, corpo3d")
+    return {"contrato": CONTRATO, "ligada": not CHAVE.exists(), "pronto": all(i["ok"] for i in itens), "itens": itens}
 
 
 def _menos(intervalos, tirar):
@@ -107,9 +132,15 @@ def trechos(varredura):
 
 
 def camera_de(perspectiva):
-    """{graus, usar} do JSON de scripts/perspective.py, só com círculo medido ou câmera firme."""
+    """{graus, tombo, usar} do JSON de scripts/perspective.py: círculo medido, câmera firme, ou o chão que `--layers` achou."""
+    if perspectiva.get("kind") == "backdrop_layers":
+        chao = perspectiva.get("floor")
+        if not chao:
+            return {"graus": None, "motivo": f"a rolagem ({perspectiva.get('state')}) não mostra um chão em perspectiva; ela dá camadas, não ângulo"}
+        return {"graus": None, "tombo": -chao["horizon_tilt_deg"], "graus_por_lente": chao["looks_down_deg_by_field_of_view"], "origem": "chão em movimento",
+                "motivo": "a rolagem dá o horizonte, e o ângulo depende da lente: escolha em graus_por_lente só se souber o campo de visão"}
     medidos = [c["looks_down_here_deg"] for c in perspectiva.get("circles", []) if c.get("state") == "measured"]
-    camera = perspectiva.get("camera", {})
+    camera, tombo = perspectiva.get("camera", {}), (perspectiva.get("camera_roll_from_circles") or {}).get("roll_deg", 0.0)
     if medidos:
         medidos.sort()
         graus, origem = medidos[len(medidos) // 2], f"{len(medidos)} círculo(s) no chão"
@@ -117,20 +148,23 @@ def camera_de(perspectiva):
             return {"graus": None, "motivo": f"os círculos discordam ({medidos[0]:.0f}° a {medidos[-1]:.0f}°)"}
     elif camera.get("state") == "found":
         graus, origem = camera["looks_down_deg"], "arestas retas"
+        tombo = camera.get("roll_deg", 0.0)                             # a VIA 5.15 ainda não trazia; None = câmera a pino, sem lado
+        if tombo is None:
+            return {"graus": round(graus, 1), "tombo": None, "origem": origem, "motivo": "câmera quase a pino: o boneco aparece de topo; extrair daí não dá"}
     else:
         return {"graus": None, "motivo": "a perspectiva não trouxe câmera firme; não invente um ângulo"}
-    return {"graus": round(graus, 1), "origem": origem, "usar": f"extrair --inclinacao {graus:.0f} · ver N --camera {graus:.0f}"}
+    torta = f" --tombo {tombo:.0f}" if abs(tombo) >= 2 else ""
+    return {"graus": round(graus, 1), "tombo": round(tombo, 1), "origem": origem, "usar": f"extrair --inclinacao {graus:.0f}{torta} · ver N --camera {graus:.0f}"}
 
 
 def preparar(video, saida, perspectiva=None):
     """Chama a varredura da VIA normal e devolve trechos prontos para os comandos daqui."""
-    via, video, saida = pasta_da_via(), Path(video), Path(saida)
+    video, saida = Path(video), Path(saida)
     if not video.is_file():
         raise SystemExit(f"Vídeo não encontrado: {video}")
-    if not via:
-        raise SystemExit("Não achei a VIA normal em volta do laboratório. Aponte com VIA_PASTA=/caminho/da/skill ou use `achar`.")
+    comando = via_normal.script()
     saida.mkdir(parents=True, exist_ok=True)
-    r = subprocess.run([sys.executable, "-B", str(via / "scripts" / "analyze_visual_inference.py"), "--video", str(video.resolve()), "--scan",
+    r = subprocess.run([sys.executable, "-B", str(comando), "--video", str(video.resolve()), "--scan",
                         "--out-dir", str((saida / "_interno").resolve())], capture_output=True, text=True)
     achados = sorted((saida / "_interno").glob("*_varredura.json"), key=lambda p: p.stat().st_mtime)
     if r.returncode or not achados:
@@ -210,6 +244,8 @@ def main(a):
         print("VIA Movimento desligada: os outros comandos vão recusar até `ponte ligar`. Nenhum arquivo foi apagado.")
     elif que == "estado":
         print(json.dumps(estado(), ensure_ascii=False, indent=1))
+    elif que == "testar":
+        print(json.dumps(testar(), ensure_ascii=False, indent=1))
     elif que == "preparar":
         if len(a.alvo) < 2 or not a.saida:
             raise SystemExit("ponte preparar VIDEO --saida PASTA")
@@ -225,4 +261,4 @@ def main(a):
             raise SystemExit(f"ponte provar NOME ...; {'não existe: ' + ', '.join(faltam) if faltam else 'diga o nome do clipe'}")
         print(json.dumps([provar(banco[n], banco) for n in nomes], ensure_ascii=False, indent=1))
     else:
-        raise SystemExit(f"ponte não tem '{que}'; use estado, preparar, provar, desligar ou ligar")
+        raise SystemExit(f"ponte não tem '{que}'; use estado, testar, preparar, provar, desligar ou ligar")

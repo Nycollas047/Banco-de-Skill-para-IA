@@ -203,6 +203,8 @@ def solve(luma: np.ndarray, spec: dict[str, Any], reach: float) -> dict[str, Any
     camera = _camera(points, centre, diagonal) or _level_camera(points, kinds, centre, spec.get("floor_square"), to_px)
     if camera and camera["state"] == "found" and "assumes" not in camera:
         _doubt(camera, out["_segments"], points, centre, diagonal)
+    if camera and camera["state"] == "found":
+        camera.update(_how_it_is_held(camera))
     if camera:
         out["camera"] = {k: v for k, v in camera.items() if not k.startswith("_")}
         out["_camera"] = camera
@@ -249,6 +251,7 @@ def _without_edges(out: dict[str, Any], luma: np.ndarray, marks: dict[str, Any],
         out["circles"], out["_ellipses"] = projection.circles(luma, marks["circles"], reach)
     if "walk" in marks:
         out["walk"] = projection.horizon_from_walk(marks["walk"], (width, height))
+    _rolled(out)
     sure = [c for c in out.get("circles", []) if c["state"] == "measured"]
     if len(sure) > 1:
         tilts = [c["looks_down_here_deg"] for c in sure]
@@ -256,6 +259,18 @@ def _without_edges(out: dict[str, Any], luma: np.ndarray, marks: dict[str, Any],
             "same camera" if max(tilts) - min(tilts) <= 4 else "they disagree: one is not round or not level, or they are far apart in a wide view")}
     if sure and out.get("walk", {}).get("state") == "measured":
         out["lens_from_circle_and_walk"] = projection.lens(float(np.median([c["looks_down_here_deg"] for c in sure])), out["walk"]["horizon_above_picture_heights"], height / width)
+
+
+def _rolled(out: dict[str, Any]) -> None:
+    """One circle that leans may be a crooked object. Two or more that lean alike mean the camera is rolled, and then each is good again."""
+    lean = [c for c in out.get("circles", []) if c["state"] == "weak" and abs(c["leans_deg"]) > 8 and c["outline_seen"] >= 0.75 and np.ptp(c["range_deg"]) <= 8]
+    sides = [c["leans_deg"] for c in lean]                # the lens makes each lean a little differently, by where it stands
+    if len(lean) < 2 or np.ptp(sides) > 12 or min(sides) < 0 < max(sides):
+        return
+    for c in lean:
+        c.update(state="measured", reads_as="it leans like the other circles: the camera is rolled, the object is level")
+    out["camera_roll_from_circles"] = {"roll_deg": round(-float(np.mean(sides)), 1), "range_deg": [round(-max(sides), 1), round(-min(sides), 1)], "circles": len(lean),
+                                       "reads_as": "Objects that stand on one sloping ground would look the same: check with something upright (a pole, a wall)."}
 
 
 def _doubt(camera: dict[str, Any], segments: dict[str, list], points: dict[str, np.ndarray], centre: np.ndarray, diagonal: float) -> None:
@@ -347,6 +362,18 @@ def _camera(points: dict[str, np.ndarray], centre: np.ndarray, diagonal: float) 
     return {"state": "found", "focal_in_picture_widths": round(float(focal / (2 * centre[0])), 3),
             "looks_down_deg": round(pitch, 1), "optical_centre_pct": [round(float(50 * optical[0] / centre[0]), 1), round(float(50 * optical[1] / centre[1]), 1)],
             "_focal": focal, "_optical": optical, "_axes": axes}
+
+
+def _how_it_is_held(camera: dict[str, Any]) -> dict[str, Any]:
+    """Roll, field of view and the name people use for the shot. The roll is where 'up' points at the optical axis."""
+    down = camera["_axes"][1] if camera["_axes"][1][1] > 0 else -camera["_axes"][1]
+    pitch = camera["looks_down_deg"]
+    steep = abs(pitch) > 80
+    roll = None if steep else round(math.degrees(math.atan2(down[0], down[1])), 1)
+    name = ("straight down" if pitch > 0 else "straight up") if steep else "high angle" if pitch > 10 else "low angle, looking up" if pitch < -10 else "about level"
+    if roll is not None and abs(roll) > 5:
+        name += ", tilted sideways (Dutch angle)"
+    return {"roll_deg": roll, "field_of_view_deg": round(2 * math.degrees(math.atan(0.5 / max(camera["focal_in_picture_widths"], 1e-3))), 1), "shot": name}
 
 
 # -- drawing ----------------------------------------------------------------------------------------
@@ -629,6 +656,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("image")
     parser.add_argument("marks", nargs="?", help='JSON: {"lines": {"x": [[x1,y1,x2,y2],...], "z": [...], "up": [...]}, "figures": [{"who","at","feet":[x,y],"top":[x,y]}], "circles": [{"name","ellipse":[cx,cy,width,height]}], "walk": [{"at":[x,y],"size":px,"map_shift":[x,y]}]}, in percent; a line may also be a number printed by --find')
     parser.add_argument("--scroll", nargs="+", metavar="PICTURE", help="next frames of the same shot: says if the backdrop is a flat picture sliding or a camera moving, and gives map_shift for 'walk'")
+    parser.add_argument("--layers", nargs="+", metavar="PICTURE", help="next frames of the same shot: speed of each part of the backdrop (parallax), relative distance, and the horizon of a floor; --png paints the layers")
     parser.add_argument("--find", action="store_true", help="list the straight edges of the picture with numbers; --svg or --png draws them")
     parser.add_argument("--snap", type=float, default=6.0, help="how far a mark may move to find the edge, px")
     parser.add_argument("--min-length", type=float, default=4.5, help="shortest edge --find lists, in percent of the diagonal; use the same value with numbered marks")
@@ -638,16 +666,23 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if not 1.0 <= args.min_length <= 50.0:
             raise ValidationError("bad_value", "--min-length goes from 1 to 50.")
-        if args.scroll:
-            if args.find or args.marks:
-                raise ValidationError("bad_value", "--scroll goes alone: IMAGE --scroll NEXT.png [NEXT2.png ...].")
+        if args.scroll or args.layers:
+            option = "--layers" if args.layers else "--scroll"
+            if args.find or args.marks or (args.scroll and args.layers):
+                raise ValidationError("bad_value", f"{option} goes alone: IMAGE {option} NEXT.png [NEXT2.png ...].")
             from via.core import load_and_prepare_image
 
-            names = [args.image, *args.scroll]
+            names = [args.image, *(args.layers or args.scroll)]
             with protected_inputs([Path(p) for p in names]):
                 pictures = [to_luma(np.asarray(load_and_prepare_image(Path(p))[0].convert("RGB"))) for p in names]
                 if len({p.shape for p in pictures}) > 1:
-                    raise ValidationError("bad_value", "--scroll needs pictures of the same size.")
+                    raise ValidationError("bad_value", f"{option} needs pictures of the same size.")
+                if args.layers:
+                    found = projection.layers(pictures)
+                    if args.png and "_groups" in found:
+                        projection.draw_layers(load_and_prepare_image(Path(args.image))[0], found, args.png)
+                    print(json.dumps({"kind": "backdrop_layers", **{k: v for k, v in found.items() if not k.startswith("_")}}, ensure_ascii=False, indent=2, allow_nan=False))
+                    return 0
                 print(json.dumps({"kind": "backdrop_scroll", **projection.scroll(pictures)}, ensure_ascii=False, indent=2, allow_nan=False))
             return 0
         if args.find == (args.marks is not None):

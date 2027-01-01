@@ -23,6 +23,7 @@ import estabilidade
 import medidas as md
 import rastreio
 import saida
+import via_normal
 
 CORPO = {"ombros": (11, 12), "cotovelos": (13, 14), "punhos": (15, 16), "quadris": (23, 24), "joelhos": (25, 26),
          "tornozelos": (27, 28)}
@@ -35,7 +36,7 @@ CADEIA = (((23, 25), (24, 26)), ((25, 27), (26, 28)), ((27, 29), (28, 30)), ((27
 
 def planos(video, pasta):
     """[(início, fim)] em segundos entre os cortes que a VIA achou."""
-    via = Path(__file__).resolve().parents[2] / "scripts" / "analyze_visual_inference.py"
+    via = via_normal.script()
     subprocess.run([sys.executable, "-B", str(via), "--video", str(video), "--scan", "--out-dir", str(pasta / "via")],
                    check=True, stdout=subprocess.DEVNULL)
     d = json.loads(next((pasta / "via").glob("*_varredura.json")).read_text(encoding="utf-8"))
@@ -240,6 +241,9 @@ def corpo_livre(r):
 
 def pela_via(quadros, r, px):
     """A VIA como testemunha: (sobra (F, 33) em troncos entre o que o ponto andou e o que os pixels andaram, resumo)."""
+    if not via_normal.combina(via_normal.versao()):
+        print("  sem a VIA normal: a captura segue, mas sem a conferência pelos pixels")
+        return np.full((len(r), 33), np.nan, np.float32), None
     import testemunha
     novos = md.quadros_unicos([q[::8, ::8].mean(2).astype(np.uint8) for q in quadros])
     bons = [k for k in novos if r[k]["bom"]]

@@ -55,6 +55,22 @@ python via_mov.py mao3d --saida S                          # paradas
 python via_mov.py mao3d mao_punho minha_mao --banco meu_banco --saida S   # com a animação de cada clipe
 ```
 
+### O personagem 3D inteiro, separado ou junto
+
+```
+python via_mov.py corpo3d --saida S                                                    # parado
+python via_mov.py corpo3d corpo=andar_normal rosto=rosto_raiva maos=mao_punho --saida S   # cada parte com o seu clipe
+```
+
+Saem `inteiro.glb`, `corpo.glb`, `rosto.glb`, `maos.glb` e `previa.mp4`.
+
+- Os quatro têm o **mesmo esqueleto** (55 ossos, mesmos nomes) e a mesma animação. Trabalhe numa parte só e, ao juntar, ela encaixa.
+- Em `inteiro.glb` as três partes continuam sendo objetos separados. O rosto leva 16 formas (shape keys), uma por expressão.
+- Trocar só a mão ou só o rosto: rode de novo com outro clipe naquela parte.
+- O gesto mais comprido manda na duração; o andar dá voltas inteiras até ele acabar.
+- O programa completa o que o vídeo não deu: tornozelo, clavícula, e mão sem clipe fica relaxada. Não diga que veio do vídeo.
+- Precisa de `obter_modelos.py`. Conferido no validador oficial do glTF e no Blender 5.3.
+
 ### Sem escrever ângulo nenhum: `pedir` e `mudar`
 
 ```

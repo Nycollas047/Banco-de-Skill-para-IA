@@ -13,22 +13,13 @@ O que é medido e o que é suposto:
 - uma imagem só não diz a distância de quem está no ar: a altura vale no plano vertical do ponto de apoio
   informado (`plano`), e erra se a pessoa estiver bem à frente ou atrás dele.
 """
-import sys
-from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
 import juntas
 import piso
-
-RAIZ = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(RAIZ / "scripts"))
-from via import perspective  # noqa: E402
-from via.analyzers import optical_flow  # noqa: E402
-from via.analyzers.registration import (  # noqa: E402
-    _fit_homography, _params, _source_coordinates, estimate_similarity, warp_to_reference,
-)
+from via_normal import optical_flow, perspective, registration
 
 
 class Camera:
@@ -195,14 +186,14 @@ def passo_entre(a, b, pontos, sorte):
             melhor = None
             for _ in range(250):
                 i = sorte.choice(len(p), 4, replace=False)
-                m = _fit_homography(p[i], q[i])
+                m = registration._fit_homography(p[i], q[i])
                 if m is None:
                     continue
                 dentro = np.linalg.norm(transferir(m, p) - q, axis=1) < 1.2
                 if melhor is None or dentro.sum() > melhor.sum():
                     melhor = dentro
             if melhor is not None and melhor.sum() >= 12:
-                m = _fit_homography(p[melhor], q[melhor])
+                m = registration._fit_homography(p[melhor], q[melhor])
                 if m is not None:
                     erro = np.linalg.norm(transferir(m, p[melhor]) - q[melhor], axis=1)
                     return m, {"pontos": int(melhor.sum()), "de": int(len(p)), "px": round(float(np.median(erro)), 2)}
@@ -215,16 +206,16 @@ def ligar(a, b, pontos):
     Primeiro um encaixe de escala, giro e deslocamento da VIA; depois um ajuste pelos pontos do chão.
     Só aceita se os pontos concordarem: outra posição de câmera devolve None.
     """
-    s = estimate_similarity(a, b)
+    s = registration.estimate_similarity(a, b)
     if not s.get("succeeded") or s["ncc"] < 0.5:
         return None
     alt, larg = a.shape
-    p = _params(s["scale"], s["rotation_deg"], *s["shift_xy"])
+    p = registration._params(s["scale"], s["rotation_deg"], *s["shift_xy"])
     xs, ys = np.meshgrid(np.linspace(0, larg - 1, 5), np.linspace(0, alt - 1, 5))
     de = np.stack((xs.ravel(), ys.ravel()), 1)
-    para = np.stack(_source_coordinates(p, (larg, alt), de[:, 0], de[:, 1]), 1)
-    grosso = _fit_homography(de, para)
-    alinhado, _ = warp_to_reference(b, s)
+    para = np.stack(registration._source_coordinates(p, (larg, alt), de[:, 0], de[:, 1]), 1)
+    grosso = registration._fit_homography(de, para)
+    alinhado, _ = registration.warp_to_reference(b, s)
     fino, erro = passo_entre(a, alinhado.astype(np.float32), pontos, np.random.default_rng(0))
     if erro["px"] is None or erro["pontos"] < 0.35 * erro["de"]:
         return None

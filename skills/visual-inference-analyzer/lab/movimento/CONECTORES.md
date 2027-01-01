@@ -7,7 +7,7 @@ Para o agente que vai usar as duas. **Nada da VIA Movimento está validado:** a 
 ```
 VIA normal (estável)                         VIA Movimento (experimental, só nesta pasta)
 --scan        cortes, escuro, câmera parada ─┐
-perspective.py  ângulo da câmera ────────────┼─► ponte preparar ─► preparo.json ─► extrair | rosto | blocos ─► clipe .json + .mp4
+perspective.py  ângulo, câmera torta, chão ──┼─► ponte preparar ─► preparo.json ─► extrair | rosto | blocos ─► clipe .json + .mp4
                                              │                                                                     │
 o agente responde à pessoa ◄─────────────────┴───────────────── ponte provar ◄──────────────────────────────────────┘
 ```
@@ -26,7 +26,8 @@ A ligação tem um sentido só. A VIA normal não sabe que esta pasta existe, en
 
 ## Passo a passo do agente
 
-1. `python via_mov.py ponte estado`. Se `ligada` for falso, pare e avise: alguém desligou de propósito.
+1. `python via_mov.py ponte testar`. Ele usa a VIA de verdade numa conta de resposta conhecida e diz o que instalar.
+   Se `ligada` for falso, pare e avise: alguém desligou de propósito. Item com `ok` falso: veja `sem_isto_para`; o resto funciona.
 2. `python via_mov.py ponte preparar VIDEO --saida S`. Abra a `folha` e escolha um trecho com **uma** pessoa, inteira no quadro.
 3. Gente: `extrair` ou `rosto`. Personagem de blocos: `blocos`. Se o comando recusar e nada for gravado, leia o motivo e troque o
    trecho ou a `--caixa`. Não contorne.
@@ -50,7 +51,18 @@ python scripts/perspective.py cena.png marcas.json > camera.json          # na p
 python via_mov.py ponte preparar VIDEO --saida S --perspectiva camera.json
 ```
 
+Câmera torta vem em `camera.tombo` e vira `extrair --tombo`. O JSON de `--layers` também serve: dá o tombo, e o ângulo só por lente.
 `camera.graus` só vem quando a medida é firme. Se vier vazio, não invente um ângulo: teste o clipe em 25 e em 45.
+
+## Onde está a VIA normal
+
+Só o `via_normal.py` importa a VIA. Ele procura em `VIA_PASTA`, depois na pasta em volta, depois numa vizinha `visual-inference-analyzer`.
+
+| Situação | O que acontece |
+| --- | --- |
+| VIA não encontrada | menu, pedir, mudar, kit, ver, medir, montar, mao3d, corpo3d e blocos seguem; `extrair` segue sem a conferência pelos pixels |
+| versão que não combina | recusa dizendo a versão achada e a que serve |
+| função da VIA que mudou | `ponte testar` diz o nome dela e os argumentos novos |
 
 ## Como desfazer
 
@@ -64,4 +76,5 @@ python via_mov.py ponte preparar VIDEO --saida S --perspectiva camera.json
 
 `preparo.json` e a resposta de `provar` seguem `via-ponte/1`. Da VIA normal a ponte lê, no JSON da varredura, `source`, `cuts_s`, `dark_s`,
 `frozen_s` e `still_stretches`; e, no da perspectiva, `circles` e `camera`. Se um desses campos sumir, ela para com a explicação.
-Testada com a VIA 5.14 e 5.15. Quem mudar esses campos na VIA roda `python -m pytest -q testes -k ponte` aqui.
+As funções de dentro da VIA que usamos estão listadas em `via_normal.USADAS`, e um teste confere cada uma.
+Testada com a VIA 5.15 pública e a 5.16. Quem mudar esses campos na VIA roda `python -m pytest -q testes -k ponte` aqui.

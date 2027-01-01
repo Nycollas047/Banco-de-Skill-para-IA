@@ -8,17 +8,19 @@ elas aparecem e as contas delas ficam em Python. Conferido contra o pacote ofici
 """
 import numpy as np
 
+from via_normal import precisa
+
 
 def _opcoes(bruto):
     """O dicionário das opções de uma operação própria (formato flexbuffer)."""
-    from flatbuffers import flexbuffers
+    flexbuffers = precisa("flatbuffers.flexbuffers", "flatbuffers")
     return flexbuffers.Loads(bytes(bytearray(bruto)))
 
 
 def partir(dados):
     """Bytes do .tflite → (modelo A, modelo B, modelo C, plano), com as operações próprias de fora."""
-    import flatbuffers
-    from ai_edge_litert import schema_py_generated as S
+    flatbuffers = precisa("flatbuffers")
+    S = precisa("ai_edge_litert.schema_py_generated", "ai-edge-litert")
     ler = lambda: S.ModelT.InitFromPackedBuf(dados, 0)
     m = ler()
     g = m.subgraphs[0]
@@ -133,7 +135,8 @@ def juntar(s):
 
 class MalhaFina:
     def __init__(self, caminho):
-        from ai_edge_litert.interpreter import Interpreter, OpResolverType
+        interprete = precisa("ai_edge_litert.interpreter", "ai-edge-litert")
+        Interpreter, OpResolverType = interprete.Interpreter, interprete.OpResolverType
         a, b, c, self.plano = partir(open(caminho, "rb").read())
         self.partes = []
         for x in (a, b, c):
@@ -141,7 +144,7 @@ class MalhaFina:
                              experimental_op_resolver_type=OpResolverType.BUILTIN_WITHOUT_DEFAULT_DELEGATES)
             it.allocate_tensors()
             self.partes.append((it, {d["name"]: d["index"] for d in it.get_input_details()}, {d["name"]: d["index"] for d in it.get_output_details()}))
-        from ai_edge_litert import schema_py_generated as S
+        S = precisa("ai_edge_litert.schema_py_generated", "ai-edge-litert")
         g = S.ModelT.InitFromPackedBuf(open(caminho, "rb").read(), 0).subgraphs[0]
         self.nome = [t.name.decode() for t in g.tensors]
 

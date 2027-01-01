@@ -15,15 +15,11 @@ quadro real: erro de ~0,1 px até ~17 px por quadro, nenhum aceito com erro acim
 quadro fica sem julgar. Isso é um quadro de uma mão só: em textura sintética fina alguns pontos errados passaram
 já com ~11 px, então uma sobra grande pede conferir o quadro a olho.
 """
-import sys
-from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-from via.analyzers import optical_flow  # noqa: E402
-from via.core import to_luma  # noqa: E402
+from via_normal import core, optical_flow
 
 PARADO_PX = 0.5       # o pixel andou menos que isto: o ponto está em cima de algo parado
 MINIMO_NO_QUADRO = 0.25   # abaixo disto o quadro não é julgado (movimento grande demais, borrão ou coberto)
@@ -119,13 +115,13 @@ def comparar(quadros, pontos, ordem=None, visiveis=None, margem=48, longe=False)
         pa, pb = np.asarray(pontos[a], np.float32)[:, :2], np.asarray(pontos[b], np.float32)[:, :2]
         partida = None
         if longe:
-            luma_toda = [to_luma(quadros[k]) for k in (a, b)]
+            luma_toda = [core.to_luma(quadros[k]) for k in (a, b)]
             partida = arrasto(*luma_toda, (*pa.min(0), *pa.max(0)))
         junto = np.concatenate([pa, pb] if partida is None else [pa, pb, pa + partida])
         x0, y0 = np.clip(junto.min(0) - margem, 0, [w - 1, h - 1]).astype(int)
         x1, y1 = np.clip(junto.max(0) + margem, 1, [w, h]).astype(int)
         origem = np.array([x0, y0], np.float32)
-        luma_a, luma_b = (to_luma(quadros[k][y0:y1, x0:x1]) for k in (a, b))
+        luma_a, luma_b = (core.to_luma(quadros[k][y0:y1, x0:x1]) for k in (a, b))
         fluxo, ok = seguir(luma_a, luma_b, pa - origem, partida)    # só pixels: não copia o modelo
         olhar = np.ones(len(pa), bool) if visiveis is None else visiveis[a] & visiveis[b]
         saida[b] = {"pixel": fluxo, "modelo": pb - pa, "olhar": olhar, "ok": ok & olhar}

@@ -7,10 +7,12 @@ O rosto é plano, então uma homografia desfaz giro, inclinação e distância. 
 da boca, sempre contra os quadros neutros do mesmo vídeo. Serve para olho claro em rosto de cor viva, com sobrancelha
 em barra escura. Cabeça virada mais de uns 40° não dá para medir e sai vazia.
 """
-import cv2
 import numpy as np
 
 import clipe as cl
+from via_normal import precisa
+
+cv2 = precisa("cv2", "opencv-python-headless")
 
 L = 32                                       # pontos por unidade; o rosto tem 8 × 8 unidades
 ALTO = 10                                    # linhas lidas: a mandíbula desce além do rosto
