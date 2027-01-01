@@ -24,7 +24,7 @@ python scripts/banco.py empacotar lexical-text-decomposer
 ### Go back to the previous version
 
 Install the old `.zip` over it: every version stays in [`downloads`](https://github.com/Nycollas047/Banco-de-Skill-para-IA/tree/main/downloads).
-In the repository each version has a tag: `git restore --source=v5.14.0 --staged --worktree -- skills/visual-inference-analyzer` brings the folder back.
+In the repository 5.14.0 is commit `72c9594`: `git restore --source=72c9594 --staged --worktree -- skills/visual-inference-analyzer` brings the folder back.
 
 ## 2. Install
 
