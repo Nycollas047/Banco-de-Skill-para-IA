@@ -233,7 +233,7 @@ def avaliar(clipe, t):
     return _hermite(tk, y, t % dura, dura) if clipe["ciclo"] else _hermite(tk, y, np.clip(t, 0, dura))
 
 
-def poses_chave(v, fps, ciclo, tolerancia=5.0, por_segundo=10):
+def poses_chave(v, fps, ciclo, tolerancia=5.0, por_segundo=18):
     """[pose] com os quadros que bastam para refazer `v` com erro de até `tolerancia` graus. Poucas poses = fácil de editar."""
     F = len(v)
     peso = np.array([1.0 if j not in ("boca", "olhos", "quadril") else 25.0 for j, _ in CURVAS])
@@ -357,10 +357,12 @@ def de_captura(npz, nome, descricao, serve_para, ciclo=False, forca=1.0, fonte="
     boca = npz["rosto_boca"] if "rosto_boca" in npz.files else np.full(F, np.nan)
     if "rosto_virar" in npz.files:
         rot = mc.por_rosto(rot, np.zeros(F), np.stack([npz[f"rosto_{n}"] for n in ("virar", "erguer", "tombar")], 1))
+    giro_camera = 0.0
     if virar_para_frente:                                     # o clipe olha para a frente do boneco, não para a câmera
         import malha
         f = np.median([-r["corpo"][:, 2] for r in rot], axis=0) * (1, 0, 1)
         if np.linalg.norm(f) > 0.3:
+            giro_camera = float(np.degrees(np.arctan2(f[0], -f[2])))
             g = malha.giro_minimo(f, np.array([0, 0, -1.0]))
             rot = [{n: g @ m for n, m in r.items()} for r in rot]
             for r in rot:
@@ -374,13 +376,15 @@ def de_captura(npz, nome, descricao, serve_para, ciclo=False, forca=1.0, fonte="
         olho = (npz["rosto_palpebra_e"] + npz["rosto_palpebra_d"]) / 2
         v[:, COLUNA["olhos", "fecha"]], pesos["olhos"] = np.nan_to_num(olho), np.isfinite(olho).astype(float)
     limpo, conf, avisos = limpar(v, pesos, fps, forca)
+    inicio = 0
     if ciclo:
-        limpo = fechar_ciclo(limpo, fps)
+        limpo, inicio = fechar_ciclo(limpo, fps)
         for (j, a), i in COLUNA.items():
             limpo[:, i] = np.clip(limpo[:, i], *LIMITES[j.split("_")[0]][a])
     poses, dura = poses_chave(limpo, fps, ciclo)
     clipe = {"formato": FORMATO, "nome": nome, "descricao": descricao, "serve_para": list(serve_para), "ciclo": bool(ciclo),
              "duracao_s": dura, "fonte": fonte, "estimativa": True,
+             "origem": {"quadro": inicio, "quadros": len(limpo) - (not ciclo), "giro_camera": round(giro_camera, 1)},
              "confianca": {j: conf[j] for j in PONTOS}, "avisos": avisos,
              "tremor_graus": {"video": round(tremor(rot, fps), 1)}, "poses": poses}
     pronto = [para_rotacoes(x)[0] for x in avaliar(clipe, np.arange(0, dura, 1 / fps))]
@@ -390,7 +394,7 @@ def de_captura(npz, nome, descricao, serve_para, ciclo=False, forca=1.0, fonte="
 
 
 def fechar_ciclo(v, fps, minimo_s=0.5):
-    """O pedaço de `v` cujas pontas mais se parecem (em pose e velocidade), com a sobra espalhada pelo ciclo todo."""
+    """(ciclo, quadro em que ele começa): o pedaço de `v` cujas pontas mais se parecem (em pose e velocidade), com a sobra espalhada pelo ciclo todo."""
     F, m = len(v), 3
     minimo = max(8, min(int(minimo_s * fps), F - m - 1))
     corpo = [i for (j, _), i in COLUNA.items() if j not in ("boca", "olhos", "quadril")]
@@ -401,7 +405,7 @@ def fechar_ciclo(v, fps, minimo_s=0.5):
             if melhor is None or erro < melhor[0]:
                 melhor = (erro, i, k)
     if melhor is None:
-        return v
+        return v, 0
     _, i, k = melhor
     novo = v[i:k].copy()
-    return novo - np.linspace(0, 1, k - i, endpoint=False)[:, None] * (v[k] - v[i])
+    return novo - np.linspace(0, 1, k - i, endpoint=False)[:, None] * (v[k] - v[i]), i

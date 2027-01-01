@@ -6,11 +6,15 @@
     python via_mov.py extrair  VIDEO --de A --ate B --nome N --descricao "..." --serve andar,zumbi [--ciclo] [--banco DIR]
     python via_mov.py banco    [--banco DIR]                          lista os clipes e para que servem
     python via_mov.py ver      N [--banco DIR] --saida S              vídeo de um clipe
+    python via_mov.py revisar  N --banco DIR --saida S                folhas para um agente comparar o clipe com o vídeo
+    python via_mov.py apurar   N --banco DIR --saida S                lê S/veredito.json e grava N_revisado (.json e .mp4)
+    python via_mov.py esfera   VIDEO --parte mao|corpo --nome N --saida S   para onde a mão aponta e em que eixo gira
     python via_mov.py conferir ARQUIVO.json [--banco DIR]             erros de um clipe ou personagem editado à mão
     python via_mov.py montar   PERSONAGEM.json ... --saida S [--banco DIR]   mod (.icmod, .mcaddon) e prévia
 
 Cada comando entrega só duas coisas: um .json para editar e um .mp4 para olhar. O resto vai para _interno/.
-Antes de usar, leia COMO-USAR.md.
+`ver N --esfera antebraco_d` põe a esfera de um osso ao lado do boneco.
+Antes de usar, leia COMO-USAR.md; quem revisa lê o AGENTE.md.
 """
 import argparse
 import json
@@ -31,6 +35,8 @@ def abrir_banco(pastas):
     banco = {}
     for p in [AQUI / "banco", *map(Path, pastas or [])]:
         for f in sorted(p.glob("*.json")):
+            if "arvore" in json.loads(f.read_text(encoding="utf-8")):      # personagem guardado junto dos clipes
+                continue
             c = cl.ler(f)
             banco[c["nome"]] = c
     return banco
@@ -61,7 +67,26 @@ def _quadro(titulo, paineis, rodape=""):
     return t
 
 
-def ver_clipe(clipe, destino, quadros=None, bruto=None, fps=30.0):
+def painel_da_esfera(clipe, osso, t):
+    """Esfera presa a um osso: X direita dele, Y para cima (num membro, para a ponta), Z para a frente dele."""
+    eixos = np.diag((1.0, 1.0 if osso in ("corpo", "cabeca") else -1.0, -1.0))
+    dura, dt = clipe["duracao_s"], 1 / 30
+    em = lambda x: cl.para_rotacoes(cl.avaliar(clipe, x)[0])[0][osso] @ eixos
+    agora, seguinte = em(t), em(t + dt)
+    gira = seguinte @ agora.T
+    vel = np.degrees(np.arccos(np.clip((np.trace(gira) - 1) / 2, -1, 1))) / dt
+    w = np.array([gira[2, 1] - gira[1, 2], gira[0, 2] - gira[2, 0], gira[1, 0] - gira[0, 1]])
+    im = Image.new("RGB", (260, 420), saida.FUNDO)
+    d = ImageDraw.Draw(im)
+    rastro = [em(x)[:, 1] for x in np.arange(max(0, t - 0.5), t + 1e-6, dt)]
+    for cy, nome, vista in ((120, "de frente", np.diag((-1.0, -1.0, 1.0))), (315, "de cima", np.array([[-1.0, 0, 0], [0, 0, -1], [0, -1, 0]]))):
+        d.text((130, cy - 108), f"{osso}, {nome}", fill=(200, 205, 215), font=saida.fonte(13), anchor="ma")
+        saida.esfera(d, agora, rastro, w / max(np.linalg.norm(w), 1e-9), vel, False, 130, cy, 66, vista)
+    d.text((130, 400), f"giro {vel:.0f}°/s", fill=(200, 205, 215), font=saida.fonte(13), anchor="ma")
+    return im
+
+
+def ver_clipe(clipe, destino, quadros=None, bruto=None, fps=30.0, osso=None):
     """Sempre o mesmo desenho: [vídeo | captura crua] | clipe de frente | clipe de lado."""
     from previa_mod import desenhar
     import minecraft as mc
@@ -84,6 +109,8 @@ def ver_clipe(clipe, destino, quadros=None, bruto=None, fps=30.0):
             paineis.append(desenhar((rb, db), 0, 0, (240, 420), 10))
             nomes = "vídeo | cru | "
         paineis += [desenhar((r, d), fecha, 0, (240, 420), 10), desenhar((r, d), fecha, 75, (240, 420), 10)]
+        if osso:
+            paineis.append(painel_da_esfera(clipe, osso, t))
         return _quadro(f"{clipe['nome']} · {t:.2f} s", paineis, f"{nomes}clipe de frente | de lado")
     saida.gravar_video(destino, pinta, n * voltas, 30)
 
@@ -183,7 +210,7 @@ def montar(arquivos, banco, pasta, nome_mod="via_personagens", titulo="Personage
 
 def main(argv=None):
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument("comando", choices=("achar", "extrair", "banco", "ver", "conferir", "montar"))
+    a.add_argument("comando", choices=("achar", "extrair", "banco", "ver", "revisar", "apurar", "esfera", "conferir", "montar"))
     a.add_argument("alvo", nargs="*")
     a.add_argument("--banco", action="append", help="pasta com clipes seus (pode repetir); em 'extrair', onde gravar")
     a.add_argument("--saida")
@@ -194,6 +221,10 @@ def main(argv=None):
     a.add_argument("--serve", default="")
     a.add_argument("--ciclo", action="store_true", help="movimento que repete (andar, respirar)")
     a.add_argument("--limpeza", type=float, default=1.0, help="2 alisa mais, 0.5 alisa menos (golpe rápido)")
+    a.add_argument("--esfera", choices=("corpo", "cabeca", "braco_d", "antebraco_d", "braco_e", "antebraco_e", "coxa_d", "canela_d",
+                                         "coxa_e", "canela_e"), help="em 'ver': mostra a esfera deste osso")
+    a.add_argument("--parte", choices=("mao", "corpo"), default="mao", help="em 'esfera'")
+    a.add_argument("--folhas", type=int, default=8, help="em 'revisar': quantos instantes")
     a.add_argument("--modelos", default=str(AQUI / "modelos"))
     a = a.parse_args(argv)
     if a.comando == "achar":
@@ -213,7 +244,33 @@ def main(argv=None):
         banco = abrir_banco(a.banco)
         Path(a.saida).mkdir(parents=True, exist_ok=True)
         for n in a.alvo:
-            ver_clipe(banco[n], Path(a.saida) / f"{n}.mp4")
+            ver_clipe(banco[n], Path(a.saida) / f"{n}.mp4", osso=a.esfera)
+    elif a.comando == "revisar":
+        import agente
+        n, pasta = a.alvo[0], Path(a.banco[0])
+        chave = agente.revisar(cl.ler(pasta / f"{n}.json"), pasta / "_interno" / n.split("_revisado")[0], a.saida, a.folhas)
+        print(f"{len(chave)} folhas em {a.saida}/folhas. Quem julga lê o AGENTE.md, não abre _interno e grava {a.saida}/veredito.json")
+    elif a.comando == "apurar":
+        import agente
+        n, pasta, s = a.alvo[0], Path(a.banco[0]), Path(a.saida)
+        ler = lambda f: json.loads(f.read_text(encoding="utf-8"))
+        chave, veredito = ler(s / "_interno" / "chave.json"), ler(s / "veredito.json")
+        if chave["clipe"] != n:
+            raise SystemExit(f"estas folhas são de '{chave['clipe']}', não de '{n}'")
+        erros = agente.conferir_veredito(chave["folhas"], veredito)
+        if erros:
+            raise SystemExit("veredito.json:\n  " + "\n  ".join(erros))
+        relato, novo = agente.apurar(chave["folhas"], veredito, cl.ler(pasta / f"{n}.json"))
+        print(agente.em_texto(relato))
+        (s / "_interno" / "relato.json").write_text(json.dumps(relato, ensure_ascii=False, indent=1), encoding="utf-8")
+        if novo:
+            cl.gravar(novo, pasta / f"{novo['nome']}.json")
+            ver_clipe(novo, pasta / f"{novo['nome']}.mp4")
+            print(f"gravado {novo['nome']}; o original não mudou")
+    elif a.comando == "esfera":
+        import esfera
+        esfera.main([a.parte, a.alvo[0], "--saida", a.saida, "--nome", a.nome or a.parte, "--de", str(a.de), "--modelos", a.modelos,
+                     *(["--ate", str(a.ate)] if a.ate else [])])
     elif a.comando == "conferir":
         for f in a.alvo:
             d = json.loads(Path(f).read_text(encoding="utf-8"))

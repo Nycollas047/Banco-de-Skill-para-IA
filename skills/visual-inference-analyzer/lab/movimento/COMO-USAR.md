@@ -37,9 +37,16 @@ O mesmo número nos dois lados é a pose espelhada. Receitas que funcionam:
 - **Golpe:** recuo (anticipação) → batida → segura um instante → volta. A batida é o intervalo mais curto.
 - **Andar:** 4 poses por passo (toca, desce, passa, sobe) e as mesmas 4 espelhadas na outra metade.
 - **Peso:** o tronco se move antes; braço e cabeça chegam um pouco depois.
+- **Mão acima da cabeça:** `braco` `frente` 170 a 180, `cotovelo` 20 a 45.
+- **Braço cruzando o rosto:** `frente` 95 com `gira` -60. Com o braço já para a frente, quem cruza é `gira`, não `abre`.
 - **Mais lento ou rápido:** multiplique todos os `t` e a `duracao_s`.
 
 Depois: `python via_mov.py conferir ARQUIVO.json` e `python via_mov.py ver NOME --banco MEU_BANCO --saida S`.
+
+Para ver para onde um osso aponta e em que eixo ele roda, use a esfera: `ver NOME --esfera antebraco_d ...`.
+Para a mão filmada de perto: `python via_mov.py esfera VIDEO --parte mao --nome N --saida S` (o boneco ainda não tem mão).
+
+**Conferir contra o vídeo com um agente:** `revisar` e `apurar`, explicados no [AGENTE.md](AGENTE.md).
 
 ## 4. Comportamento: a árvore
 

@@ -28,10 +28,23 @@ decisões, por data: [HISTORICO.md](HISTORICO.md). Licenças: [LICENCAS.md](LICE
 | Entrada | `via_mov.py` |
 | Captura | `capturar.py` (modo livre), `rosto.py`, `rastreio.py`, `detector.py`, `medidas.py`, `estabilidade.py` |
 | Clipe e limpeza | `clipe.py` |
+| Revisão por agente | `agente.py`, guia em [AGENTE.md](AGENTE.md) |
+| Ver direção e giro | `esfera.py` (mão ou tronco filmados), `ver --esfera` (osso de um clipe) |
+| Testemunha | `testemunha.py`: a VIA confere pelos pixels todo ponto capturado |
 | Comportamento | `arvore.py` |
 | Jogo | `minecraft.py`, `previa_mod.py`, `malha.py`, `esqueleto.py` |
 | Captura medida no chão (câmera parada, avançado) | `varios.py`, `pos_processo.py` e o que eles importam |
 | Estudos antigos, sem uso no caminho acima | `legado/` |
+
+### O que está em `legado/` e por quê
+
+| Arquivo | Situação |
+| --- | --- |
+| `conferir_marcas.py` | guardar: régua contra juntas marcadas à mão, serve para medir mudanças na captura |
+| `revisor.py`, `gabarito.py` | as boas ideias (folha às cegas, erro plantado) foram para `agente.py`; este revisor é o da captura com chão |
+| `pov.py`, `corpo.py` | guardar: primeira pessoa; o corpo inferido erra demais para virar animação |
+| `lente.py`, `marcar_pessoas.py` | ferramentas de apoio de estudos pontuais |
+| `mod.py` | substituído por `via_mov.py montar`; pode ser apagado |
 
 Testes: `python -m pytest -q testes`.
 

@@ -1,13 +1,8 @@
-"""VIA Movimento (laboratório): vídeo → rastreio → vídeo de análise, folha de quadros e dados.
+"""A esfera que gira com a mão (ou com o tronco): mostra para onde a parte aponta e em torno de que eixo ela roda.
 
-  python movimento.py mao   VIDEO --saida PASTA [--mao esquerda|direita]
-  python movimento.py corpo VIDEO --saida PASTA [--de 7 --ate 12] [--inicio X,Y,LADO] [--vista costas|frente]
-
-Experimental. A profundidade é sempre estimada (uma câmera só) e nada aqui foi validado contra captura 3D.
+Use pelo via_mov.py: `esfera VIDEO --parte mao --nome N --saida S`. Saem N.mp4 (olhar) e N.json (ângulos por quadro).
+EXPERIMENTAL. A profundidade é estimada (uma câmera só) e nada aqui foi validado contra captura 3D.
 """
-import sys as _sys
-from pathlib import Path as _Path
-_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))   # os módulos atuais ficam na pasta de cima
 import argparse
 import json
 from pathlib import Path
@@ -286,7 +281,8 @@ def main(argv=None):
     p.add_argument("tipo", choices=("mao", "corpo"))
     p.add_argument("video")
     p.add_argument("--saida", required=True)
-    p.add_argument("--modelos", default=str(Path(__file__).resolve().parents[1] / "modelos"))
+    p.add_argument("--nome")
+    p.add_argument("--modelos", default=str(Path(__file__).parent / "modelos"))
     p.add_argument("--de", type=float, default=0.0)
     p.add_argument("--ate", type=float)
     p.add_argument("--inicio", help="X,Y,LADO da região inicial, em pixels do vídeo")
@@ -308,11 +304,13 @@ def main(argv=None):
     desenhar = montar_desenho(a.tipo, quadros, resultados, unicos, m, fps)
     pasta = Path(a.saida)
     pasta.mkdir(parents=True, exist_ok=True)
-    sd.gravar_video(pasta / f"{a.tipo}_analise.mp4", desenhar, len(quadros), fps)
-    sd.folha(pasta / f"{a.tipo}_folha.png", desenhar, escolher_quadros(len(quadros)))
+    nome = a.nome or a.tipo
+    sd.gravar_video(pasta / f"{nome}.mp4", desenhar, len(quadros), fps)
+    (pasta / "_interno").mkdir(exist_ok=True)
+    sd.folha(pasta / "_interno" / f"{nome}_folha.png", desenhar, escolher_quadros(len(quadros)))
     dados = resumo(a.tipo, m, len(quadros), unicos, fps)
     calibrar(a.tipo, quadros, m, unicos, dados)
-    (pasta / f"{a.tipo}_dados.json").write_text(json.dumps(dados, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    (pasta / f"{nome}.json").write_text(json.dumps(dados, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(json.dumps({k: v for k, v in dados.items() if k != "por_quadro"}, ensure_ascii=False))
     return 0
 

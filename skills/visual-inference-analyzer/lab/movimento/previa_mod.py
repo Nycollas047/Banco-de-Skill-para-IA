@@ -25,7 +25,7 @@ def ler(caminho):
         return {k: v for k, v in json.loads(z.read(nome))["animations"].items() if "raiz" in v["bones"]}
 
 
-def desenhar(pose, piscada=0.0, yaw=0.0, tamanho=(240, 400), escala=10.0, olhar=(0.0, 0.0)):
+def desenhar(pose, piscada=0.0, yaw=0.0, tamanho=(240, 400), escala=10.0, olhar=(0.0, 0.0), cores=None):
     """Imagem da pose (rotações, deslocamento) vista com a câmera girada `yaw` graus em volta dela."""
     w, h = tamanho
     im = Image.new("RGB", tamanho, (24, 26, 32))
@@ -52,7 +52,7 @@ def desenhar(pose, piscada=0.0, yaw=0.0, tamanho=(240, 400), escala=10.0, olhar=
             if nn[2] <= 0.01:
                 continue
             local = P[n][0].T @ v.T @ nn
-            cor = DENTRO if (n == "cabeca" and local[1] < -0.9) or (n == "mandibula" and local[1] > 0.9) else CORES[n.split("_")[0]]
+            cor = DENTRO if (n == "cabeca" and local[1] < -0.9) or (n == "mandibula" and local[1] > 0.9) else (cores or {}).get(n, CORES[n.split("_")[0]])
             luz = 0.5 + 0.4 * nn[2] + 0.15 * max(nn[1], 0)
             lista.append((testa + 0.3 if n in mc.OLHOS else a[:, 2].mean(), a, tuple(int(min(255, x * luz)) for x in cor), n))
             if n == "cabeca" and local[2] < -0.9:                         # as órbitas pretas da textura

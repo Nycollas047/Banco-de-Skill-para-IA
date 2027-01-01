@@ -373,11 +373,11 @@ def _entidade_servidor(nome, velocidade):
 def _manifesto(nome, descricao, tipo, semente, depende=None):
     u = lambda s: str(uuid.uuid5(uuid.NAMESPACE_URL, f"via-movimento/{semente}/{s}"))
     m = {"format_version": 2,
-         "header": {"name": nome, "description": descricao, "uuid": u(tipo), "version": [1, 3, 0],
+         "header": {"name": nome, "description": descricao, "uuid": u(tipo), "version": [1, 4, 0],
                     "min_engine_version": [1, 16, 0]},
-         "modules": [{"type": tipo, "uuid": u(tipo + "-modulo"), "version": [1, 3, 0]}]}
+         "modules": [{"type": tipo, "uuid": u(tipo + "-modulo"), "version": [1, 4, 0]}]}
     if depende:
-        m["dependencies"] = [{"uuid": u(depende), "version": [1, 3, 0]}]
+        m["dependencies"] = [{"uuid": u(depende), "version": [1, 4, 0]}]
     return m
 
 

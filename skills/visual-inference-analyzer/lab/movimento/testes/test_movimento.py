@@ -25,7 +25,7 @@ import lente  # noqa: E402
 import limpeza  # noqa: E402
 import malha  # noqa: E402
 import medidas as md  # noqa: E402
-import movimento as mv  # noqa: E402
+import esfera as mv  # noqa: E402
 import piso  # noqa: E402
 import rastreio  # noqa: E402
 import varios  # noqa: E402
@@ -243,8 +243,7 @@ def test_mesma_pessoa_depende_da_distancia_entre_quadris():
 
 
 def test_curva_parte_onde_nao_houve_deteccao():
-    import movimento
-    partes = list(movimento.trechos(np.arange(6.0), np.arange(6), [False, False, True, True, False, False],
+    partes = list(mv.trechos(np.arange(6.0), np.arange(6), [False, False, True, True, False, False],
                                     0, 0, 1.0, 10, 5.0))
     assert [len(x) for x in partes] == [2, 2]
 
@@ -2135,3 +2134,88 @@ def test_personagem_vira_mod_inteiro(tmp_path, monkeypatch):
                 assert all(x.count("(") == x.count(")") for t in e["transitions"] for x in t.values())
     andar = anima["animation.via.zumbi.andar_arrastado"]
     assert "query.ground_speed" in andar["anim_time_update"]                        # o passo segue o chão
+
+
+# ---------------------------------------------------------------- agente revisor e esfera
+
+import agente as ag  # noqa: E402
+
+
+def _clipe_de_video(tmp_path, giro=0.0, ciclo=False):
+    """Um golpe conhecido, com a captura que o teria gerado."""
+    import minecraft as mc
+    c = {**BANCO["golpe_soco"], "nome": "teste", "origem": {"quadro": 0, "quadros": 17, "giro_camera": giro}}
+    pontos = np.random.default_rng(0).normal(0, 0.3, (18, 33, 3))
+    (tmp_path / "cap").mkdir()
+    np.savez(tmp_path / "cap" / "captura.npz", pontos33=pontos, pesos=np.ones((18, 33)), fps=30.0,
+             pontos_px=np.random.default_rng(1).uniform(40, 200, (18, 33, 2)), via_sobra=np.full((18, 33), np.nan))
+    return c, [np.zeros((240, 240, 3), np.uint8)] * 18
+
+
+def _julgar(chave, giro, sabe=True):
+    """Veredito de quem acha todos os erros plantados (e sabe, ou não, para que lado desfazer)."""
+    v = {"leitura": "soco"}
+    for r, c in chave.items():
+        v[r] = {p: "certo" for p in ag.PARTES}
+        if c["plantado"]:
+            p = c["plantado"]
+            v[r][p["parte"]] = {p["angulo"]: (-1 if sabe else 1) * p["graus"] * ag._sinal(p["angulo"], p["parte"], giro)}
+    return v
+
+
+@pytest.mark.parametrize("giro", (0.0, 170.0))
+def test_agente_bom_corrige_e_agente_ruim_e_recusado(tmp_path, giro):
+    c, quadros = _clipe_de_video(tmp_path, giro)
+    chave = ag.revisar(c, tmp_path / "cap", tmp_path / "s", quadros=quadros)
+    plantados = [x["plantado"]["parte"] for x in chave.values() if x["plantado"]]
+    assert len(chave) == 8 and len(plantados) == 4 and len(set(plantados)) == 4       # erros em partes diferentes
+    assert len(list((tmp_path / "s" / "folhas").glob("*.png"))) == 9
+    v = _julgar(chave, giro)
+    relato, novo = ag.apurar(chave, v, c)
+    assert relato["aceito"] and novo is None                                          # nada errado além do plantado
+    limpa = next(r for r, x in chave.items() if not x["plantado"])
+    v[limpa]["braco_amarelo"] = {"abre": 30}
+    relato, novo = ag.apurar(chave, v, c)
+    antes, depois = (cl.avaliar(x, chave[limpa]["t"])[0][cl.COLUNA["braco_e", "abre"]] for x in (c, novo))
+    assert depois > antes and not cl.conferir(novo) and relato["correcoes"]
+    for ruim in (_julgar(chave, giro, sabe=False), {**{r: {p: "certo" for p in ag.PARTES} for r in chave}}):
+        ruim[limpa]["braco_amarelo"] = {"abre": 30}
+        relato, novo = ag.apurar(chave, ruim, c)
+        assert not relato["aceito"] and novo is None
+
+
+def test_agente_sinal_pela_imagem_troca_quando_a_pessoa_esta_de_costas():
+    assert ag._sinal("tomba", "tronco", 0) == 1 and ag._sinal("tomba", "tronco", 180) == -1
+    assert ag._sinal("inclina", "tronco", 180) == 1 and ag._sinal("abre", "braco_azul", 180) == 1
+    # tomba + é para a esquerda dele, que de frente para a câmera é a direita da imagem (a tela desenha -x)
+    topo = cl.para_rotacoes(_angulos(coluna={"tomba": 30}))[0]["corpo"] @ (0, 1.0, 0)
+    assert -topo[0] > 0.4
+
+
+def test_agente_veredito_incompleto_ou_inventado_e_explicado():
+    chave = {"01": {"t": 0, "plantado": None}}
+    e = " | ".join(ag.conferir_veredito(chave, {"01": {**{p: "certo" for p in ag.PARTES}, "tronco": {"abre": 3}, "cabeca": "talvez"}}))
+    assert "'abre' não serve" in e and "'talvez' não serve" in e
+    assert ag.conferir_veredito(chave, {}) == ["falta a folha 01"]
+
+
+def test_instante_do_clipe_acha_o_quadro_do_video_mesmo_com_o_tempo_mudado():
+    c = {"origem": {"quadro": 10, "quadros": 30}, "duracao_s": 1.0}
+    assert ag.quadro_do_video(c, 0.5) == 25 and ag.quadro_do_video({**c, "duracao_s": 4.0}, 2.0) == 25
+
+
+def test_poses_chave_nao_perdem_o_meio_do_golpe_rapido():
+    v = np.array([_angulos(braco_d={"frente": x}) for x in np.interp(np.arange(20), [0, 4, 7, 10, 13, 19], [0, 120, -20, 90, 10, 60])])
+    poses, dura = cl.poses_chave(v, 30, False)
+    c = {"ciclo": False, "duracao_s": dura, "poses": poses}
+    assert np.abs(cl.avaliar(c, np.arange(20) / 30) - v).max() < 15
+
+
+def test_esfera_de_um_osso_entra_na_previa():
+    a, b = (np.asarray(via_mov.painel_da_esfera(BANCO["golpe_soco"], "antebraco_d", t)) for t in (0.0, 0.25))
+    assert a.shape == (420, 260, 3) and (a != b).mean() > 0.005
+
+
+def test_personagem_guardado_junto_dos_clipes_nao_atrapalha_o_banco(tmp_path):
+    shutil.copy(via_mov.AQUI / "personagens" / "zumbi.json", tmp_path / "zumbi.json")
+    assert "zumbi" not in via_mov.abrir_banco([tmp_path])
