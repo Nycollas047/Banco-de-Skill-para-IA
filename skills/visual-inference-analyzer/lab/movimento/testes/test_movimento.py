@@ -2708,5 +2708,6 @@ def test_a_via_normal_nao_conhece_o_laboratorio():
     via = ponte.pasta_da_via()
     if not via:
         pytest.skip("sem a VIA normal em volta")
-    for f in [via / "SKILL.md", *(via / "scripts").rglob("*.py"), *(via / "references").rglob("*.md")]:
+    guias = [f for f in (via / "references").rglob("*.md") if "historico" not in f.parts]           # o histórico só conta o que houve
+    for f in [via / "SKILL.md", *(via / "scripts").rglob("*.py"), *guias]:
         assert "lab/movimento" not in f.read_text(encoding="utf-8") and "via_mov" not in f.read_text(encoding="utf-8"), f
