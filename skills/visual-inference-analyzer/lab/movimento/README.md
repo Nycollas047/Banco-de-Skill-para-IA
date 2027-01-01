@@ -271,6 +271,11 @@ detector ou "alvo" declarado → modelo de pontos → correções (vista, pernas
   Os quadros ficam marcados com `caixa_declarada`.
 - **Coerência** (`coerencia.py`, EXPERIMENTAL): compara a alternância dos pés na tela com a profundidade 3D e conta
   pernas cruzadas e pulos. Aviso quer dizer "olhe o trecho"; golpe, passo cruzado e salto também disparam.
+- **Vistas declaradas** ("vistas": [{"de_s", "ate_s", "vista"}] na raiz da tomada): frente ou costas por trecho
+  quando a pessoa se vira dentro de uma mesma grade.
+- **Pés contra a grade** (`coerencia.contra_o_chao`, EXPERIMENTAL): com os dois pés apoiados, compara a
+  profundidade dos pés no 3D do modelo com a distância tirada do piso, que não usa o 3D. Sai em
+  `pes_contra_a_grade`. Só mede.
 
 Medido no vídeo do Dark Souls (quadros sem repetição):
 
@@ -283,6 +288,26 @@ Medido no vídeo do Dark Souls (quadros sem repetição):
 Na luta, o cavaleiro passou a ter esqueleto em 264 de 303 quadros, mas **as pernas dele não servem para o jogo**:
 12 quadros cruzados, 26 pulos e acordo de -0,12. A olho, pernas inventadas ou sobre a espada em vários quadros, e
 há quadros com ele visível e sem esqueleto. Sem gabarito, o viés das duas pernas para a frente segue sem correção.
+
+## Andar de ida e volta em piso quadriculado (vídeo do usuário, 10 s, não vai para o repositório)
+
+`tomadas/nyck_garagem.json`, câmera parada, 303 quadros. A altura de 1,70 m é suposição; com ela o ladrilho sai
+com 0,45 m, um tamanho comum (indício, não prova).
+
+| Medida | Resultado |
+| --- | --- |
+| frente/costas corrigido pela vista declarada | 1 quadro |
+| pés contra a grade: erro mediano | 7 cm (137 quadros) |
+| pés contra a grade: pé da frente certo | 75 de 75 |
+| pontos conferidos pela VIA / sobra mediana | 84% / 2,0 px |
+| quadros que a VIA manda olhar | viradas (140 a 159) e 279 |
+
+**Bug corrigido aqui:** o "acordo tela × 3D" da coerência estava com o sinal trocado para quem está **de frente**
+(no 3D do modelo, z menor é mais perto, de frente ou de costas). O teste sintético deu -0,99 em dados certos; neste
+vídeo o valor era -0,29 e passou a 0,86. Os números do Dark Souls não mudam, porque lá a vista é só de costas.
+
+**Não confiar:** dobra do joelho com a câmera de frente ou de costas. Na ida o percentil 95 foi 80° (esquerdo) e
+41° (direito); na volta, 15° e 21°. Sem um trecho de lado não há como saber qual está certo.
 
 ## Calibragem pela VIA (regra a partir de 31/12, pedido do usuário)
 

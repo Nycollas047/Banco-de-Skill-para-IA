@@ -1317,3 +1317,43 @@ def test_marcas_conta_acerto_troca_de_lado_e_aceita_qualquer_lado_quando_nao_se_
     assert com_lado[0][2:] == (False, True)          # errou, e porque o lado veio trocado
     assert sem_lado[0][2:] == (True, False) and sem_lado[0][1] == 2.0
     assert gb.resumir(com_lado + sem_lado) == {"marcas": 2, "acertos": 1, "erro_mediano_px": 50.0, "trocas_de_lado": 1}
+
+
+def test_vista_declarada_por_trecho_dentro_de_uma_mesma_grade():
+    import varios
+    esp = {"tomadas": [{"de_s": 0.0, "ate_s": 10.0}], "vistas": [{"de_s": 5.0, "ate_s": 8.0, "vista": "costas"}]}
+    assert varios.vista_de(esp, 0.0, 10.0, 60) == "costas"
+    assert varios.vista_de(esp, 0.0, 10.0, 20) is None
+
+
+def test_acordo_tela_3d_vale_de_frente_e_de_costas():
+    """No 3D do modelo, z menor = mais perto da câmera, qualquer que seja o lado para onde a pessoa olha."""
+    trilha = _pernas_andando()
+    for k, r in trilha.items():
+        fase = 2 * np.pi * k / 20 + np.pi / 2
+        r["mundo"][27, 2], r["mundo"][28, 2] = -0.2 * np.sin(fase), 0.2 * np.sin(fase)   # pé mais baixo = mais perto
+    for vista in ("costas", "frente"):
+        assert coerencia.medir(trilha, {k: vista for k in trilha})["acordo_tela_3d"] > 0.9, vista
+
+
+def test_pes_contra_a_grade_separa_profundidade_certa_de_invertida():
+    class Piso:                                  # câmera de brinquedo: quanto mais baixo na tela, mais perto
+        def distancia(self, ponto):
+            return float(1000 / ponto[1])
+
+    def trilha(sinal):
+        saida = {}
+        for k in range(20):
+            p, m = np.zeros((33, 2)), np.zeros((33, 3))
+            ye, yd = (400, 300) if k % 2 else (300, 400)
+            p[[29, 31]], p[[30, 32]] = [100, ye], [140, yd]
+            fundo = (1000 / ye - 1000 / yd) / 2
+            m[[29, 31], 2], m[[30, 32], 2] = sinal * fundo, -sinal * fundo
+            saida[k] = {"pontos": p, "mundo": m, "visivel": np.ones(33)}
+        return saida
+
+    grades = {k: (Piso(), np.eye(3)) for k in range(20)}
+    certa = coerencia.contra_o_chao(trilha(1), range(20), grades)
+    assert (certa["erro_mediano_m"], certa["um_pe_a_frente"], certa["lado_certo"]) == (0.0, 20, 20)
+    assert coerencia.contra_o_chao(trilha(-1), range(20), grades)["lado_certo"] == 0
+    assert coerencia.contra_o_chao(trilha(1), range(5), grades) is None

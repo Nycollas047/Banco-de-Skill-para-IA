@@ -387,7 +387,8 @@ def segunda_opiniao(quadros, trilhas, modelo):
 
 def vista_de(especificacao, inicio_s, fps, k):
     """A vista declarada ("costas" ou "frente") no quadro k, ou None."""
-    trechos = especificacao.get("tomadas", []) + especificacao.get("sem_chao", [])   # a vista não depende do chão
+    # a vista não depende do chão; "vistas" serve quando a pessoa se vira dentro de uma mesma grade
+    trechos = [t for chave in ("tomadas", "sem_chao", "vistas") for t in especificacao.get(chave, [])]
     return next((t["vista"] for t in trechos
                  if t.get("vista") and t["de_s"] <= inicio_s + k / fps <= t["ate_s"]), None)
 
@@ -846,6 +847,13 @@ def main(argv=None):
                 linha["chao"] = {"distancia_m": round(float(medida_[0]), 2), "tronco_graus": round(tronco_, 1),
                                  "alturas_m": {n: round(float(v[0]), 3) for n, v in medida_[1].items()}}
     soltar_no_voo(pessoas, contatos, fps)
+    for pessoa, t in zip(pessoas, trilhas):
+        apoiados = [l["q"] for l in pessoa["quadros"] if l["q"] in novos
+                    and all(l["contatos"].get(f"pé {s}", {}).get("estado") == "apoiado" for s in "ED")]
+        medida_pes = coerencia.contra_o_chao(t, apoiados, medicao[0])
+        if medida_pes:
+            pessoa["pes_contra_a_grade"] = medida_pes
+            print(coerencia.resumo_chao(f"P{pessoa['id']}", medida_pes))
     linhas_ = [(pessoa["id"] - 1, linha) for pessoa in pessoas for linha in pessoa["quadros"]]
     if a.desenho in ("volumes", "malha"):
         for i, linha in linhas_:

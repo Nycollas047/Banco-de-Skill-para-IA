@@ -1,0 +1,85 @@
+{
+ "video": "vídeo do usuário na garagem (10 s, câmera parada); não vai para o repositório",
+ "altura_pessoa_m": 1.7,
+ "tomadas": [
+  {
+   "nome": "garagem, ida e volta",
+   "de_s": 0.0,
+   "ate_s": 10.2,
+   "quadro_s": 0.2,
+   "focal_larguras": 1.49,
+   "piso": {
+    "a": [
+     [
+      22.87,
+      97.92,
+      34.07,
+      70.73
+     ],
+     [
+      53.33,
+      97.92,
+      51.39,
+      70.73
+     ],
+     [
+      84.07,
+      97.92,
+      68.8,
+      70.73
+     ]
+    ],
+    "b": [
+     [
+      12.96,
+      74.11,
+      89.63,
+      74.11
+     ],
+     [
+      7.78,
+      79.69,
+      95.56,
+      79.69
+     ],
+     [
+      2.04,
+      87.24,
+      78.06,
+      87.24
+     ]
+    ]
+   },
+   "referencia": {
+    "oque": "o próprio usuário em pé (1,70 m suposto)",
+    "pe": [
+     50.46,
+     68.49
+    ],
+    "topo": [
+     50.2,
+     33.18
+    ],
+    "metros": 1.7,
+    "pessoa": true
+   }
+  }
+ ],
+ "vistas": [
+  {
+   "de_s": 0.0,
+   "ate_s": 4.1,
+   "vista": "frente"
+  },
+  {
+   "de_s": 4.85,
+   "ate_s": 8.55,
+   "vista": "costas"
+  },
+  {
+   "de_s": 9.25,
+   "ate_s": 10.2,
+   "vista": "frente"
+  }
+ ]
+}
