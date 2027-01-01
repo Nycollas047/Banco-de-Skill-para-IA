@@ -26,19 +26,20 @@ import malha
 import medidas as md
 
 PERNA = 12.0             # altura do quadril do zumbi, em pixels de bloco (16 = 1 m do jogo)
+# O cotovelo gira na quina de trás e o joelho na da frente: assim a fresta da dobra fica fechada do lado de fora.
 # osso: (pai, pivô no mundo, caixa (origem, tamanho) no mundo, uv, espelhada)
 OSSOS = {
     "raiz": (None, (0, 12, 0), None, None, False),
     "corpo": ("raiz", (0, 12, 0), ((-4, 12, -2), (8, 12, 4)), (16, 16), False),
     "cabeca": ("corpo", (0, 24, 0), ((-4, 24, -4), (8, 8, 8)), (0, 0), False),
     "braco_d": ("corpo", (5, 22, 0), ((4, 18, -2), (4, 6, 4)), (40, 16), False),
-    "antebraco_d": ("braco_d", (6, 18, 0), ((4, 12, -2), (4, 6, 4)), (40, 22), False),
+    "antebraco_d": ("braco_d", (6, 18, 2), ((4, 12, -2), (4, 6, 4)), (40, 22), False),
     "braco_e": ("corpo", (-5, 22, 0), ((-8, 18, -2), (4, 6, 4)), (40, 16), True),
-    "antebraco_e": ("braco_e", (-6, 18, 0), ((-8, 12, -2), (4, 6, 4)), (40, 22), True),
+    "antebraco_e": ("braco_e", (-6, 18, 2), ((-8, 12, -2), (4, 6, 4)), (40, 22), True),
     "coxa_d": ("raiz", (1.9, 12, 0), ((-0.1, 6, -2), (4, 6, 4)), (0, 16), False),
-    "canela_d": ("coxa_d", (1.9, 6, 0), ((-0.1, 0, -2), (4, 6, 4)), (0, 22), False),
+    "canela_d": ("coxa_d", (1.9, 6, -2), ((-0.1, 0, -2), (4, 6, 4)), (0, 22), False),
     "coxa_e": ("raiz", (-1.9, 12, 0), ((-3.9, 6, -2), (4, 6, 4)), (0, 16), True),
-    "canela_e": ("coxa_e", (-1.9, 6, 0), ((-3.9, 0, -2), (4, 6, 4)), (0, 22), True),
+    "canela_e": ("coxa_e", (-1.9, 6, -2), ((-3.9, 0, -2), (4, 6, 4)), (0, 22), True),
 }
 QUEIXO = 11.0            # graus: o modelo de pontos levanta o nariz isto em quem encara a câmera (medido na garagem)
 
@@ -217,6 +218,24 @@ def ler_animacao(anim):
     return saida
 
 
+def faces(n):
+    """{face: {"uv", "uv_size"}} de um pedaço de braço ou perna, recortado do membro inteiro da textura do jogo.
+
+    Com a uv em caixa, a tampa do pedaço de baixo cai no meio da manga: a ponta da mão saía azul no jogo."""
+    (_, (w, h, d)), (u, v), espelho = OSSOS[n][2:]
+    de_cima, base = v < 20, 16                                            # v do topo do membro inteiro na textura
+    lado = base + d if de_cima else base + d + h
+    f = {"east": (u, lado, d, h), "north": (u + d, lado, w, h), "west": (u + d + w, lado, d, h),
+         "south": (u + 2 * d + w, lado, w, h)}
+    emenda = (u + d, base + d + h - 1, w, 1) if de_cima else (u + d, base + d + h, w, 1)   # tampa interna: cor da junta
+    f["up"] = (u + d, base, w, d) if de_cima else emenda
+    f["down"] = emenda if de_cima else (u + d + w, base, w, d)
+    if espelho:
+        f["east"], f["west"] = f["west"], f["east"]
+        f = {k: (a + c, b, -c, e) for k, (a, b, c, e) in f.items()}
+    return {k: {"uv": [a, b], "uv_size": [c, e]} for k, (a, b, c, e) in f.items()}
+
+
 def geometria():
     """O zumbi com joelho e cotovelo, no formato do Bedrock."""
     ossos = []
@@ -227,8 +246,8 @@ def geometria():
         if caixa:
             (x, y, z), t = caixa
             cubo = {"origin": [round(-(x + t[0]), 3), y, z], "size": list(t), "uv": list(uv)}
-            if espelho:
-                cubo["mirror"] = True
+            if n not in ("corpo", "cabeca"):
+                cubo["uv"] = faces(n)
             o["cubes"] = [cubo]
         ossos.append(o)
     return {"format_version": "1.12.0", "minecraft:geometry": [{
@@ -275,11 +294,11 @@ def _entidade_servidor(nome, velocidade):
 def _manifesto(nome, descricao, tipo, semente, depende=None):
     u = lambda s: str(uuid.uuid5(uuid.NAMESPACE_URL, f"via-movimento/{semente}/{s}"))
     m = {"format_version": 2,
-         "header": {"name": nome, "description": descricao, "uuid": u(tipo), "version": [1, 0, 0],
+         "header": {"name": nome, "description": descricao, "uuid": u(tipo), "version": [1, 1, 0],
                     "min_engine_version": [1, 16, 0]},
-         "modules": [{"type": tipo, "uuid": u(tipo + "-modulo"), "version": [1, 0, 0]}]}
+         "modules": [{"type": tipo, "uuid": u(tipo + "-modulo"), "version": [1, 1, 0]}]}
     if depende:
-        m["dependencies"] = [{"uuid": u(depende), "version": [1, 0, 0]}]
+        m["dependencies"] = [{"uuid": u(depende), "version": [1, 1, 0]}]
     return m
 
 
@@ -322,7 +341,7 @@ def empacotar(pacotes, pasta, nome, titulo, leia):
             "buildDirs": [], "resources": [],
             "compile": [{"path": "main.js", "sourceType": "mod"}]}, indent=1))
         z.writestr(f"{nome}/main.js", "// As entidades e a animacao estao em minecraft_packs/.\n")
-        z.writestr(f"{nome}/mod.info", json.dumps({"name": titulo, "author": "VIA Movimento", "version": "1.0",
+        z.writestr(f"{nome}/mod.info", json.dumps({"name": titulo, "author": "VIA Movimento", "version": "1.1",
                                                     "description": "Zumbi com movimento extraido de video"}))
         z.writestr(f"{nome}/config.json", json.dumps({"enabled": True}))
         z.writestr(f"{nome}/LEIA.txt", leia)
@@ -349,12 +368,17 @@ def main(argv=None):
     i, j = melhor_ciclo(rot, 0, len(rot), int(2.5 * a.fps), emenda)
     animacoes = {"zumbi_palco": animacao(*fechar(rot, desl, emenda), a.fps),
                  "zumbi_vivo": animacao(*fechar(rot[i:j], desl[i:j], emenda), a.fps)}
-    # velocidade do atributo: chute que precisa de conferência no jogo (o jogo não a dá em m/s)
-    velocidade = round(float(np.clip(np.sqrt(max(ms, 0.05) / 43.0), 0.05, 0.25)), 3)
+    # velocidade do atributo: chute que precisa de conferência no jogo (o jogo não a dá em m/s). Com 0,096 a entidade
+    # girou e não saiu do lugar na gravação de teste, daí o mínimo.
+    velocidade = round(float(np.clip(np.sqrt(max(ms, 0.05) / 43.0), 0.14, 0.25)), 3)
+    nao_medido = json.loads((Path(a.pos) / "pos_processo.json").read_text(encoding="utf-8")).get(
+        "nao_medido", ["rodada antiga: não diz o que foi conferido"])
+    for falta in nao_medido:
+        print(f"ATENÇÃO, o mod sai sem esta prova: {falta}")
     pacotes = arquivos(animacoes, velocidade, a.titulo, a.nome)
     pasta = Path(a.saida)
     pasta.mkdir(parents=True, exist_ok=True)
-    relato = {"avanco_do_ator_m_s_do_jogo": round(float(ms), 2), "atributo_de_velocidade": velocidade,
+    relato = {"nao_medido": nao_medido, "avanco_do_ator_m_s_do_jogo": round(float(ms), 2), "atributo_de_velocidade": velocidade,
               "palco_s": animacoes["zumbi_palco"]["animation_length"],
               "vivo_s": animacoes["zumbi_vivo"]["animation_length"], "vivo_quadros": [a.de_quadro + i, a.de_quadro + j]}
     (pasta / "minecraft.json").write_text(json.dumps(relato, ensure_ascii=False, indent=1), encoding="utf-8")

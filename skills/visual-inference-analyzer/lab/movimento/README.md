@@ -442,7 +442,7 @@ Vídeo da garagem (sem resposta conhecida; ossos, altura do pé e escorregão me
   rotação da cabeça não é confiável.
 - O BVH não foi aberto em nenhum programa de animação nem em motor de jogo.
 
-## Minecraft Bedrock e Horizon (`minecraft.py`, 01/01) — experimental, não aberto no jogo
+## Minecraft Bedrock e Horizon (`minecraft.py`, 01/01) — experimental
 
 `movimento_limpo.npz → minecraft.py → .mcaddon (Bedrock 1.16 ou mais novo) e .icmod (Inner Core / Horizon)`
 
@@ -463,7 +463,21 @@ câmera parada (0 a 18,2 s); o corte em 15,3 s foi a olho, porque ali ele para d
   linha no terminal. Agora compara com os quadros vizinhos e olha 1 pixel em 4: 2 repetidos; Dark Souls (124 e 102), anime (66) e garagem
   (0) não mudaram. Refeito: VIA confere 94% dos pontos, sobra mediana 0,72 px; nenhuma
   perna cruzada, acordo tela × 3D 0,64. Os pontos da captura são os mesmos, então o mod não mudou.
-- **Aberto:** contato dos pés sai todo "não sei": o detector precisa de textura no piso, e aqui ele é liso e escuro.
+- **Mod aberto no jogo pelo Nyck (01/01), versão 1.0:** pose, braços e ciclo funcionaram. Defeitos vistos ali: ponta da mão azul
+  (recorte da textura), fresta no joelho, joelho esquerdo torto, e `zumbi_vivo` girou sem sair do lugar em 6,5 s.
+  Versão 1.1 trata os quatro; ainda não aberta no jogo. A velocidade (0,14) continua sendo chute.
+- **Contato pelos pixels do sapato** (`contato.passos_por_pixels`): a VIA segue o pé e a câmera sai da grade. Entra
+  sozinho quando o piso não tem textura, ou com `"contato": "pixels"` na tomada. Aqui os passos saíram alternados, e o
+  pé plantado escorrega 0,5 cm por quadro (2,3 antes da correção). Não há anotação à mão para conferir os instantes.
+- **Joelho torto era erro de ponto:** joelhos marcados com 4,6 cm de diferença ao longo da perna e quadris com 1,0 cm.
+  `igualar_joelhos` e `igualar_quadris` tiram só a diferença constante entre os lados. Plantado: 27°/5° → 20°/16°
+  (E/D). Quem manca de verdade com um joelho pouco dobrado sai igualado por engano.
+- **Perna medida pelo pé plantado** (sem trecho parado): no andar sintético 0,90 → 0,84 m (real 0,83) e erro 3D
+  6,6 → 5,6 cm; o passo passa a dobrar uns 4° a menos. Centrar cada joelho na perna foi testado e rejeitado (6,5 cm).
+- **Garagem com contato pelos pixels (experimento, não é o padrão):** o pico da dobra no passo subiu (D: 18° → 61°, E: 32° → 73°),
+  sinal de que o detector antigo prendia pés que andavam. Mas o joelho E plantado fica em 29° e 2 ossos giram mais de 60°.
+- `varios.py`, `pos_processo.py` e `minecraft.py` agora avisam em destaque quando uma conferência não mediu nada (`nao_medido`).
+- Antes disso: contato dos pés sai todo "não sei": o detector precisa de textura no piso, e aqui ele é liso e escuro.
   Sem contato, a correção não prende o pé no chão. O passo também é lento demais para o limite atual por quadro.
 - Duvidoso: joelho esquerdo dobrado uns 25° o tempo todo. No rastreio cru os dois dobram parecido (30° e 25°); a
   correção esticou só o direito (3°), então a diferença entre as pernas pode ser dela, não do ator. A cabeça desce 11° fixos,

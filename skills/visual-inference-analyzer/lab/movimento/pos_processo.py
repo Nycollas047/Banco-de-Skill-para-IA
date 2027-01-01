@@ -96,6 +96,71 @@ def comprimentos(raios, vistos, z, apoio):
     return saida, int(calibra.sum())
 
 
+PERNAS_IGUAIS = 0.03     # metros: diferença entre as pernas plantadas que pode ser só erro do ponto do quadril
+
+
+def pernas_plantadas(raios, vistos, h, z, apoio):
+    """(F, 2) metros do quadril ao tornozelo de cada lado, só com o pé plantado e visto; NaN no resto.
+
+    O pé plantado está no piso, então o raio dele dá a distância sem usar a profundidade do modelo."""
+    saida = np.full((len(z), 2), np.nan)
+    for coluna, l in enumerate(LADOS.values()):
+        sola = raios[:, [l["calcanhar"], l["ponta"]], 1].mean(1)
+        ok = apoio[:, coluna] & (vistos[:, [l["quadril"], l["tornozelo"], l["calcanhar"], l["ponta"]]] > 0).all(1) \
+            & (sola < h - 0.05)
+        pe_z = np.where(ok, (SOLA - h) / np.where(ok, sola - h, -1.0), np.nan)
+        q, t = raios[:, l["quadril"]], raios[:, l["tornozelo"]]
+        d = np.stack((q[:, 0] * z - t[:, 0] * pe_z, (q[:, 1] - h) * z - (t[:, 1] - h) * pe_z, z - pe_z), 1)
+        saida[:, coluna] = np.linalg.norm(d, axis=1)
+    return saida
+
+
+def igualar_quadris(raios, vistos, h, z, apoio):
+    """(raios, metros corrigidos ou None). Tira do ponto do quadril a diferença constante entre as pernas plantadas.
+
+    Com a perna quase reta, 1,5 cm a menos vira 25° de joelho: um pixel de erro num dos quadris entortava um joelho
+    o clipe inteiro. Até PERNAS_IGUAIS a imagem não separa isso de um mancar de verdade, e a escolha é pelas pernas
+    iguais; acima disso nada muda."""
+    d = pernas_plantadas(raios, vistos, h, z, apoio)
+    if (np.isfinite(d).sum(0) < 20).any():
+        return raios, None
+    dif = float(np.nanmedian(d[:, 0]) - np.nanmedian(d[:, 1]))
+    if abs(dif) > PERNAS_IGUAIS:
+        return raios, None
+    raios = np.array(raios, float)
+    raios[:, QUADRIL_E, 1] -= dif / 2 / z
+    raios[:, QUADRIL_D, 1] += dif / 2 / z
+    return raios, dif
+
+
+JOELHOS_IGUAIS = 0.05    # metros: diferença de altura entre os pontos dos dois joelhos que se trata como erro
+
+
+def igualar_joelhos(raios, vistos, h, z, apoio):
+    """(raios, metros corrigidos ou None). Tira a diferença CONSTANTE de posição dos dois joelhos ao longo da perna.
+
+    Um joelho marcado 3 cm mais baixo do que o outro (calça larga) encurta a canela daquele lado na imagem, e o
+    resolvedor a deitava em profundidade para compensar. Só a diferença entre os lados sai, na mediana dos quadros
+    com o pé plantado. Pôr cada joelho no meio da perna foi testado e rejeitado: piorava o andar sintético, porque
+    a perspectiva e a passada já o tiram do meio. Quem manca com um joelho sempre dobrado sai igualado por engano."""
+    d = pernas_plantadas(raios, vistos, h, z, apoio)
+    raios, onde, perna = np.array(raios, float), [], []
+    for coluna, l in enumerate(LADOS.values()):
+        ok = np.isfinite(d[:, coluna]) & (vistos[:, l["joelho"]] > 0)
+        if ok.sum() < 20:
+            return raios, None
+        q, j, t = (raios[:, l[p]] for p in ("quadril", "joelho", "tornozelo"))
+        perna.append(t - q)
+        onde.append(float(np.median((((j - q) * (t - q)).sum(1) / np.maximum(((t - q) ** 2).sum(1), 1e-9))[ok])))
+    dif = onde[0] - onde[1]
+    metros = dif * float(np.nanmedian(d))
+    if abs(metros) > JOELHOS_IGUAIS:
+        return raios, None
+    for l, v, sinal in zip(LADOS.values(), perna, (-0.5, 0.5)):
+        raios[:, l["joelho"]] += sinal * dif * v
+    return raios, metros
+
+
 def trechos_apoiados(apoio, P):
     """[(quadros, índice do ponto que fica preso no piso)] para cada trecho seguido de um pé apoiado."""
     saida = []
@@ -297,7 +362,14 @@ def resolver(raios, vistos, h, fundo_rel, z, apoio, iteracoes=40, ossos=None, pe
     """
     F = len(raios)
     P0 = inicial(raios, fundo_rel, z, h)
+    raios, _ = igualar_quadris(raios, vistos, h, z, apoio)
+    raios, _ = igualar_joelhos(raios, vistos, h, z, apoio)
     L, calibrados = (ossos, 0) if ossos else comprimentos(raios, vistos, z, apoio)
+    plantadas = pernas_plantadas(raios, vistos, h, z, apoio)
+    if not ossos and not calibrados and np.isfinite(plantadas).sum() >= 40:
+        # somar coxa e canela medidas uma a uma estica a perna (o ruído do joelho só soma); a distância
+        # quadril–tornozelo com o pé plantado não passa pelo joelho. Percentil escolhido no andar sintético.
+        L["coxa"] = L["canela"] = float(np.nanpercentile(plantadas, 75)) / 2
     termos = _termos(raios, vistos, h, fundo_rel, z, apoio, L, P0, pe_baixo)
     x, amortece = P0.reshape(-1).copy(), 1.0
     custo = _custo(x, termos)
@@ -433,6 +505,7 @@ def entrada(pasta, pessoa=1, estavel=True):
     pesos = dos_33(peso[..., None])[..., 0]
     return dict(q=q, fps=float(dados["fps"]), raios=dos_33(raios), vistos=pesos, h=float(npz[chave + "altura_camera"]),
                 f_px=f_px, fundo_rel=fundo, z=z, apoio=apoio, mundo=mundo,
+                nao_medido=dados["pessoas"][pessoa - 1].get("nao_medido", ["rodada antiga: não diz o que foi conferido"]),
                 visivel=vis, dentro=dentro, pesos33=peso, pontos_px=npz[chave + "pontos"])
 
 
@@ -460,8 +533,16 @@ def main(argv=None):
                    help="o rastreio cru como antes (corte de confiança em 0,5, sem alisar): só para comparar")
     a = a.parse_args(argv)
     e = entrada(a.rodada, a.pessoa, estavel=not a.sem_estabilidade)
+    for falta in e["nao_medido"]:
+        print(f"ATENÇÃO, sem prova: {falta}")
     quadros, fps, _ = rastreio.ler_video(a.video)
     antes = inicial(e["raios"], e["fundo_rel"], e["z"], e["h"])
+    iguais, desvio = igualar_quadris(e["raios"], e["vistos"], e["h"], e["z"], e["apoio"])
+    _, joelhos = igualar_joelhos(iguais, e["vistos"], e["h"], e["z"], e["apoio"])
+    if joelhos is not None:
+        print(f"pontos dos joelhos diferem {abs(joelhos) * 100:.1f} cm ao longo da perna: tratado como erro do ponto")
+    if desvio is not None:
+        print(f"pernas plantadas diferem {abs(desvio) * 100:.1f} cm: tratado como erro do ponto do quadril")
     depois, ossos, calibrados = resolver(e["raios"], e["vistos"], e["h"], e["fundo_rel"], e["z"], e["apoio"])
     numeros = {n: medir(P, e["raios"], e["vistos"], e["h"], e["apoio"], e["f_px"])
                for n, P in (("antes", antes), ("depois", depois))}
@@ -526,6 +607,7 @@ def main(argv=None):
               f"{giros} ossos girando mais de 60° em um quadro (maior {maior:.0f}°)"
               + ("; com os 30 ossos dos dedos" if dedos_q is not None else ""))
     relatorio = {"ossos_m": ossos, "quadros_de_calibracao": calibrados, "numeros": numeros, "estimativa": True,
+                 "nao_medido": e["nao_medido"], "pernas_igualadas_m": desvio, "joelhos_igualados_m": joelhos,
                  "estabilidade": not a.sem_estabilidade, "junta_quadros_inventados": int(inventado.sum()),
                  "dedos_no_bvh": dobras is not None}
     if dobras is not None:

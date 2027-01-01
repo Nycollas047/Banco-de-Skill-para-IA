@@ -15,6 +15,7 @@ from PIL import Image
 
 import chao
 import confianca
+import testemunha
 from via.analyzers import optical_flow  # o caminho da VIA é incluído por chao
 
 PONTAS = {"pé E": ([29, 31], "perna_esq"), "pé D": ([30, 32], "perna_dir"),
@@ -143,13 +144,70 @@ def superficies_marcadas(especificacao, largura, altura):
             for t in especificacao.get("tomadas", []) for s in t.get("superficies", [])]
 
 
-def estados(quadros, trilhas, membros, medicao=None, superficies=()):
-    """Por trilha: {quadro: {ponta: (estado, superfície ou None)}}. `membros` = confiança por membro (etapa 2)."""
+PASSO, PASSO_PX = 0.004, 0.12    # o sapato anda mais que isto por quadro (em troncos; piso em px): está no passo
+
+
+def passos_por_pixels(quadros, trilha, grades):
+    """{"pé E"|"pé D": (quadros plantados, quadros avaliados)} seguindo os PIXELS do sapato, não os pontos do modelo.
+
+    Para piso liso ou escuro, em que não há textura em volta do pé. O movimento da câmera sai da grade do chão. O
+    fluxo soma quase sem tremer, então distingue um passo lento (0,3 px por quadro) de um pé plantado; os pontos do
+    modelo tremem mais do que isso. Pé que escorrega devagar parece plantado; borrão forte fica sem avaliar.
+    """
+    alto, largo = quadros[0].shape[:2]
+
+    def no_quadro(k):
+        p = trilha[k]["pontos"][[29, 31, 30, 32], :2]
+        return bool((p > 2).all() and (p < (largo - 3, alto - 3)).all())
+    ks = sorted(k for k in trilha if k in grades and no_quadro(k))
+    if len(ks) < 2:
+        return {}
+    pares = testemunha.comparar(quadros, {k: trilha[k]["pontos"][[29, 31, 30, 32], :2] for k in ks}, ks)
+    tronco = confianca._troncos(trilha)
+    saida = {}
+    for nome, colunas in (("pé E", (0, 1)), ("pé D", (2, 3))):
+        anda = {}
+        for a, k in zip(ks, ks[1:]):
+            ok = pares[k]["ok"][list(colunas)]
+            if k != a + 1 or not ok.any():                       # buraco: o pé saiu do quadro
+                continue
+            antes = trilha[a]["pontos"][[29, 31, 30, 32], :2][list(colunas)]
+            volta = grades[k][1] @ np.linalg.inv(grades[a][1])
+            camera = np.array([chao.transferir(volta, p) - p for p in antes])
+            anda[k] = (pares[k]["pixel"][list(colunas)] - camera)[ok].mean(0)
+        plantado, avaliado = set(), set()
+        for k in ks:
+            viz = [anda[j] for j in range(k - 2, k + 3) if j in anda]
+            if len(viz) >= 3:
+                avaliado.add(k)
+                if np.linalg.norm(np.mean(viz, 0)) <= max(PASSO * tronco[k], PASSO_PX):
+                    plantado.add(k)
+        firmes = set()
+        for k in sorted(plantado):                                   # trecho curto demais não é apoio
+            if k - 1 not in plantado:
+                trecho = [k]
+                while trecho[-1] + 1 in plantado:
+                    trecho.append(trecho[-1] + 1)
+                if len(trecho) >= MINIMO_QUADROS:
+                    firmes.update(trecho)
+        saida[nome] = (firmes, avaliado)
+    return saida
+
+
+def estados(quadros, trilhas, membros, medicao=None, superficies=(), por_pixels=False):
+    """Por trilha: {quadro: {ponta: (estado, superfície ou None)}}. `membros` = confiança por membro (etapa 2).
+
+    Pé sem textura no piso em volta na maior parte do clipe é avaliado por `passos_por_pixels`; `por_pixels` pede
+    isso para todos."""
     grades, _, medidas = medicao or ({}, [], {})
     desl = deslocamentos(quadros, trilhas)
     saida = []
     for i, t in enumerate(trilhas):
         firmes = {nome: parados(desl[i], t, nome) for nome in PONTAS}
+        pes = [n for n in ("pé E", "pé D") if por_pixels or len(firmes[n][1]) < len(t) / 2]
+        if pes and grades:
+            pelos_pixels = passos_por_pixels(quadros, t, grades)
+            firmes.update({n: pelos_pixels[n] for n in pes if n in pelos_pixels})
         d = {}
         for k, r in t.items():
             d[k] = {}

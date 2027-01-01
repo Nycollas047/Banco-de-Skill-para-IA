@@ -546,6 +546,32 @@ def calibrar(quadros, trilha, ordem):
     return r
 
 
+def o_que_nao_mediu(pessoa):
+    """Conferências que rodaram e não disseram nada sobre a pessoa. Lista vazia = todas mediram alguma coisa."""
+    linhas, faltou = pessoa["quadros"], []
+    via = pessoa.get("calibragem_via")
+    if not via:
+        faltou.append("VIA: nenhum ponto conferido pelos pixels")
+    elif via["cobertura"] < testemunha.MINIMO_NO_QUADRO:
+        faltou.append(f"VIA: só {via['cobertura']:.0%} dos pontos conferidos")
+    if not pessoa.get("coerencia"):
+        faltou.append("coerência das pernas: não medida")
+    sem = np.mean([all(l.get("contatos", {}).get(f"pé {s}", {}).get("estado", "nao_sei") == "nao_sei" for s in "ED")
+                   for l in linhas]) if linhas else 1.0
+    if sem > 0.5:
+        faltou.append(f"contato dos pés: 'não sei' em {sem:.0%} dos quadros")
+    return faltou
+
+
+def avisar_nao_medido(pessoas):
+    faltas = [(p["id"], f) for p in pessoas for f in p.get("nao_medido", [])]
+    if faltas:
+        print("\n" + "!" * 78 + "\nATENÇÃO: conferência que NÃO mediu nada. O resultado saiu, mas sem esta prova:")
+        for i, f in faltas:
+            print(f"  P{i} · {f}")
+        print("!" * 78)
+
+
 def alinhar_segunda(trilhas, segundas):
     """Põe as pernas da segunda opinião na mesma rotulagem da primeira, senão a troca vira "modelos discordam"."""
     juntas = [j for par in md.PARES_DA_PERNA for j in par]
@@ -919,7 +945,8 @@ def main(argv=None):
     gravar_pontos(Path(a.saida) / "varios_pontos.npz", trilhas, medicao, w, h)
     if not a.sem_maos:
         gravar_maos(Path(a.saida) / "varios_pontos.npz", trilhas, estados, quadros, a.modelos)
-    contatos = contato.estados(quadros, trilhas, estados, medicao, superficies)
+    contatos = contato.estados(quadros, trilhas, estados, medicao, superficies,
+                               any(t.get("contato") == "pixels" for t in especificacao.get("tomadas", [])))
     medicao = (medicao[0], medicao[1], so_o_confiavel(medicao[2], estados))
     for pessoa, por_quadro in zip(pessoas, contatos):
         for linha in pessoa["quadros"]:
@@ -947,6 +974,8 @@ def main(argv=None):
             print(f"cabeça corrigida em profundidade no desenho: mediana {np.median(movidas):.2f} tronco, mais de 0.10 tronco "
                   f"(~5 cm) em {(movidas > 0.10).sum()} de {movidas.size} quadros-pessoa; cabeça para frente/trás "
                   "vista de lado não é medida confiável (as medidas não mudam)")
+    for pessoa in pessoas:
+        pessoa["nao_medido"] = o_que_nao_mediu(pessoa)
     gravar_dados()
     if a.desenho != "palitos":
         montar = (malha.Molde(a.modelos).corpo if a.desenho == "malha"
@@ -964,6 +993,7 @@ def main(argv=None):
     for p in pessoas:
         print(f"  P{p['id']}: q{p['de_q']}-{p['ate_q']} altura {p['altura_px_mediana']} px "
               f"estimado {p['fracao_estimado']:.0%}")
+    avisar_nao_medido(pessoas)
 
 
 if __name__ == "__main__":

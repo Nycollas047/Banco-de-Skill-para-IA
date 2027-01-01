@@ -1804,3 +1804,72 @@ def test_quadros_novos_em_video_escuro_com_pessoa_pequena_e_em_repetido_de_verda
     dobrado = [q for q in escuro for _ in (0, 1)]                      # 60 quadros feitos de 30: metade repete
     assert varios.quadros_novos(dobrado) <= set(range(0, 80, 2))
     assert varios.quadros_novos([fundo] * 20) == {0}
+
+
+def test_igualar_joelhos_tira_o_desvio_de_um_lado_e_nao_mexe_em_quem_esta_certo():
+    import pos_processo as pp
+    e, V = _andar_sintetico(quadros=100)
+    onde = lambda r: pp.igualar_joelhos(r, e["vistos"], e["h"], e["z"], e["apoio"])
+    _, certo = onde(e["raios"])
+    assert abs(certo) < 0.012                                          # pernas iguais: quase nada a tirar
+    torto = e["raios"].copy()
+    torto[:, pp.LADOS["E"]["joelho"], 1] -= 0.03 / V[:, 0, 2]          # joelho esquerdo marcado 3 cm baixo
+    novo, achado = onde(torto)
+    assert abs(achado - certo - 0.03) < 0.01
+    assert abs(onde(novo)[1]) < 1e-3
+    mancando = e["raios"].copy()
+    mancando[:, pp.LADOS["E"]["joelho"], 1] -= 0.10 / V[:, 0, 2]
+    assert onde(mancando)[1] is None                                   # diferença grande não é tratada como erro
+
+
+def test_perna_medida_pelo_pe_plantado_nao_passa_pelo_joelho():
+    import pos_processo as pp
+    e, _ = _andar_sintetico(quadros=100)
+    d = pp.pernas_plantadas(e["raios"], e["vistos"], e["h"], e["z"], e["apoio"])
+    assert abs(np.nanpercentile(d, 75) - 0.83) < 0.03
+    assert np.isnan(d[~e["apoio"]]).all()
+
+
+def test_contato_pelos_pixels_acha_o_passo_lento_em_piso_liso():
+    import contato
+    rng = np.random.default_rng(1)
+    sapato = rng.integers(60, 200, (14, 22)).astype(np.uint8)
+    quadros, trilha, grades = [], {}, {}
+    for k in range(60):
+        anda = 0.5 * np.clip(k - 20, 0, 20)                            # parado, 20 quadros de passo lento, parado
+        q = np.full((240, 320), 50.0)
+        for x in (100.0, 180.0 + anda):                                # E parado; D anda
+            x0, f = int(x), x - int(x)
+            q[150:164, x0:x0 + 22] = sapato * (1 - f) + 50 * f
+            q[150:164, x0 + 1:x0 + 23] = q[150:164, x0 + 1:x0 + 23] + (sapato - 50.0) * f
+        quadros.append(np.repeat(np.clip(q, 0, 255).astype(np.uint8)[..., None], 3, 2))
+        p = np.zeros((33, 3))
+        p[[11, 12]], p[[23, 24]] = (150, 60, 0), (150, 105, 0)
+        p[29, :2], p[31, :2] = (106, 157), (116, 157)
+        p[30, :2], p[32, :2] = (186 + anda, 157), (196 + anda, 157)
+        p[:, :2] += rng.normal(0, 0.7, (33, 2))                        # o modelo treme mais do que o passo anda
+        trilha[k], grades[k] = {"pontos": p}, (None, np.eye(3))
+    r = contato.passos_por_pixels(quadros, trilha, grades)
+    assert len(r["pé E"][0]) > 50
+    assert set(range(3, 18)) <= r["pé D"][0] and set(range(43, 57)) <= r["pé D"][0]
+    assert not r["pé D"][0] & set(range(24, 37))
+
+
+def test_conferencia_que_nao_mediu_nada_e_avisada(capsys):
+    import varios
+    linha = lambda e: {"contatos": {"pé E": {"estado": e}, "pé D": {"estado": e}}}
+    ruim = {"id": 1, "calibragem_via": None, "coerencia": None, "quadros": [linha("nao_sei")] * 10}
+    bom = {"id": 2, "calibragem_via": {"cobertura": 0.9}, "coerencia": {"x": 1}, "quadros": [linha("apoiado")] * 10}
+    ruim["nao_medido"], bom["nao_medido"] = varios.o_que_nao_mediu(ruim), varios.o_que_nao_mediu(bom)
+    assert len(ruim["nao_medido"]) == 3 and bom["nao_medido"] == []
+    varios.avisar_nao_medido([ruim, bom])
+    assert "ATENÇÃO" in capsys.readouterr().out
+
+
+def test_minecraft_ponta_da_mao_e_sola_usam_a_tampa_certa_da_textura():
+    import minecraft as mc
+    for n in ("antebraco_d", "antebraco_e", "canela_d", "canela_e"):
+        u = mc.OSSOS[n][3][0]
+        f = mc.faces(n)["down"]
+        assert min(f["uv"][0], f["uv"][0] + f["uv_size"][0]) == u + 8 and f["uv"][1] == 16      # base do membro inteiro
+        assert mc.faces(n)["north"]["uv"][1] == 26                                               # metade de baixo

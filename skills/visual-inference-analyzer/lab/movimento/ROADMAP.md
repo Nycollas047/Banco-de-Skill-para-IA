@@ -294,9 +294,9 @@ gravar a tela e extrair de novo para comparar (o ciclo previsto na fase 6).
 
 Lições do vídeo do zumbi para a captura, em ordem:
 
-1. Contato dos pés em piso liso: usar o movimento da grade quando não houver textura, e velocidade em janela de tempo.
-2. Programa deve parar ou avisar alto quando VIA, coerência ou contato não medem nada (hoje é uma linha no terminal).
-3. Assimetria dos joelhos criada pela correção.
+1. Feito: contato dos pés pelos pixels do sapato. Falta conferir contra anotação à mão e decidir se vira padrão na garagem.
+2. Feito: aviso em destaque quando VIA, coerência ou contato não medem nada.
+3. Feito: assimetria dos joelhos (era ponto marcado fora do lugar).
 4. Achar sozinho o trecho de atuação (hoje o fim do trecho foi decidido a olho).
 5. Zumbi como segundo perfil de estudo: assimetria, balanço do tronco e mão pendurada no descritor.
 
