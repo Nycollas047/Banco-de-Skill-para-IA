@@ -379,7 +379,7 @@ dedos; as proporções "anime" e "cartoon" são escolhas de desenho; rotação v
 
 ## Anime (etapa 8c, 31/12) — experimental
 
-`python gabarito.py tomadas/anime_amv.json VIDEO --saida PASTA --modelos modelos` compara o rastreio com juntas
+`python conferir_marcas.py tomadas/anime_amv.json VIDEO --saida PASTA --modelos modelos` compara o rastreio com juntas
 marcadas à mão, em três trechos de um AMV (7 quadros, 48 marcas do assistente, erro de marcação de uns 10 px,
 feitas depois de ver o esqueleto em miniatura).
 

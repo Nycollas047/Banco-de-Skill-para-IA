@@ -271,7 +271,7 @@ posição no espaço (pulo), e o anime.
 
 ## Anime (etapa 8c, 31/12)
 
-Primeira versão: `gabarito.py` e `tomadas/anime_amv.json` (números no README). Falta: avaliação do Nyck, inclinação
+Primeira versão: `conferir_marcas.py` e `tomadas/anime_amv.json` (números no README). Falta: avaliação do Nyck, inclinação
 da câmera, mais trechos e o caso do corte que a varredura não vê.
 
 ## Próximas etapas

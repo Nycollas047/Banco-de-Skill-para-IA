@@ -1308,8 +1308,8 @@ def test_boneco_padrao_nao_estica_e_o_bvh_volta_igual(molde, tmp_path):
     assert np.allclose(lidos[2], [es._C @ p[n] * es.METROS_POR_UNIDADE * 100 for n in nomes], atol=0.01)
 
 
-def test_gabarito_conta_acerto_troca_de_lado_e_aceita_qualquer_lado_quando_nao_se_sabe():
-    import gabarito as gb
+def test_marcas_conta_acerto_troca_de_lado_e_aceita_qualquer_lado_quando_nao_se_sabe():
+    import conferir_marcas as gb
     pontos = np.zeros((33, 2))
     pontos[11], pontos[12] = (100, 100), (200, 100)
     com_lado = gb.errar(pontos, {"11": (198, 100)}, ref=50, lados=True)
