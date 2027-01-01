@@ -3,6 +3,17 @@
 Tudo o que foi medido, tentado e corrigido até 01/01/2027. Nomes de arquivos de estudos antigos estão agora em `legado/`.
 Comandos que aparecem aqui podem ter mudado: o jeito atual é o [COMO-USAR.md](COMO-USAR.md).
 
+## Mãos, pedido em palavras e o mod que deu errado (01/01/2027)
+
+- **Mod 1.6 no jogo do Nyck: deu errado.** As animações estavam lá, mas ele teve de desinstalar o jogo. Causa não apurada.
+- **O Gemini não conseguiu** criar, editar, orientar nem montar a árvore a partir do mod. Motivo provável, visto no arquivo: animação de 930 KB numa
+  linha só, uma chave por quadro, sem clipe editável, sem menu e sem guia. Agora: `pedir`, `mudar`, `kit`, e a animação sai só com as chaves que fazem
+  falta, um canal por linha.
+- **Mãos:** na mão do manequim, 111 de 120 leituras deram a pose certa entre 5 (aberta, punho, apontar, garra, dois dedos), girada até 35°. No vídeo da mão do Nyck
+  (220 quadros) a dobra de cada dedo, a virada e a pinça batem a olho. O modelo de pontos lê mão reta com dedos 10 a 25% fechados; desconta-se 12%.
+- Meia dobra é lida pior que dedo todo aberto ou fechado. Polegar quase fechado lê fechado. Mão de costas vale menos.
+- Bug antigo: clipe de corpo com rosto medido saía com o nome "rosto_expr_…". Corrigido, com teste.
+
 ## Caça aos bugs e conector (01/01/2027)
 
 Entradas ruins em todos os comandos e leitura do código. Corrigido, cada um com teste:

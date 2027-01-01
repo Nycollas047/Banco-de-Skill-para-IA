@@ -297,6 +297,59 @@ def animacao(rot, desl, fps, ciclo=True, piscada=None, tempo=None, rosto=None):
     return {"loop": ciclo, "anim_time_update": tempo or "query.anim_time + query.delta_time * variable.via_ritmo", "animation_length": round(F / fps, 4), "bones": ossos}
 
 
+FOLGA_DA_CHAVE = {"rotation": 0.6, "position": 0.03, "scale": 0.02}        # graus e pixels de bloco: abaixo do que se vê
+
+
+def enxugar(anim):
+    """A mesma animação só com as chaves que fazem falta (o jogo liga uma à outra em reta). Com uma chave por quadro o arquivo passava de
+    900 KB numa linha só, e nenhuma pessoa nem modelo conseguia editar."""
+    ossos = {}
+    for n, canais in anim["bones"].items():
+        ossos[n] = {}
+        for canal, valor in canais.items():
+            if not isinstance(valor, dict):
+                ossos[n][canal] = valor
+                continue
+            ts, y = np.array([float(t) for t in valor]), np.array(list(valor.values()), float)
+            fica, pilha = {0, len(ts) - 1}, [(0, len(ts) - 1)]
+            while pilha:
+                a, b = pilha.pop()
+                if b - a < 2:
+                    continue
+                w = ((ts[a:b + 1] - ts[a]) / (ts[b] - ts[a]))[:, None]
+                erro = np.abs(y[a:b + 1] - (y[a] * (1 - w) + y[b] * w)).max(1)
+                k = a + int(erro.argmax())
+                if erro.max() > FOLGA_DA_CHAVE[canal]:
+                    fica.add(k)
+                    pilha += [(a, k), (k, b)]
+            chaves = list(valor)
+            ossos[n][canal] = {chaves[k]: valor[chaves[k]] for k in sorted(fica)}
+    return {**anim, "bones": ossos}
+
+
+def por_quadro(anim, fps=24):
+    """A volta de `enxugar`: todos os canais com chave nos mesmos instantes, para reler e desenhar."""
+    dura = anim["animation_length"]
+    t = np.linspace(0, dura, max(2, int(round(dura * fps)) + 1))
+    def encher(valor):
+        if not isinstance(valor, dict):
+            return valor
+        ts, y = np.array([float(x) for x in valor]), np.array(list(valor.values()), float)
+        return {f"{x:.4f}": [float(np.interp(x, ts, y[:, i])) for i in range(y.shape[1])] for x in t}
+    return {**anim, "bones": {n: {c: encher(v) for c, v in canais.items()} for n, canais in anim["bones"].items()}}
+
+
+def texto_das_animacoes(animacoes):
+    """JSON com um canal de osso por linha: dá para achar e mudar com a mão."""
+    d = lambda x: json.dumps(x, ensure_ascii=False)
+    partes = []
+    for nome, a in animacoes.items():
+        cab = "".join(f"   {d(k)}: {d(v)},\n" for k, v in a.items() if k != "bones")
+        ossos = ",\n".join(f"    {d(n)}: {{" + ",\n     ".join(f"{d(c)}: {d(v)}" for c, v in canais.items()) + "}" for n, canais in a["bones"].items())
+        partes.append(f"  {d(nome)}: {{\n{cab}   \"bones\": {{\n{ossos}\n   }}\n  }}")
+    return '{\n "format_version": "1.8.0",\n "animations": {\n' + ",\n".join(partes) + "\n }\n}\n"
+
+
 def ler_animacao(anim):
     """Relê a animação do arquivo: [({osso: rotação global}, deslocamento)] por quadro-chave."""
     tempos = list(anim["bones"]["raiz"]["position"])
@@ -518,7 +571,7 @@ def arquivos(animacoes, velocidade, titulo, semente, piscadas=(), controles_pron
             partes[n] = tuple(a)
     rec = {"manifest.json": j(_manifesto(titulo, "Movimento extraído de vídeo (recursos)", "resources", semente)),
            "models/entity/via_zumbi.geo.json": j(geometria()),
-           "animations/via_zumbi.animation.json": json.dumps({"format_version": "1.8.0", "animations": todas}, separators=(",", ":")),
+           "animations/via_zumbi.animation.json": texto_das_animacoes({n: enxugar(x) for n, x in todas.items()}),
            "render_controllers/via_zumbi.render_controllers.json": j({"format_version": "1.8.0", "render_controllers": {
                "controller.render.via_zumbi": {"geometry": "Geometry.default", "materials": [{"*": "Material.default"}],
                                                "textures": ["Texture.default"]},

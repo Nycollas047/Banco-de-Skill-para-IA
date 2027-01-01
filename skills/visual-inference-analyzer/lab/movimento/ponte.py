@@ -32,11 +32,13 @@ RECURSOS = [
     ("rosto de gente", "rosto", "experimental", "manequim com resposta conhecida: boca 0,98, sobrancelha 0,6", "pessoa real com instante neutro e boa luz"),
     ("corpo de blocos", "blocos --parte corpo", "experimental", "4 vídeos de um só personagem e pose sintética recuperada", "outro personagem; perna vista de frente"),
     ("rosto de blocos", "blocos --parte rosto", "experimental", "resposta conhecida no próprio boneco e 1 vídeo", "outro personagem e outra pele"),
+    ("mãos e dedos", "mao, extrair --maos", "experimental", "manequim: 111 de 120 poses certas; 1 vídeo real conferido a olho", "outra pessoa; mão de costas; gabarito"),
+    ("pedido em palavras", "pedir, mudar, kit", "testado", "testes do menu inteiro e do kit fora do repositório", "um modelo menos capaz usando de verdade"),
     ("ações ao mesmo tempo", "receita no banco", "experimental", "medidas de colisão e de pé; conferido a olho", "gesto disparado pelo jogo"),
     ("medidas do clipe", "medir, distancia", "testado", "testes com resposta conhecida", "comparar com movimento medido fora daqui"),
     ("câmera de cima", "ver --camera", "testado", "testes de geometria; câmera medida num jogo", "personagem perto da câmera"),
     ("agente revisor", "revisar, apurar", "experimental", "acha bem, dosa mal a correção", "ele dizer onde a mão está e o código achar o ângulo"),
-    ("mod do Minecraft", "montar", "experimental", "versões até 1.2 abertas no jogo pelo Nyck", "abrir a 1.6: rosto em segunda geometria e porta"),
+    ("mod do Minecraft", "montar", "experimental", "a 1.2 funcionou no jogo; a 1.6 DEU ERRADO no jogo do Nyck (01/01), causa não apurada", "saber o que aconteceu; testar num mundo novo, um mob por vez"),
 ]
 
 

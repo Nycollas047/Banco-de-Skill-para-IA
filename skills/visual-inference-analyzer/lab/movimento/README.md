@@ -34,6 +34,8 @@ decisões, por data: [HISTORICO.md](HISTORICO.md). Licenças: [LICENCAS.md](LICE
 | Medidas de um clipe | `fisica.py` |
 | Câmera do jogo | `camera_jogo.py` |
 | Ver direção e giro | `esfera.py` (mão ou tronco filmados), `ver --esfera` (osso de um clipe) |
+| Pedido em palavras e kit | `pedido.py`, explicado em [KIT.md](KIT.md): o modelo escolhe, o programa faz as contas |
+| Mãos | `maos.py` (números ↔ 21 pontos, mão do manequim), `dedos.py` (acha as mãos no corpo) |
 | Conector com a VIA normal | `ponte.py`, explicado em [CONECTORES.md](CONECTORES.md): **o agente começa por ali** |
 | Personagem de blocos | `blocos.py` (corpo: desenha o boneco e ajusta até coincidir), `rosto_blocos.py` (rosto: desentorta o quadrado e mede) |
 | Rosto | `rosto.py` (pontos), `malha_fina.py` (pálpebra, lábio e íris), `expressao.py` (pontos → curvas), `face3d.py` (manequim) |

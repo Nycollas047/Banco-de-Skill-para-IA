@@ -5,6 +5,7 @@ Eles conferem a conta e o desenho. NÃO dizem se o rastreio acerta em vídeo rea
 """
 import shutil
 import sys
+import functools
 from pathlib import Path
 
 import numpy as np
@@ -2711,3 +2712,211 @@ def test_a_via_normal_nao_conhece_o_laboratorio():
     guias = [f for f in (via / "references").rglob("*.md") if "historico" not in f.parts]           # o histórico só conta o que houve
     for f in [via / "SKILL.md", *(via / "scripts").rglob("*.py"), *guias]:
         assert "lab/movimento" not in f.read_text(encoding="utf-8") and "via_mov" not in f.read_text(encoding="utf-8"), f
+
+
+# ---------------------------------------------------------------- mãos
+
+def test_mao_desenho_e_leitura_se_desfazem():
+    """Os 21 pontos desenhados a partir dos números devolvem os mesmos números, nas duas mãos e em qualquer posição."""
+    import clipe as cl
+    import maos
+    import minecraft as mc
+    rng, polegar = np.random.default_rng(0), []
+    for k in range(60):
+        l, v = "de"[k % 2], np.zeros(len(cl.CURVAS))
+        x = {n: rng.uniform(0.15, 1) for n in maos.NOMES}
+        for n, a in x.items():
+            v[cl.COLUNA[f"mao_{l}", n]] = a
+        lido = maos.ler(maos.esqueleto(v, l) @ mc.de_euler(rng.uniform(-90, 90, 3)).T * rng.uniform(0.05, 300))
+        for n, a in x.items():
+            if n == "polegar":
+                polegar.append(abs(lido[n] - a))
+            else:
+                assert abs(lido[n] - a) < 0.12, (n, a, lido[n])
+    assert np.mean(polegar) < 0.12                              # quase fechado, a distância já não muda e ele lê 1
+
+
+def test_punho_vai_e_volta_e_dobra_para_a_palma():
+    import maos
+    rng, base = np.random.default_rng(1), maos.vista(20, 10, 5)
+    for _ in range(100):
+        c = dict(dobra=rng.uniform(-75, 75), desvia=rng.uniform(-35, 30), gira=rng.uniform(-170, 170))
+        lido = maos.punho(base @ maos.eixos_do_punho(c), base)
+        assert all(abs(lido[a] - c[a]) < 1e-6 for a in c)
+    assert (maos.eixos_do_punho({"dobra": 40}) @ (0, 1, 0))[2] > 0.6           # Z sai da palma
+    assert (maos.eixos_do_punho({"desvia": 20}) @ (0, 1, 0))[0] > 0.3          # X é o lado do polegar
+
+
+@pytest.mark.skipif(not (Path(__file__).parent.parent / "modelos" / "hand_landmark_full.tflite").is_file(), reason="modelo não baixado")
+def test_mao_resposta_conhecida_no_manequim():
+    """A mão do manequim em seis poses, de vários ângulos: o leitor de vídeo tem de dizer qual é."""
+    import clipe as cl
+    import maos
+    import medidas as md
+    import rastreio
+    m = rastreio.Modelo("mao", Path(__file__).parent.parent / "modelos")
+    def pose(*x, garra=0.0):
+        v = np.zeros(len(cl.CURVAS))
+        for n, a in zip(maos.NOMES, x):
+            v[cl.COLUNA["mao_d", n]] = a
+        v[cl.COLUNA["mao_d", "garra"]] = garra
+        return v
+    poses = [pose(0, 0, 0, 0, 0), pose(1, 1, 1, 1, 1), pose(.8, 0, 1, 1, 1), pose(.3, .6, .6, .6, .6, garra=1), pose(.9, 0, 0, 1, 1)]
+    certo, rng = 0, np.random.default_rng(5)
+    for _ in range(6):
+        for i, v in enumerate(poses):
+            im = maos.desenhar(v, "d", maos.vista(rng.uniform(-30, 30), rng.uniform(-15, 15), rng.uniform(-25, 25)), (448, 448))
+            r = m.rodar(im, (224, 224), 448, 0)
+            r = m.rodar(im, *m.proxima_regiao(r))
+            x = maos.ler(md.alinhar_no_plano(r["mundo"], r["pontos"]), maos.FOLGA)
+            certo += int(np.argmin([sum(abs(x[n] - w[cl.COLUNA["mao_d", n]]) for n in maos.NOMES) for w in poses])) == i
+    assert certo >= 25, certo                                                   # de 30
+
+
+def test_gesto_de_mao_entra_como_camada_nos_dois_lados():
+    import camadas
+    import clipe as cl
+    import via_mov
+    banco = via_mov.abrir_banco([])
+    for l in "de":
+        c = camadas.compor({"nome": "x", "descricao": "d", "serve_para": ["x"], "base": "andar_normal", "voltas": 2,
+                            "camadas": [{"gesto": "mao_punho", "em_s": 0.5, "lado": l}]}, banco)
+        v = cl.avaliar(c, 0.9)[0]
+        outro = "e" if l == "d" else "d"
+        assert v[cl.COLUNA[f"mao_{l}", "medio"]] > 0.9 and v[cl.COLUNA[f"mao_{outro}", "medio"]] == 0
+        assert cl.tem_mao(c) == [l]
+
+
+# ---------------------------------------------------------------- pedido em palavras
+
+@functools.lru_cache
+def _banco():
+    import via_mov
+    return via_mov.abrir_banco([])
+
+
+def test_pedido_vira_arvore_valida_e_recibo():
+    import arvore
+    import clipe as cl
+    import pedido
+    banco = _banco()
+    for p in pedido.EXEMPLOS.values():
+        pers, clipes, recibo = pedido.atender(p, banco)
+        assert not arvore.conferir(pers, {**banco, **clipes}) and all(not cl.conferir(c) for c in clipes.values())
+        assert len(recibo) >= len(clipes) and all(len(c["poses"]) < 60 for c in clipes.values())
+    assert arvore.decidir(pers["arvore"], {"vida": 0, "morto": 1})[0]["clipe"].endswith("morrendo")
+    assert arvore.decidir(pers["arvore"], {"andando": 1, "velocidade": 0.5})[0]["clipe"].endswith("andando")
+    assert arvore.decidir(pers["arvore"], {})[0]["clipe"].endswith("parado")
+
+
+@pytest.mark.parametrize("s, acao, clipe", [("andando", "andar", "andar_normal"), ("andando", "Zumbí", "andar_arrastado"), ("Atacar", "um SOCO bem dado", "golpe_soco"),
+                                            ("morte", "morrer", "cair_de_joelhos"), ("correndo", "corrida", "correr"), ("parado", "vigiar", "parado_atento"), ("andar", "andar_arrastado", "andar_arrastado")])
+def test_pedido_entende_jeitos_de_falar(s, acao, clipe):
+    import pedido
+    _, _, recibo = pedido.atender({"nome": "x", "quando": {s: acao}}, _banco())
+    assert any(f"virou o clipe {clipe}" in r for r in recibo), recibo
+
+
+@pytest.mark.parametrize("p, diz", [({}, "quando"), ({"nome": "x", "quando": {}}, "quando"), ({"quando": {"parado": "respirar"}}, "nome"),
+                                    ({"nome": "x", "quando": {"voando": "andar"}}, "andando"), ({"nome": "x", "quando": {"andando": "golpe_soco"}}, "sair do lugar"),
+                                    ({"nome": "x", "quando": {"andando": "xyzw"}}, "andar_normal"), ({"nome": "x", "quando": {"andando": {"rosto": "raiva"}}}, "ação"),
+                                    ({"nome": "x", "quando": {"andando": {"acao": "andar", "rosto": "roxo"}}}, "raiva"), ({"nome": "x", "quando": {"andando": {"acao": "andar", "angulo": 3}}}, "os campos são"),
+                                    ({"nome": "x", "quando": {"andando": {"acao": "andar", "mude": ["orelha mais alta"]}}}, "braco"), ([1], "pedido")])
+def test_pedido_errado_ensina_o_certo(p, diz):
+    import pedido
+    with pytest.raises(pedido.NaoEntendi) as e:
+        pedido.atender(p, _banco())
+    assert diz in str(e.value)
+
+
+def test_pedido_conta_todos_os_erros_de_uma_vez():
+    import pedido
+    with pytest.raises(pedido.NaoEntendi) as e:
+        pedido.atender({"nome": "x", "quando": {"andando": "xyzw", "atacando": {"acao": "soco", "mao": "pe"}}}, _banco())
+    assert "andando" in str(e.value) and "atacando, mao" in str(e.value)
+
+
+@pytest.mark.parametrize("frase, junta, angulo, sinal", [("braço direito mais alto", "braco_d", "frente", 1), ("Braços mais abertos", "braco_e", "abre", 1), ("joelhos mais dobrados", "joelho_d", "dobra", 1),
+                                                         ("cabeça mais para a esquerda", "cabeca", "gira", 1), ("tronco mais curvado", "coluna", "inclina", 1), ("mão esquerda mais fechada", "mao_e", "medio", 1),
+                                                         ("braço esquerdo mais baixo", "braco_e", "frente", -1), ("mãos mais fechadas", "mao_d", "anelar", 1), ("boca mais aberta", "boca", "abre", 1)])
+def test_mudar_com_palavras_mexe_na_junta_certa(frase, junta, angulo, sinal):
+    import clipe as cl
+    import pedido
+    antes = _banco()["andar_normal"]
+    depois, feito = pedido.mudar(antes, [frase])
+    t = np.linspace(0, antes["duracao_s"], 20)
+    d = cl.avaliar(depois, t) - cl.avaliar(antes, t)
+    assert np.median(d[:, cl.COLUNA[junta, angulo]]) * sinal > 0.05 and feito and not cl.conferir(depois)
+    if junta.startswith("braco_d"):
+        assert abs(d[:, cl.COLUNA["braco_e", "frente"]]).max() < 6
+
+
+def test_mudar_tamanho_momento_e_ritmo():
+    import clipe as cl
+    import pedido
+    c, i = _banco()["golpe_soco"], cl.COLUNA["cabeca", "inclina"]
+    dif = lambda f: cl.avaliar(pedido.mudar(c, f)[0], [0.0, c["duracao_s"]])[:, i] - cl.avaliar(c, [0.0, c["duracao_s"]])[:, i]
+    assert abs(dif("cabeça mais baixa no fim")[0]) < 2 < 12 < dif("cabeça mais baixa no fim")[1]
+    assert dif("cabeça um pouco mais baixa")[0] < dif("cabeça muito mais baixa")[0]
+    assert pedido.mudar(c, "mais lento")[0]["duracao_s"] > c["duracao_s"] * 1.2 and pedido.mudar(c, "mais rápido")[0]["duracao_s"] < c["duracao_s"] * 0.85
+    with pytest.raises(pedido.NaoEntendi):
+        pedido.mudar(c, "braço menos alto")
+
+
+def test_menu_so_oferece_o_que_o_programa_aceita():
+    """Toda palavra do menu tem de funcionar: é a única coisa que o outro modelo vai ler."""
+    import pedido
+    banco = _banco()
+    for s, (_, tipo) in pedido.SITUACOES.items():
+        for n, c in banco.items():
+            if not n.startswith(("rosto_", "mao_")) and pedido.serve(c, tipo) and not c.get("composto"):
+                assert pedido.achar_clipe(n, tipo, banco, s)[0] == n
+    texto = pedido.menu(banco)
+    for frase in ("braço direito um pouco mais alto", "joelhos mais dobrados no fim", "cabeça mais para a esquerda", "mais lento"):
+        assert frase in texto and pedido.mudar(banco["andar_normal"], frase)[1]
+    for g in {*pedido.ROSTOS.values(), *pedido.MAOS.values()} - {None}:
+        assert g in banco
+
+
+def test_kit_roda_sozinho_fora_do_repositorio(tmp_path):
+    """Como o outro modelo vai receber: zip aberto numa pasta qualquer, sem o resto do laboratório e sem os modelos baixados."""
+    import subprocess
+    import sys
+    import zipfile
+    import pedido
+    with zipfile.ZipFile(pedido.kit(tmp_path, _banco())) as z:
+        z.extractall(tmp_path)
+    k = tmp_path / "kit_via_movimento"
+    r = subprocess.run([sys.executable, "-I", "-c", "import sys,runpy;sys.path.insert(0,'.');sys.argv=['via_mov.py','pedir','../exemplos/guarda.json','--saida','../saida','--mod'];"
+                        "runpy.run_path('via_mov.py',run_name='__main__')"], cwd=k / "programa", capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr[-800:]
+    assert (k / "saida" / "RECIBO.md").is_file() and (k / "saida" / "guarda.icmod").is_file() and "golpe_soco" in r.stdout
+    assert {p.name for p in k.iterdir()} >= {"LEIA-PRIMEIRO.md", "MENU.md", "PROMPT-PARA-COLAR.md", "exemplos", "programa"}
+
+
+def test_animacao_enxuta_e_a_mesma_e_cabe_na_mao():
+    import json
+    import clipe as cl
+    import minecraft as mc
+    c = _banco()["correr"]
+    F = 48
+    poses = [cl.para_rotacoes(x) for x in cl.avaliar(c, np.arange(F) * c["duracao_s"] / F)]
+    cheia = mc.animacao([r for r, _ in poses], np.array([d for _, d in poses]), F / c["duracao_s"])
+    magra = mc.enxugar(cheia)
+    texto = mc.texto_das_animacoes({"animation.via.x": magra})
+    assert json.loads(texto)["animations"]["animation.via.x"]["bones"].keys() == cheia["bones"].keys()
+    assert len(texto) < 0.6 * len(json.dumps(cheia)) and max(map(len, texto.splitlines())) < 4000
+    a, b = mc.por_quadro(cheia, 30), mc.por_quadro(magra, 30)
+    for n, canais in a["bones"].items():
+        for canal, v in canais.items():
+            assert np.abs(np.array(list(v.values())) - np.array(list(b["bones"][n][canal].values()))).max() < 1.0, (n, canal)
+
+
+def test_captura_guarda_o_nome_pedido(tmp_path):
+    """O laço das medidas de rosto reaproveitava a variável `nome`, e o clipe saía chamado "rosto_expr_..."."""
+    import clipe as cl
+    F = 24
+    pontos = np.repeat(_pose_em_pe()[None] / 100.0, F, 0)
+    np.savez(tmp_path / "c.npz", pontos33=pontos, pesos=np.ones((F, 33)), fps=24.0, **{"rosto_expr_boca.abre": np.full(F, 0.4)})
+    c, _, _ = cl.de_captura(np.load(tmp_path / "c.npz"), "meu_nome", "d", ["x"])
+    assert c["nome"] == "meu_nome" and c["poses"][0]["boca"]["abre"] > 0.3

@@ -34,6 +34,30 @@ expressão sai pela metade. Para pôr no corpo, use o clipe como `gesto` numa re
 ([GUIA-DE-MOVIMENTO.md](GUIA-DE-MOVIMENTO.md)). Confie nesta ordem: boca abrir, pálpebras, olhar, sorriso, dentes,
 sobrancelhas. Nariz, olho arregalado e o meio da sobrancelha só existem à mão.
 
+### Mãos e dedos
+
+```
+python via_mov.py mao VIDEO --ate 7 --neutro 1.5 --nome pinca --serve mao,pegar --descricao "..." --banco meu_banco
+python via_mov.py extrair VIDEO ... --maos            # corpo inteiro, lendo também os dedos
+```
+
+- De perto, com a mão inteira no quadro. `--neutro` é um instante com a palma virada para a câmera.
+- Cada dedo é um número: 0 esticado, 1 fechado. `garra` fecha só a ponta; `punho` tem `dobra`, `desvia` e `gira` em graus.
+- Prontos no banco: `mao_punho`, `mao_aberta`, `mao_aponta`, `mao_agarra`, `mao_garra`, `mao_acena`. Entram como gesto numa receita.
+- Dedo apontado para a câmera e mão de costas saem menos certos. No `--maos`, só os dedos: o punho precisa da mão de perto.
+- No Minecraft os dedos não aparecem: o boneco de blocos não os tem.
+
+### Sem escrever ângulo nenhum: `pedir` e `mudar`
+
+```
+python via_mov.py menu                                                   # as palavras que servem
+python via_mov.py pedir pedido.json --saida S                            # escolhe, ajusta, monta a árvore; sai RECIBO.md e o vídeo
+python via_mov.py mudar andar_normal "braços mais altos" "mais lento" --saida S
+python via_mov.py kit --saida S                                          # zip para outro modelo (Gemini, por exemplo)
+```
+
+É o caminho indicado para modelo que se perde com ângulos. O guia dele é o `KIT.md`.
+
 ### O vídeo é de um personagem de blocos
 
 `extrair` e `rosto` só enxergam gente. Para zumbi, Steve e parecidos:

@@ -23,7 +23,7 @@ def ler(caminho):
     """{nome da animação: animação} do pacote de recursos."""
     with zipfile.ZipFile(caminho) as z:
         nome = next(n for n in z.namelist() if n.endswith("via_zumbi.animation.json"))
-        return {k: v for k, v in json.loads(z.read(nome))["animations"].items() if "raiz" in v["bones"]}
+        return {k: mc.por_quadro(v) for k, v in json.loads(z.read(nome))["animations"].items() if "raiz" in v["bones"]}
 
 
 def desenhar(pose, piscada=0.0, yaw=0.0, tamanho=(240, 400), escala=10.0, olhar=(0.0, 0.0), cores=None,

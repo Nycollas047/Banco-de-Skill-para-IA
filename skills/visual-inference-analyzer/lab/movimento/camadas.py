@@ -109,7 +109,7 @@ def compor(receita, banco, desviar=True):
     camadas = []
     for c in receita["camadas"]:
         g = banco[c["gesto"]]
-        if c.get("lado") and not any(f"braco_{c['lado']}" in p for p in g["poses"]):
+        if c.get("lado") and not any(j.endswith(f"_{c['lado']}") for p in g["poses"] for j in p):
             g = cl.espelhar(g)
         partes = c.get("partes") or sorted({j for p in g["poses"] for j, a in p.items() if j != "t" and any(a.values())})
         bracos = [p[-1] for p in partes if p.startswith("braco")]
@@ -162,7 +162,7 @@ def compor(receita, banco, desviar=True):
                 elif j in ("cotovelo", "joelho"):
                     n = f"{'antebraco' if j == 'cotovelo' else 'canela'}_{l}"
                     L[n] = esqueleto._slerp(L[n], lg(n), w)
-                else:                                               # boca, olhos
+                else:                                               # boca, olhos, dedos, punho
                     for a in cl.LIMITES[j]:
                         i = cl.COLUNA[p, a]
                         outras[k, i] += w * (vg[i] - outras[k, i])
@@ -181,7 +181,7 @@ def compor(receita, banco, desviar=True):
         poses.append(globais())
     v = cl.de_rotacoes(poses)
     for (j, a), i in cl.COLUNA.items():
-        if j.split("_")[0] in cl.SEM_GRAUS:
+        if j.split("_")[0] in cl.SEM_GRAUS | cl.MAOS:
             v[:, i] = outras[:, i]
         v[:, i] = np.clip(v[:, i], *cl.LIMITES[j.split("_")[0]][a])
     if receita.get("respira_por_min"):                              # número inteiro de respirações: o ciclo fecha

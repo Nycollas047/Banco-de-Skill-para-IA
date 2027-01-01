@@ -19,7 +19,8 @@ Objetivo: extrair movimento de vídeo para animar e dar comportamento a bonecos 
 
 | Prioridade | O que | Por quê |
 | --- | --- | --- |
-| P0 | abrir o mod 1.6 no jogo | o rosto novo e a porta só foram vistos na prévia |
+| P0 | descobrir o que o mod 1.6 fez no jogo | deu errado com o Nyck em 01/01 e ele teve de desinstalar o jogo; até saber, não entregar mod novo sem ele pedir |
+| P0 | ver um modelo menos capaz usar o kit | o Gemini não conseguiu com o mod pronto; `pedir` foi feito para isso e ainda não foi visto com ele |
 | P0 | um vídeo com gabarito (movimento medido por outro programa ou captura pronta com licença livre) | sem ele não há erro em graus, só "parece certo"; é o que falta para dizer "validado" |
 | P1 | juntar duas câmeras, de frente e de lado, do mesmo movimento | cada vista é cega para metade dos ângulos; junta, uma cobre a outra |
 | P1 | rastrear blocos mais depressa (meio segundo por quadro hoje) | 10 s de vídeo levam 2 minutos |
@@ -39,5 +40,5 @@ Objetivo: extrair movimento de vídeo para animar e dar comportamento a bonecos 
 3. Câmera de cima: câmera do Reloaded medida (22° a 43°, por mapa); falta testar captura entre 30° e 60° e com câmera próxima.
 3. Mais clipes no banco: pular, girar no lugar, subir, sentar, susto.
 4. Exportar para outros motores (BVH ou glTF a partir do clipe).
-5. **Próxima: mãos e dedos no clipe**, pelo mesmo caminho do rosto (a esfera já mede a direção da palma); depois pés e coluna dobrável no rig.
+5. Mãos e dedos no clipe: feito, experimental. Depois: pés, coluna dobrável e um boneco com dedos para onde o jogo aceitar.
 6. Entrar no pacote da VIA: só com testes aprovados e OK do Nyck.

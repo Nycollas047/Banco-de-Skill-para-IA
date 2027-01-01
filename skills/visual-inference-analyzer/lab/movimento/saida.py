@@ -1,4 +1,5 @@
 """Desenha o resultado: vídeo de análise, folha de quadros e dados. Só Pillow e FFmpeg."""
+import shutil
 import subprocess
 
 import numpy as np
@@ -103,6 +104,13 @@ def original(quadro, resultado, ligacoes, caixa, tamanho=(720, 520)):
 def gravar_video(caminho, desenhar, total, fps):
     """Grava no tamanho do primeiro quadro desenhado (em pé ou deitado; lados pares)."""
     primeiro = desenhar(0)
+    if not shutil.which("ffmpeg"):                                    # sem FFmpeg sai um GIF, mais pesado e com menos quadros
+        passo = max(1, round(fps / 12))
+        quadros = [desenhar(k).convert("P", palette=Image.ADAPTIVE) for k in range(0, total, passo)]
+        gif = str(caminho).rsplit(".", 1)[0] + ".gif"
+        quadros[0].save(gif, save_all=True, append_images=quadros[1:], duration=int(1000 * passo / fps), loop=0)
+        print(f"sem FFmpeg nesta máquina: a prévia saiu em {gif}")
+        return
     proc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
                              "-s", f"{primeiro.width}x{primeiro.height}", "-r", f"{fps:.6f}", "-i", "-",
                              "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "23", str(caminho)],

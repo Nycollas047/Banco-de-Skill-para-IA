@@ -22,7 +22,7 @@ A ligação tem um sentido só. A VIA normal não sabe que esta pasta existe, en
 | saber o ângulo da câmera de um jogo | VIA normal: `scripts/perspective.py` |
 | comparar dois vídeos do mesmo jogo | VIA normal |
 | tirar o movimento de alguém para um boneco | VIA Movimento |
-| uma animação nova sem vídeo | VIA Movimento: `GUIA-DE-MOVIMENTO.md` e o banco |
+| uma animação nova sem vídeo | VIA Movimento: `pedir` e `mudar` (`KIT.md`); ângulo à mão só em último caso |
 
 ## Passo a passo do agente
 

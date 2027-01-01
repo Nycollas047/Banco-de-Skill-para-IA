@@ -12,6 +12,8 @@ pose espelhada:
     cotovelo_*, joelho_* dobra (só dobra, nunca para trás)
     boca {abre, sorri (- = canto para baixo), bico, estica, dentes} · nariz {franze} · sobrancelha_* {sobe (- = desce), dentro}
     olhos {fecha, arregala, lado (+ = esquerda dele), alto} · olho_* {fecha} (um só)          tudo de 0 a 1, ou -1 a 1
+    mao_* {polegar, indicador, medio, anelar, mindinho (0 esticado, 1 fechado), garra (fecha só a ponta), abre (dedos afastados)}
+    punho_* dobra + para a palma · desvia + para o lado do polegar · gira + palma para fora (graus)
     quadril {sobe, lado, frente} em pernas (1 = comprimento da perna)
 A altura do corpo é automática: o pé mais baixo fica no chão. `quadril.sobe` só serve para pulo.
 
@@ -33,11 +35,15 @@ LIMITES = {
     "boca": {"abre": (0, 1), "sorri": (-1, 1), "bico": (0, 1), "estica": (0, 1), "dentes": (0, 1)},
     "olhos": {"fecha": (0, 1), "arregala": (0, 1), "lado": (-1, 1), "alto": (-1, 1)}, "olho": {"fecha": (0, 1)},
     "sobrancelha": {"sobe": (-1, 1), "dentro": (0, 1)}, "nariz": {"franze": (0, 1)},
+    "mao": {"polegar": (0, 1), "indicador": (0, 1), "medio": (0, 1), "anelar": (0, 1), "mindinho": (0, 1), "garra": (0, 1), "abre": (0, 1)},
+    "punho": {"dobra": (-75, 85), "desvia": (-35, 30), "gira": (-170, 170)},
     "quadril": {"sobe": (-0.1, 2.0), "lado": (-1.5, 1.5), "frente": (-1.5, 1.5)}}
 JUNTAS = ("quadril", "coluna", "cabeca", "braco_d", "cotovelo_d", "braco_e", "cotovelo_e", "perna_d", "joelho_d",
-          "perna_e", "joelho_e", "boca", "olhos", "olho_d", "olho_e", "sobrancelha_d", "sobrancelha_e", "nariz")
+          "perna_e", "joelho_e", "boca", "olhos", "olho_d", "olho_e", "sobrancelha_d", "sobrancelha_e", "nariz",
+          "punho_d", "mao_d", "punho_e", "mao_e")
 ROSTO = {"boca", "olhos", "olho", "sobrancelha", "nariz"}
-SEM_GRAUS = ROSTO | {"quadril"}                                  # de 0 a 1 (ou -1 a 1), não em graus
+MAOS = {"mao", "punho"}
+SEM_GRAUS = ROSTO | {"quadril", "mao"}                                  # de 0 a 1 (ou -1 a 1), não em graus
 CURVAS = [(j, a) for j in JUNTAS for a in LIMITES[j.split("_")[0]]]
 COLUNA = {c: i for i, c in enumerate(CURVAS)}
 # osso do boneco de blocos (minecraft.py) de cada junta com três ângulos, e o sinal de (x, y, z) em cada ângulo
@@ -105,7 +111,7 @@ def de_rotacoes(rot):
 # ---------------------------------------------------------------- limpeza
 
 CORTE_HZ = {"coluna": 3.0, "cabeca": 3.0, "braco": 5.0, "cotovelo": 5.0, "perna": 4.0, "joelho": 4.5, "boca": 8.0,
-            "olhos": 10.0, "olho": 10.0, "sobrancelha": 6.0, "nariz": 6.0, "quadril": 3.0}
+            "olhos": 10.0, "olho": 10.0, "sobrancelha": 6.0, "nariz": 6.0, "quadril": 3.0, "mao": 6.0, "punho": 5.0}
 
 
 def alisar_rotacoes(R, peso, corte_hz, fps):
@@ -190,7 +196,7 @@ def limpar(v, pesos, fps, forca=1.0):
         tipo, some = j.split("_")[0], np.mean(p > 0.3) < 0.35
         for a, (lo, hi) in LIMITES[tipo].items():
             c = COLUNA[j, a]
-            x = alisar(v[:, c], p, CORTE_HZ[tipo] / forca, fps) if tipo in ROSTO and not some else v[:, c]
+            x = alisar(v[:, c], p, CORTE_HZ[tipo] / forca, fps) if tipo in ROSTO | MAOS and not some else v[:, c]
             limpo[:, c] = 0.0 if some else np.clip(x, lo, hi)
         if some and tipo not in SEM_GRAUS:
             conf[j] = 0.0
@@ -240,6 +246,11 @@ def piscada(v):
 def rosto_de(v):
     """{(junta, ângulo): valor} só das curvas de rosto, como o face3d.py espera."""
     return {c: float(v[i]) for c, i in COLUNA.items() if c[0].split("_")[0] in ROSTO}
+
+
+def tem_mao(clipe):
+    """Lados ("d", "e") em que o clipe mexe nos dedos ou no punho."""
+    return [l for l in "de" if any(any(abs(x) > 0.02 for x in p.get(f"{j}_{l}", {}).values()) for p in clipe["poses"] for j in MAOS)]
 
 
 def tem_rosto(clipe):
@@ -367,7 +378,7 @@ def nivelar(graus):
 
 
 def de_captura(npz, nome, descricao, serve_para, ciclo=False, forca=1.0, fonte="", virar_para_frente=True,
-               inclinacao=0.0, desviar=True):
+               inclinacao=0.0, desviar=True, maos=None):
     """Captura do capturar.py (captura.npz) → clipe limpo.
 
     `inclinacao` = graus que a câmera aponta para baixo. Sem ela, quem foi filmado de cima sai deitado para trás.
@@ -402,13 +413,18 @@ def de_captura(npz, nome, descricao, serve_para, ciclo=False, forca=1.0, fonte="
         olho = (npz["rosto_palpebra_e"] + npz["rosto_palpebra_d"]) / 2
         v[:, COLUNA["olhos", "fecha"]], pesos["olhos"] = np.nan_to_num(olho), np.isfinite(olho).astype(float)
     for (j, a), i in COLUNA.items():                            # expressão (expressao.py), quando o rosto deu para medir
-        nome = f"rosto_expr_{j}.{a}"
-        if nome in npz.files:
-            x = npz[nome]
+        medida = f"rosto_expr_{j}.{a}"
+        if medida in npz.files:
+            x = npz[medida]
             v[:, i], pesos[j] = np.nan_to_num(x), np.isfinite(x).astype(float)
     if any(f"rosto_expr_olho_{l}.fecha" in npz.files for l in "de"):
         v[:, COLUNA["olhos", "fecha"]] = 0.0                    # cada pálpebra por si
+    if maos:                                                    # dedos lidos à parte (maos.no_corpo)
+        for i, x in maos[0].items():
+            v[:, i] = x
+        pesos.update(maos[1])
     limpo, conf, avisos = limpar(v, pesos, fps, forca)
+    avisos += maos[2] if maos else []
     inicio = 0
     if ciclo:
         limpo, inicio = fechar_ciclo(limpo, fps)
@@ -436,7 +452,7 @@ def de_curvas(v, fps, nome, descricao, serve_para, ciclo=False, forca=1.0, fonte
     pesos = {j: np.ones(len(v)) for j in JUNTAS} | (pesos or {})
     v = np.array(v, float)
     for (j, _), i in COLUNA.items():
-        if j.split("_")[0] not in ROSTO:
+        if j.split("_")[0] not in ROSTO | MAOS:
             v[:, i] = alisar(v[:, i], pesos[j], CORTE_HZ[j.split("_")[0]] / forca, fps)
     limpo, _, novos = limpar(v, pesos, fps, forca)
     inicio = 0
