@@ -84,3 +84,41 @@ Círculo, caminhada e rolagem: **experimental**. 45 discos sintéticos com câme
 360p, pares de objetos do mesmo mapa concordaram em até 3 graus; não há gabarito do jogo.
 
 Situação: testado em 7 projeções sintéticas (tipo certo em todas) e aberto em cenas de um jogo real. Não validado com pessoas.
+
+## Ângulo estranho: torta, de baixo, a pino
+
+Com arestas em três direções, `camera` traz também:
+
+| Campo | O que é |
+|---|---|
+| `looks_down_deg` | negativo = a câmera olha **para cima** |
+| `roll_deg` | câmera torta para o lado (ângulo holandês); `null` quando ela está a pino, porque aí "torta" não quer dizer nada |
+| `field_of_view_deg` | abertura horizontal da lente |
+| `shot` | nome da tomada: `high angle`, `low angle, looking up`, `straight down`, `Dutch angle` |
+
+Sem arestas: dois ou mais círculos que tombam para o mesmo lado dão `camera_roll_from_circles`. Um só não serve, pode ser o objeto que está torto.
+
+## Paralaxe: estudar ou recriar um cenário em camadas (experimental)
+
+```bash
+python3 scripts/perspective.py A.png --layers B.png C.png --png mapa.png     # 3 quadros seguidos, do mesmo trecho, enquanto a cena rola
+```
+
+```
+quadros seguidos ─► quanto cada ponto andou ─► poucas velocidades fixas?      ─► camadas planas (2D)
+                                            └► cresce em linha para baixo?    ─► chão de verdade, e onde zeraria é o horizonte
+```
+
+| `state` | O que é | O que fazer |
+|---|---|---|
+| `flat_layers` | pinturas em velocidades diferentes | uma imagem por camada; fator = `speed` da camada ÷ `speed` da camada onde o personagem pisa |
+| `floor_in_depth` | chão em perspectiva, câmera que corre de lado | use `horizon_y_pct_left_right`; `horizon_tilt_deg` mostra a câmera torta; o ângulo depende da lente (tabela por campo de visão) |
+| `one_layer` | o fundo todo anda junto | não há paralaxe neste trecho |
+| `mixed_depth` | muitas velocidades sem degraus | cena 3D ou câmera que também gira: olhe o mapa, não a lista |
+| `zoom_or_forward`, `mostly_still`, `still` | zoom, câmera que avança, ou só personagens se mexendo | escolha outro trecho |
+
+- Ligue com o resto: `--layers` diz **quantas** camadas e a que velocidade; `--find` e as marcas dizem o ângulo **dentro** de cada uma.
+- Camada com `speed` 0 é céu, menu ou o personagem que a câmera segue: a conta não distingue.
+- `distance_vs_nearest` num jogo 2D é a distância que o artista imitou, não uma medida.
+- Quadros perto um do outro: a cena deve andar entre 2 px e um sexto da largura por quadro. Desenho que se repete (grade, tijolo) é recusado.
+- Conferido com cenas desenhadas de resposta conhecida e num trailer de jogo (separou menu de mapa). **Nenhum jogo com paralaxe de gabarito conhecido foi testado ainda.**

@@ -333,3 +333,219 @@ def lens(here_deg: float, above: float, height_over_width: float) -> dict[str, A
     values = [above * height_over_width / (math.tan(math.radians(here_deg - a)) + math.tan(math.radians(a))) for a in (0, -12, 12)]
     wide = lambda f: 2 * math.degrees(math.atan(0.5 / f))
     return {"focal_in_picture_widths": round(values[0], 2), "range": [round(min(values), 2), round(max(values), 2)], "field_of_view_deg": round(wide(values[0]), 1)}
+
+
+# -- parallax ---------------------------------------------------------------------------------------
+
+LAYER_KEY = ((230, 60, 60), (240, 160, 40), (235, 225, 60), (80, 200, 90), (60, 190, 220), (70, 100, 235), (170, 90, 220), (240, 130, 190))
+
+
+def _candidates(a: np.ndarray, b: np.ndarray, side: int) -> np.ndarray:
+    """Shifts that blocks of the picture propose, whole pixels: several per block, since two layers may share it."""
+    height, width = a.shape
+    window, found = np.outer(np.hanning(side), np.hanning(side)), [(0, 0)]
+    for y in np.linspace(0, height - side, max(2, 2 * height // side)).astype(int):
+        for x in np.linspace(0, width - side, max(2, 2 * width // side)).astype(int):
+            p, q = a[y:y + side, x:x + side], b[y:y + side, x:x + side]
+            if min(p.std(), q.std()) < 0.01:
+                continue
+            cross = np.fft.rfft2((q - q.mean()) * window) * np.conj(np.fft.rfft2((p - p.mean()) * window))
+            peak = np.fft.irfft2(cross / np.maximum(np.abs(cross), 1e-9), (side, side))
+            floor = 6 * peak.std()
+            for _ in range(3):
+                j, i = np.unravel_index(int(peak.argmax()), peak.shape)
+                if peak[j, i] < floor:
+                    break
+                found.append((i - side * (i > side / 2), j - side * (j > side / 2)))
+                peak[np.ix_(np.arange(j - 2, j + 3) % side, np.arange(i - 2, i + 3) % side)] = 0
+    unique, votes = np.unique(np.array(found), axis=0, return_counts=True)
+    return unique[np.argsort(-votes, kind="stable")][:40]
+
+
+def _follow(a: np.ndarray, b: np.ndarray, points: np.ndarray, side: int) -> tuple[np.ndarray, np.ndarray]:
+    """Shift of every point, tried from each proposed shift. A point that two different shifts explain equally well (repeated pattern) is refused."""
+    from via.analyzers import optical_flow
+    from via.analyzers.registration import _sample
+
+    pa, pb = optical_flow.pyramid(a)[:1], optical_flow.pyramid(b)[:1]
+    offsets = np.arange(-5, 6, dtype=np.float32)
+    ox, oy = (o.ravel() for o in np.meshgrid(offsets, offsets))
+    here = _sample(a, points[:, :1] + ox, points[:, 1:] + oy)[0]
+    here = here - here.mean(1, keepdims=True)
+    tries = []
+    for shift in _candidates(a, b, side):
+        flow, ok = optical_flow.track(pa, pb, points, tuple(shift))
+        there = _sample(b, points[:, :1] + flow[:, :1] + ox, points[:, 1:] + flow[:, 1:] + oy)[0]
+        error = np.sqrt((((there - there.mean(1, keepdims=True)) - here) ** 2).mean(1)) / np.maximum(here.std(1), 1e-6)
+        tries.append((flow, np.where(ok, error, np.inf)))
+    flows, errors = np.stack([t[0] for t in tries]), np.stack([t[1] for t in tries])
+    best, every = errors.argmin(0), np.arange(len(points))
+    flow, error = flows[best, every], errors[best, every]
+    other = np.where(np.linalg.norm(flows - flow, axis=2) > 1.5, errors, np.inf).min(0)
+    return flow, (error < 0.35) & (other > np.maximum(1.5 * error, 0.1))
+
+
+def layers(pictures: list[np.ndarray], step: int = 12) -> dict[str, Any]:
+    """Speed of every part of the backdrop between frames, and what it says about depth.
+
+    When a camera slides sideways, a thing twice as far moves half as much. 2D games fake this with flat pictures at a few speeds; a
+    3D floor moves by an amount that grows in a straight line down to the camera, and reaches zero at the horizon."""
+    from via.analyzers import optical_flow
+
+    height, width = pictures[0].shape
+    side = max(32, min(height // 3, width // 4))
+    points = optical_flow.grid_points(width, height, step)[0]
+    moved, trusted = zip(*(_follow(a, b, points, side) for a, b in zip(pictures, pictures[1:])))
+    rows, seen = [], []
+    for flow, ok in zip(moved, trusted):
+        big = ok & (np.hypot(*flow.T) > 0.75)
+        rows.append(flow[big])
+        seen.append(ok.mean())
+    if sum(len(r) for r in rows) < 30:
+        if np.mean(seen) > 0.1:
+            return {"state": "still", "reads_as": "Nothing moves between these pictures: choose frames in which the scene scrolls."}
+        return {"state": "unknown", "reason": "too few points could be followed: pictures too far apart in time, too flat, or a pattern that repeats"}
+    axes = []
+    for r in rows:
+        value, vector = np.linalg.eigh(r.T @ r)
+        axes.append(vector[:, 1] * (1 if np.median(r @ vector[:, 1]) >= 0 else -1))
+    # Every pair on its own scale: the camera may speed up. The unit is the shift of the fastest 10%.
+    unit = [float(np.percentile(r @ u, 90)) if len(r) > 5 else 0.0 for r, u in zip(rows, axes)]
+    use = [n for n in range(len(rows)) if unit[n] > 1.5]
+    if not use:
+        return {"state": "unknown", "reason": "the scroll between pictures is under 2 px: use pictures further apart"}
+    at, speed, across, pair = [], [], [], []
+    for n in use:
+        ok, u = trusted[n], axes[n]
+        at.append(points[ok]); speed.append(moved[n][ok] @ u / unit[n]); across.append(moved[n][ok] @ np.array([-u[1], u[0]]) / unit[n]); pair.append(np.full(int(ok.sum()), n))
+    at, speed, across, pair = np.vstack(at), np.concatenate(speed), np.concatenate(across), np.concatenate(pair)
+    pixel = 1 / float(np.median([unit[n] for n in use]))                     # one pixel, in the same unit
+    place = (at - (width / 2, height / 2)) / height
+    design = np.column_stack((place, np.ones(len(place))))
+
+    out: dict[str, Any] = {"followed_pct": round(float(100 * np.mean([trusted[n].mean() for n in use])), 1), "pairs_used": len(use),
+                           "scroll_direction": [round(float(v), 2) for v in np.mean([axes[n] for n in use], axis=0)], "fastest_px_per_pair": [round(unit[n], 2) for n in use],
+                           "_points": at, "_pair": pair, "_height": height}
+    # Zoom, or a camera going forward, opens the picture in both directions; sliding sideways does not.
+    u = np.mean([axes[n] for n in use], axis=0)
+    off_axis = place @ np.array([-u[1], u[0]])
+    if len(speed) < 30:
+        return {"state": "unknown", "reason": "too few points could be followed"}
+    good = np.abs(across - np.median(across)) < 4 * max(1.4826 * float(np.median(np.abs(across - np.median(across)))), pixel)
+    opens = float(np.polyfit(off_axis[good], across[good], 1)[0]) if good.sum() > 20 and np.ptp(off_axis[good]) > 0.2 else 0.0
+    if abs(opens) > max(0.25, 3 * pixel):
+        return {**{k: v for k, v in out.items() if not k.startswith("_")}, "state": "zoom_or_forward",
+                "reads_as": "The picture opens from a point: a zoom, or a camera going forward or back. The speeds here are not layers; use a stretch in which the camera slides sideways."}
+    belongs = np.abs(across) < max(0.12, 2 * pixel)                           # characters and effects go their own way
+    stuck = float(np.mean((np.abs(speed) < max(0.03, 0.75 * pixel)) & belongs))
+    if stuck > 0.6:
+        return {**{k: v for k, v in out.items() if not k.startswith("_")}, "state": "mostly_still", "still_pct_of_followed": round(100 * stuck, 1),
+                "reads_as": "Most of the picture does not move; what moves is probably characters, effects or a menu, not parallax. Choose a stretch in which the scene scrolls."}
+
+    # Flat layers: peaks in the list of speeds.
+    tight = max(0.03, 0.4 * pixel)
+    left, groups = belongs.copy(), []
+    while left.sum() > max(20, 0.015 * len(speed)) and len(groups) < len(LAYER_KEY):
+        line = np.sort(speed[left])
+        count = np.searchsorted(line, line + 2 * tight, "right") - np.arange(len(line))
+        k = int(count.argmax())
+        if count[k] < max(20, 0.02 * len(speed)):
+            break
+        value = float(np.median(line[k:k + count[k]]))
+        mine = left & (np.abs(speed - value) <= 1.5 * tight)
+        if not any(abs(value - g[0]) < 3 * tight for g in groups):
+            groups.append((value, mine))
+        left &= ~mine
+    flat = float(sum(g[1].sum() for g in groups) / max(belongs.sum(), 1))
+
+    # A floor: the speed is a plane over the picture.
+    # A camera that slides along a floor moves it along its horizon, and no part of it may go backwards: anything else is a turn or a zoom.
+    rng, best = np.random.default_rng(0), (0, None)
+    where = np.flatnonzero(belongs)
+    for _ in range(300 if len(where) >= 30 else 0):
+        pick = rng.choice(where, 3, replace=False)
+        try:
+            plane = np.linalg.solve(design[pick], speed[pick])
+        except np.linalg.LinAlgError:
+            continue
+        inside = belongs & (np.abs(design @ plane - speed) < 1.5 * tight)
+        steep = float(np.hypot(*plane[:2]))
+        if inside.sum() > best[0] and steep > 0.25 and abs(plane[:2] @ u) < 0.26 * steep and np.ptp(speed[inside]) > 0.25 and np.percentile(speed[inside], 2) > -tight:
+            best = (int(inside.sum()), inside)
+    floor = None
+    if best[1] is not None:
+        inside = best[1]
+        plane = np.linalg.lstsq(design[inside], speed[inside], rcond=None)[0]
+        # Few speeds stacked from top to bottom also rise down the picture: a real floor fills the values in between.
+        levels = np.histogram(speed[inside], np.linspace(speed[inside].min(), speed[inside].max() + 1e-6, 9))[0]
+        share = float(inside.sum() / belongs.sum())
+        if share > 0.25 and out["followed_pct"] >= 10 and (levels > 0.25 * levels.mean()).sum() >= 7:
+            slope = float(np.hypot(*plane[:2]))
+            line = [float((-(plane[2] + plane[0] * x) / plane[1] + 0.5) * 100) for x in (-width / 2 / height, width / 2 / height)] if abs(plane[1]) > 1e-6 else None
+            tilt = math.degrees(math.atan(-plane[0] / plane[1])) if abs(plane[1]) > 1e-6 else 90.0
+            error = float(np.sqrt(np.mean((design[inside] @ plane - speed[inside]) ** 2))) / slope * 100
+            floor = {"covers_pct_of_followed": round(100 * share, 1), "horizon_y_pct_left_right": [round(v, 1) for v in line] if line else None, "horizon_tilt_deg": round(tilt, 1),
+                     "fit_error_pct_of_height": round(error, 1)}
+            # How far the horizon is from the middle of the picture, across the horizon line; each lens turns it into a tilt.
+            away = float(plane[2] / slope) * height
+            floor["looks_down_deg_by_field_of_view"] = {str(v): round(math.degrees(math.atan(away / (width / 2 / math.tan(math.radians(v / 2))))), 1) for v in (30, 45, 60, 90)}
+            out["_floor"] = inside
+    order = sorted(groups, key=lambda g: -g[0])
+    moving = [g for g in order if g[0] > max(0.02, 0.5 * pixel)]
+    if floor and floor["covers_pct_of_followed"] / 100 > 0.6 * flat:
+        state = "floor_in_depth"
+        keep = [g for g in order if (g[1] & ~out["_floor"]).sum() > 0.6 * g[1].sum() and (g[1] & ~out["_floor"]).sum() > 0.04 * belongs.sum()]
+    elif flat >= 0.75 and len(moving) >= 2:
+        state, keep = "flat_layers", order
+    elif flat >= 0.75 and len(moving) == 1:
+        state, keep = "one_layer", order
+    else:
+        state, keep = "mixed_depth", order
+    if state != "floor_in_depth":
+        out.pop("_floor", None)
+        floor = None
+    table = []
+    for n, (value, mine) in enumerate(keep):
+        y = at[mine, 1] / height * 100
+        shift = [np.median([moved[m][trusted[m]][mine[pair == m]], ], axis=1)[0] if mine[pair == m].any() else np.full(2, np.nan) for m in use]
+        table.append({"layer": n + 1, "speed": round(value, 3), "distance_vs_nearest": round(keep[0][0] / value, 2) if value > max(0.02, 0.5 * pixel) else None,
+                      "covers_pct_of_followed": round(float(100 * mine.sum() / len(speed)), 1), "from_y_pct_to_y_pct": [round(float(np.percentile(y, q)), 1) for q in (5, 95)],
+                      "shift_px_per_pair": [[round(float(v), 2) for v in s] if np.isfinite(s).all() else None for s in shift],
+                      **({"note": "does not move on the screen: far sky, a menu, or the character the camera follows. The speed cannot tell which."} if abs(value) <= max(0.02, 0.5 * pixel) else
+                         {"note": "goes against the scroll: not backdrop"} if value < 0 else {})})
+    out.update(state=state, layers=table, _groups=[g[1] for g in keep])
+    if floor:
+        out["floor"] = floor
+    if out["followed_pct"] < 10:
+        out["weak"] = "less than 10% of the picture could be followed: try frames closer in time, or a cleaner video"
+    out["speed_error"] = round(0.5 * tight, 3)
+    out["reads_as"] = {
+        "flat_layers": "Flat pictures sliding at different speeds (2D parallax). To rebuild it: one picture per layer, and move each by its 'speed' divided by the speed of the layer the character walks on.",
+        "one_layer": "All the backdrop that moves does so together: a flat picture sliding, without parallax between these pictures.",
+        "floor_in_depth": "The speed grows evenly down the picture: a floor in real perspective, seen by a camera that slides. Where it would be zero is the horizon. 'layers' lists what moves apart from it.",
+        "mixed_depth": "Many speeds without flat steps or a single floor: a 3D scene with things at many depths, or a camera that also turns. Trust the map, not the list."}[state]
+    out["distance_read_as"] = "distance_vs_nearest holds if the camera only slides. In a 2D game it is the distance the artist imitated, not a real one. Nothing here is in metres."
+    return out
+
+
+def draw_layers(image: Any, result: dict[str, Any], path: str, step: int = 12) -> None:
+    """The first picture with each followed point painted in the colour of its layer; white = floor, grey = follows nothing listed."""
+    from PIL import Image, ImageDraw
+
+    canvas = Image.blend(image.convert("RGB"), Image.new("RGB", image.size, (20, 20, 24)), 0.55)
+    pen, r = ImageDraw.Draw(canvas), step * 0.36
+    first = result["_pair"] == result["_pair"].min()
+    colour = np.full((len(first), 3), 120)
+    for n, mine in enumerate(result["_groups"]):
+        colour[mine] = LAYER_KEY[n]
+    if "_floor" in result:
+        colour[result["_floor"]] = 255
+    for (x, y), c in zip(result["_points"][first], colour[first]):
+        pen.ellipse((x - r, y - r, x + r, y + r), fill=tuple(int(v) for v in c))
+    for n, row in enumerate(result["layers"]):
+        pen.rectangle((8, 8 + 20 * n, 22, 22 + 20 * n), fill=LAYER_KEY[n])
+        pen.text((28, 9 + 20 * n), f"{row['layer']}: speed {row['speed']}", fill=(255, 255, 255))
+    if "floor" in result and result["floor"]["horizon_y_pct_left_right"]:
+        a, b = (v / 100 * image.height for v in result["floor"]["horizon_y_pct_left_right"])
+        pen.line((0, a, image.width, b), fill=(255, 230, 0), width=2)
+    canvas.save(path)

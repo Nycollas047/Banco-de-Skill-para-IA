@@ -711,6 +711,16 @@ só em menus, diálogos e caixas de texto). Limiares não validados com pessoas.
   anterior). Desfoque isolado cerca de 40% mais rápido; a análise completa de um par sintético, cerca de 5%
   (20 execuções intercaladas em 720p e 1080p). Medido numa máquina só; não medido com capturas reais.
 
+## Versão 5.16.0 — paralaxe e câmera em ângulo estranho (2027-01-01)
+
+- `perspective.py --layers`: velocidade de cada camada do fundo, ou o horizonte de um chão em perspectiva visto por câmera que corre de lado. Experimental.
+- `camera` ganha `roll_deg`, `field_of_view_deg` e `shot`; círculos que tombam juntos dão `camera_roll_from_circles`.
+- Só acrescenta: em 8 cenas com marcas antigas, os campos que já existiam e o desenho saíram idênticos aos da 5.15.0.
+- Resposta conhecida: velocidades de camada com erro até 0,02; horizonte de chão até 8% da altura com câmera torta até 15 graus; câmera de -30 a 84 graus
+  com erro até 1 grau. Em 30 trechos de trailer e 30 de anime: a primeira versão chamou giro e zoom de "chão"; corrigido (o chão anda ao longo do
+  próprio horizonte e nunca para trás).
+- Falta: jogo com paralaxe de gabarito conhecido.
+
 ## Versão 5.15.0 — câmera sem aresta reta (2027-01-01)
 
 - `perspective.py`: `circles` (ângulo da câmera por um objeto redondo deitado), `walk` (horizonte por quem anda para o fundo) e `--scroll`
