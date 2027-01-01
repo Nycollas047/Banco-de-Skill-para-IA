@@ -121,7 +121,7 @@ class Corpo3D:
         perto_do_pescoco = (np.abs(v[corpo][:, :, 0].mean(1)) < 1.1) & ~e_mao
         e_rosto = perto_do_pescoco & borda_lisa(v, corpo, pescoco + GOLA[0] * (cabeca - pescoco), md.unit(eixo + (0, 0, GOLA[1])), eixo, perto_do_pescoco)
         perto = lambda alvo: ((rosto.cor[corpo].mean(1) - face3d.PELE) @ (alvo - face3d.PELE)) / np.sum((alvo - face3d.PELE) ** 2)
-        pelo = e_rosto & (perto(face3d.SOBRANCELHA) > 0.3)
+        pelo = e_rosto & (perto(face3d.SOBRANCELHA) > 0.3) & (v[corpo][:, :, 1].mean(1) > rosto.centro_olho["l"][1])
         meio = v[corpo].mean(1)
         labio = e_rosto & (meio[:, 2] > LABIOS[2]) & ((meio[:, 0] / LABIOS[3]) ** 2 + ((meio[:, 1] - LABIOS[1]) / LABIOS[4]) ** 2 < 1)
         self.pecas = {"corpo": [("roupa", corpo[~e_mao & ~e_rosto])], "maos": [("pele", corpo[e_mao])],
