@@ -1390,3 +1390,121 @@ def test_palito_tem_pernas_e_pes_como_o_manequim():
     nomes = {n for n, *_ in partes}
     assert {"coxa_e", "canela_e", "pe_e", "coxa_d", "canela_d", "pe_d", "peito", "bacia", "cabeca"} <= nomes
     assert nomes <= set(volumes.PONTOS_DA_PARTE) and tronco == 100
+
+
+def _andar_sintetico(semente=0, quadros=90, h=1.6, parado=0):
+    """Pessoa vindo em direção à câmera, com resposta conhecida, e o que o rastreio entregaria dela: raios com
+    ruído e profundidade errada, com o joelho jogado para trás e para a frente como o modelo faz."""
+    import pos_processo as pp
+    sorte = np.random.default_rng(semente)
+    coxa, canela, passo, ciclo = 0.42, 0.41, 0.55, 32        # metros, metros, comprimento e quadros da passada
+    V = np.zeros((quadros, pp.J, 3))
+    apoio = np.zeros((quadros, 2), bool)
+    for k in range(quadros):
+        longe = 4.5 - passo * 2 / ciclo * k                   # o quadril vem a velocidade constante
+        quadril_y = 0.90 + 0.015 * np.cos(4 * np.pi * k / ciclo)
+        for coluna, (lado, x) in enumerate((("E", 0.1), ("D", -0.1))):
+            fase = (k / ciclo + 0.5 * coluna) % 1.0
+            if k >= quadros - parado:                         # no fim, parado em pé
+                pe_y, apoio[k, coluna] = 0.07, True
+                pe_z = longe = 4.5 - passo * 2 / ciclo * (quadros - parado)
+                quadril_y = 0.07 + coxa + canela - 0.002
+            elif fase < 0.55:                                   # apoio: o pé fica parado no piso
+                inicio = k - fase * ciclo
+                pe_z = 4.5 - passo * 2 / ciclo * inicio - 0.55 * passo
+                pe_y, apoio[k, coluna] = 0.07, True
+            else:                                             # balanço: vai do apoio anterior ao próximo
+                s = (fase - 0.55) / 0.45
+                inicio = k - fase * ciclo
+                de = 4.5 - passo * 2 / ciclo * inicio - 0.55 * passo
+                pe_z = de - 2 * passo * (1 - np.cos(np.pi * s)) / 2
+                pe_y = 0.07 + 0.18 * np.sin(np.pi * s)
+            i = pp.LADOS[lado]
+            quadril, pe = np.array([x, quadril_y, longe]), np.array([x, pe_y, pe_z])
+            d = min(np.linalg.norm(pe - quadril), coxa + canela - 1e-3)
+            u = (pe - quadril) / np.linalg.norm(pe - quadril)
+            pe = quadril + u * d
+            a = (coxa ** 2 - canela ** 2 + d ** 2) / (2 * d)
+            f = np.array([0.0, 0.0, -1.0])                    # de frente para a câmera
+            f = f - u * (f @ u)
+            V[k, i["quadril"]], V[k, i["tornozelo"]] = quadril, pe
+            V[k, i["joelho"]] = quadril + u * a + f / np.linalg.norm(f) * np.sqrt(max(coxa ** 2 - a * a, 0))
+            V[k, i["calcanhar"]] = pe + (0.0, -0.05, 0.05)
+            V[k, i["ponta"]] = pe + (0.0, -0.05, -0.14)
+        for j, x, y in ((0, 0.18, 1.42), (1, -0.18, 1.42), (2, 0.24, 1.14), (3, -0.24, 1.14),
+                        (4, 0.25, 0.9), (5, -0.25, 0.9), (pp.CABECA, 0.0, 1.62)):
+            V[k, j] = (x, y + quadril_y - 0.90, longe)
+    raios = np.stack((V[..., 0] / V[..., 2], h + (V[..., 1] - h) / V[..., 2]), -1)
+    raios += sorte.normal(0, 0.002, raios.shape)
+    quadril_z = V[:, [pp.QUADRIL_E, pp.QUADRIL_D], 2].mean(1)
+    fundo = V[..., 2] - quadril_z[:, None] + sorte.normal(0, 0.05, V.shape[:2])
+    onda = np.sin(2 * np.pi * np.arange(quadros) / 45)[:, None]
+    for lado, sinal in (("E", 1.0), ("D", -0.4)):                   # o defeito: joelho fora do lugar no fundo
+        fundo[:, pp.LADOS[lado]["joelho"]] += sinal * (0.14 + 0.04 * onda[:, 0])
+    z = quadril_z + sorte.normal(0, 0.04, quadros)
+    e = dict(raios=raios, vistos=np.ones((quadros, pp.J)), h=h, fundo_rel=fundo, z=z, apoio=apoio)
+    return e, V
+
+
+def test_pos_processo_recupera_o_joelho_sem_esticar_a_perna_que_dobra():
+    import pos_processo as pp
+    e, V = _andar_sintetico(quadros=130, parado=40)
+    antes = pp.inicial(e["raios"], e["fundo_rel"], e["z"], e["h"])
+    depois, ossos, calibrados = pp.resolver(e["raios"], e["vistos"], e["h"], e["fundo_rel"], e["z"], e["apoio"])
+
+    def dobra(P):
+        return np.concatenate([180 - pp._angulo(P[:, l["quadril"]], P[:, l["joelho"]], P[:, l["tornozelo"]])
+                               for l in pp.LADOS.values()])
+    assert calibrados >= 15
+    real = dobra(V)
+    assert np.median(np.abs(dobra(depois) - real)) < 0.6 * np.median(np.abs(dobra(antes) - real))
+    assert np.linalg.norm(depois - V, axis=2).mean() < np.linalg.norm(antes - V, axis=2).mean()
+    assert np.percentile(dobra(depois), 98) > 0.6 * np.percentile(real, 98)   # a passada continua dobrando
+    assert abs(ossos["coxa"] - 0.42) < 0.05 and abs(ossos["canela"] - 0.41) < 0.05
+
+
+def test_pos_processo_resolve_o_sistema_em_banda():
+    import pos_processo as pp
+    sorte = np.random.default_rng(1)
+    F, n = 6, pp.J * 3
+    A = np.zeros((F * n, F * n))
+    for k in range(F - 2):
+        J_ = sorte.normal(size=(2 * n, 3 * n))
+        A[k * n:(k + 3) * n, k * n:(k + 3) * n] += J_.T @ J_
+    H = np.zeros((F, 3, n, n))
+    for k in range(F):
+        for o in range(3):
+            if k + o < F:
+                H[k, o] = A[(k + o) * n:(k + o + 1) * n, k * n:(k + 1) * n]
+    g = sorte.normal(size=(F, n))
+    x = pp._resolver_banda(H, g, 0.5)
+    assert np.allclose((A + 0.5 * np.eye(F * n)) @ x.reshape(-1), g.reshape(-1), atol=1e-6)
+
+
+def test_fundo_no_piso_deixa_em_pe_quem_esta_em_pe_sob_camera_inclinada():
+    import pos_processo as pp
+    cam, (direita, frente, n) = _camera_sintetica()
+    base = -cam.h * n + 3.0 * frente
+    corpo = np.array([base + a * n + x * direita for a, x in
+                      ((0.9, -0.1), (0.9, 0.1), (1.5, 0.0), (0.0, 0.0))])          # quadris, cabeça, pé
+    tela = cam.projetar(corpo)
+    eixo = corpo[:, 2]
+    fator = np.array([cam.raio(p) @ cam.g for p in tela])
+    fundo_px = (eixo / eixo[:2].mean() - 1) * cam.f
+    quatro = lambda v: np.concatenate((v[:2], v[2:]))[None]
+    colunas = [pp.QUADRIL_E, pp.QUADRIL_D, 2, 3]
+    F, G = np.zeros((1, pp.J)), np.ones((1, pp.J))
+    F[0, colunas], G[0, colunas] = quatro(fundo_px), quatro(fator)
+    saida = pp.fundo_no_piso(F, G, np.array([3.0]), cam.f)[0, colunas]
+    assert np.abs(fundo_px[2]) > 20                          # no eixo da câmera a cabeça não está à mesma distância
+    assert np.abs(saida).max() < 0.02                        # no piso, está
+
+
+def test_nivelar_modelo_mantem_horizontal_o_olhar_de_quem_encara_a_camera():
+    import pos_processo as pp
+    import varios
+    cam, (direita, frente, n) = _camera_sintetica()
+    olhar = np.array([[[0.0, 0.0, 0.0], -frente]])           # horizontal, virado para a câmera, em eixos da câmera
+    assert olhar[0, 1, 1] > 0.3                              # na câmera inclinada ele parece ter um componente vertical
+    saida = pp.nivelar_modelo(olhar, varios.base_do_piso(cam))[0, 1]
+    assert abs(saida[1]) < 1e-9 and saida[2] < -0.9          # no piso é horizontal e aponta para perto

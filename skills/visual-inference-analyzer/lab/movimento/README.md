@@ -396,6 +396,52 @@ A inferência ajuda em postura dinâmica e não ajuda andando. O ombro vem só d
 está longe de ficar em pé. **Não usar o corpo inferido como animação de jogo sem revisão**: serve para entender a
 postura provável.
 
+## Pós-processamento do clipe inteiro (`pos_processo.py`, 31/12) — experimental
+
+```
+vídeo → varios.py (rastreio cru, intocado) → varios_pontos.npz + varios_dados.json
+      → pos_processo.py → movimento_limpo.npz, andar_antes.bvh, andar_depois.bvh, antes_depois.mp4
+```
+
+`python pos_processo.py RODADA VIDEO --saida DIR [--pessoa N]`
+
+Resolve todos os quadros juntos (Levenberg-Marquardt, só numpy): cada ponto fica perto do raio em que a câmera o
+viu; ossos de comprimento constante e iguais dos dois lados; pés não atravessam o piso; pé apoiado na altura da
+sola e sem escorregar; joelho só dobra para a frente; aceleração suave. O resultado é **estimativa**, não medição.
+Exige grade de piso e câmera parada (tremor de mão até 80 px).
+
+Comprimentos dos ossos: medidos na imagem em quadros com a pessoa parada (15 ou mais); sem isso, percentil 75 do
+clipe. Coxa e canela iguais (Drillis & Contini: 0,245 e 0,246 da estatura).
+
+Andar sintético com resposta conhecida (média de 5 sementes):
+
+| | erro 3D | erro da dobra do joelho | idem no balanço |
+|---|---|---|---|
+| com trecho parado | 6,6 → 5,5 cm | 19 → 3° | 18 → 13° |
+| só andando | 6,3 → 6,2 cm | 19 → 5° | 18 → 4° |
+
+Vídeo da garagem (sem resposta conhecida; ossos, altura do pé e escorregão melhoram por construção):
+
+| | antes | depois |
+|---|---|---|
+| tremor (cm) | 3,3 | 0,3 |
+| variação da coxa / canela (cm) | 6,3 / 10,5 | 0,8 / 1,0 |
+| pé apoiado escorrega (cm por quadro) | 2,4 | 1,0 |
+| pé apoiado, altura p95 (cm) | 12,4 | 6,2 |
+| dobra do joelho E, mediana / p95 | 29° / 63° | 6° / 31° |
+| dobra do joelho D, mediana / p95 | 15° / 30° | 4° / 11° |
+| distância até o ponto na imagem, mediana (px) | 0 | 4,3 |
+
+**O que não resolve**
+
+- O joelho dobra pouco demais no passo (p95 de 11° no direito; numa marcha normal o balanço passa de 50°). Dobra
+  menor não é melhora. Causa provável: de frente, a dobra acontece em profundidade, e as regras de suavidade e o
+  comprimento fixo puxam para a perna reta. Um vídeo de lado testaria isso.
+- Pernas fora do quadro são inventadas (traço cinza).
+- O queixo continua levantado: o modelo põe o nariz 10–12° acima das orelhas quando a pessoa encara a câmera. A
+  rotação da cabeça não é confiável.
+- O BVH não foi aberto em nenhum programa de animação nem em motor de jogo.
+
 ## Manequim padrão (`esqueleto.py`, 31/12) — experimental
 
 ```

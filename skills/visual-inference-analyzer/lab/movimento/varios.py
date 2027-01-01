@@ -316,6 +316,49 @@ def medir_chao(quadros, trilhas, especificacao, inicio_s, fps):
     return grades, relatos, medidas
 
 
+def base_do_piso(camera):
+    """Linhas: os eixos direita, para cima e para longe (sobre o piso) escritos nos eixos da câmera (x, baixo, z)."""
+    if not hasattr(camera, "n"):
+        return np.array([[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, 1.0]])
+    return np.stack((np.cross(-camera.n, camera.g), camera.n, camera.g))
+
+
+def gravar_pontos(caminho, trilhas, medicao, largura, altura):
+    """Dado bruto para o pos_processo.py: por pessoa, os quadros com grade, os pontos, o 3D do modelo e, de cada
+    ponto, o raio da câmera (onde ele cruza a distância de 1 m: direita e altura), quanto 1 m no eixo da câmera
+    anda sobre o piso nesse raio ("fator") e a profundidade estimada em pixels ("fundo_px")."""
+    grades = medicao[0]
+    saida = {}
+    for i, t in enumerate(trilhas):
+        q = [k for k in sorted(t) if k in grades]
+        if not q:
+            continue
+        camera = grades[q[0]][0]
+        q = [k for k in q if grades[k][0] is camera]          # uma câmera por pessoa
+        raios, fator, mexeu = [], [], 0.0
+        meio = np.array([largura / 2, altura / 2])
+        for k in q:
+            volta = np.linalg.inv(grades[k][1])
+            ref = chao.transferir(volta, t[k]["pontos"][:33, :2].astype(float))
+            espaco = camera.no_espaco(ref, 1.0, 1.0)
+            raios.append(espaco[..., :2])
+            fator.append(np.broadcast_to(espaco[..., 2], (33,)))     # câmera nivelada: 1; inclinada: raio · chão
+            mexeu = max(mexeu, float(np.linalg.norm(chao.transferir(grades[k][1], meio) - meio)))
+        p = f"p{i + 1}_"
+        saida.update({p + "q": np.array(q), p + "raios": np.array(raios),
+                      p + "pontos": np.array([t[k]["pontos"][:33, :2] for k in q]),
+                      p + "fator": np.array(fator), p + "fundo_px": np.array([volumes.pontos_3d(t[k])[:, 2] for k in q]),
+                      p + "base": base_do_piso(camera),
+                      p + "mundo": np.array([md.alinhar_no_plano(t[k]["mundo"], t[k]["pontos"][:33, :2].astype(float))[:33]
+                                             for k in q]),
+                      p + "visivel": np.array([t[k]["visivel"][:33] for k in q]),
+                      p + "dentro": np.array([volumes.no_quadro(t[k], largura, altura) for k in q]),
+                      p + "altura_camera": float(camera.h), p + "focal_px": float(camera.f),
+                      p + "camera_mexeu_px": mexeu})
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(caminho, **saida)
+
+
 def pe_no_chao(especificacao, instante):
     """A tomada daquele instante pede a distância pelo pé mais baixo ("pe_no_chao": true)?
 
@@ -837,6 +880,7 @@ def main(argv=None):
         raise SystemExit(f"A grade não saiu em {len(sem)} quadros (do quadro {sem[0]} ao {sem[-1]}, "
                          f"{a.de + sem[0] / fps:.2f} a {a.de + sem[-1] / fps:.2f} s). Sem junta do piso à vista o "
                          f"acompanhamento para: declare o trecho em 'sem_chao', com o motivo. Relato: {medicao[1]}")
+    gravar_pontos(Path(a.saida) / "varios_pontos.npz", trilhas, medicao, w, h)
     contatos = contato.estados(quadros, trilhas, estados, medicao, superficies)
     medicao = (medicao[0], medicao[1], so_o_confiavel(medicao[2], estados))
     for pessoa, por_quadro in zip(pessoas, contatos):

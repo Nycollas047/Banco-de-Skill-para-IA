@@ -281,6 +281,12 @@ Feito: sinal do "acordo tela × 3D" corrigido para a vista de frente; conferênc
 desenho em palito com vistas (`palito3d`). Aberto: o 3D do modelo dobra o joelho de quem vem de frente. Falta: um trecho andando de lado (joelho) e conferir a malha nas
 viradas, que a VIA já marca.
 
+## Pós-processamento (31/12, experimental)
+
+Feito: `pos_processo.py` (clipe inteiro, BVH antes/depois), andar sintético e vídeo da garagem. Aberto: dobra do
+joelho no balanço achatada em vista de frente (testar com vídeo de lado), rotação da cabeça, abrir o BVH num
+programa de animação, câmera em movimento.
+
 ## Próximas etapas
 
 ```

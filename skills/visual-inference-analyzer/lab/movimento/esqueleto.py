@@ -216,8 +216,9 @@ def euler_zxy(r):
     return np.degrees([z, x, y])
 
 
-def gravar_bvh(caminho, boneco, quadros, fps):
-    """`quadros` = lista de {osso: rotação global}. Unidades em cm. A posição da raiz é só a altura do quadril."""
+def gravar_bvh(caminho, boneco, quadros, fps, deslocamento=None):
+    """`quadros` = lista de {osso: rotação global}. Unidades em cm. A posição da raiz é só a altura do quadril,
+    a menos que venha `deslocamento` (F, 2) em metros no piso (direita, para longe): aí o quadril também anda."""
     cm = METROS_POR_UNIDADE * 100
     filhos = {n: [f for f in boneco.ossos if PAIS[f] == n] for n in boneco.ossos}
     ordem, linhas = [], ["HIERARCHY"]
@@ -241,9 +242,11 @@ def gravar_bvh(caminho, boneco, quadros, fps):
 
     escrever("pelvis", 0)
     linhas.extend(["MOTION", f"Frames: {len(quadros)}", f"Frame Time: {1 / fps:.6f}"])
-    for r in quadros:
+    for k, r in enumerate(quadros):
         _, p = boneco.posar(r)
         raiz = _C @ p["pelvis"] * cm
+        if deslocamento is not None:                      # BVH: z para quem olha, o contrário de "para longe"
+            raiz = raiz + (deslocamento[k][0] * 100, 0.0, -deslocamento[k][1] * 100)
         valores = list(raiz)
         for n in ordem:
             pai = PAIS[n]
