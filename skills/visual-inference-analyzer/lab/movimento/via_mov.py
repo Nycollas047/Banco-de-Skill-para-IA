@@ -12,6 +12,7 @@
     python via_mov.py acabar   ANIMACAO.glb [--animacao walk] [--efeitos pe,contra=8] --saida S   acabamento numa animação pronta
     python via_mov.py mao3d    [N ...] --saida S                      as duas mãos do manequim em .glb, com ossos e a animação do clipe
     python via_mov.py corpo3d  [corpo=N] [rosto=N] [maos=N] --saida S  personagem 3D inteiro: um .glb junto e um de cada parte, no mesmo esqueleto
+    python via_mov.py palco    N [--assentar] [--vista 90] --saida S  o clipe sobre um chão com régua e sombra; confere contato e gravidade
     python via_mov.py menu                                            as palavras que `pedir` e `mudar` entendem
     python via_mov.py pedir    PEDIDO.json --saida S [--mod]          do pedido em palavras às animações, à árvore e à prévia
     python via_mov.py mudar    N "braço direito mais alto" ... --saida S   edita um clipe com palavras
@@ -139,6 +140,23 @@ def exportar_maos(nomes, banco, pasta, modelos):
                 raise SystemExit(f"{n} não mexe nas mãos")
             c = c if l in tem else cl.espelhar(c, n)
             print("gravado", mao3d.gravar_glb(mao, pasta / f"mao_{lado[l]}_{n}.glb", c), "" if l in tem else "(espelhado da outra mão)")
+
+
+def no_palco(nomes, banco, pasta, modelos, assentar, vista):
+    import corpo3d
+    import palco
+    c, banco, pasta = corpo3d.carregar(str(modelos)), abrir_banco(banco), Path(pasta)
+    pasta.mkdir(parents=True, exist_ok=True)
+    for n in nomes:
+        k = banco[n]
+        if assentar:
+            k, feito = palco.assentar(c, k, forcar=True)
+            k = {**k, "nome": f"{n}_assentado"}
+            cl.gravar(k, pasta / f"{k['nome']}.json")
+            print("\n".join([f"{k['nome']}:", *(f"  {x}" for x in feito)]))
+        cena = palco.Cena.de_clipes(c, {"corpo": k}, 30, max(1, int(np.ceil(3 / k["duracao_s"]))) if k["ciclo"] else 1)
+        print(k["nome"], palco.relatorio(cena))
+        print("gravado", cena.gravar(pasta / f"{k['nome']}_palco.mp4", vista, k["nome"]))
 
 
 def medir_andar(videos, de, ate, destino, modelos):
@@ -479,6 +497,11 @@ def extrair(video, de, ate, nome, descricao, serve, ciclo, pasta, modelos, forca
         import maos
         maos_ = maos.no_corpo(quadros, npz["pontos_px"], npz["pesos"], modelos)
     c, bruto, _ = cl.de_captura(npz, nome, descricao, serve, ciclo, forca, f"vídeo {Path(video).name}, {de} a {ate} s", inclinacao=inclinacao, maos=maos_, tombo=tombo, marcha=marcha or bool(andar), andar=andar, perfil=perfil)
+    if perfil and not ciclo:
+        import corpo3d
+        import palco
+        c, feito = palco.assentar(corpo3d.carregar(str(modelos)), c)
+        print("\n".join(f"  palco: {x}" for x in feito))
     gravar_no_banco(c, pasta)
     ver_clipe(c, pasta / f"{nome}.mp4", None if ciclo else quadros, None if ciclo else bruto, float(npz["fps"]), cara=manequim(modelos, c))
     print(f"{nome}: {len(c['poses'])} poses, tremor {c['tremor_graus']['video']}° → {c['tremor_graus']['clipe']}°")
@@ -573,10 +596,10 @@ def montar(arquivos, banco, pasta, nome_mod="via_personagens", titulo="Personage
 def conferir_pedido(a):
     """O que falta no pedido, dito em português antes de começar, e não como erro do Python no meio."""
     quantos = {"achar": 1, "extrair": 1, "rosto": 1, "blocos": 1, "esfera": 1, "ver": 1, "distancia": 2, "revisar": 1, "apurar": 1, "conferir": 1,
-               "montar": 1, "voltar": 1, "mao": 1, "mao3d": 0, "andar": 1, "acabar": 1, "corpo3d": 0, "pedir": 1, "mudar": 2, "menu": 0}.get(a.comando, 0)
+               "montar": 1, "voltar": 1, "mao": 1, "mao3d": 0, "andar": 1, "acabar": 1, "palco": 1, "corpo3d": 0, "pedir": 1, "mudar": 2, "menu": 0}.get(a.comando, 0)
     if len(a.alvo) < quantos:
         raise SystemExit(f"{a.comando} precisa de {quantos} nome(s) ou arquivo(s) depois do comando; veja via_mov.py --help")
-    if a.comando in ("achar", "ver", "esfera", "revisar", "apurar", "montar", "pedir", "mudar", "kit", "mao3d", "corpo3d", "andar", "acabar") and not a.saida:
+    if a.comando in ("achar", "ver", "esfera", "revisar", "apurar", "montar", "pedir", "mudar", "kit", "mao3d", "corpo3d", "andar", "acabar", "palco") and not a.saida:
         raise SystemExit(f"{a.comando} precisa de --saida PASTA")
     if a.comando in ("revisar", "apurar", "voltar") and not a.banco:
         raise SystemExit(f"{a.comando} precisa de --banco PASTA, onde está o clipe")
@@ -584,7 +607,7 @@ def conferir_pedido(a):
         faltam = [f for f in a.alvo if not Path(f).is_file()]
         if faltam:
             raise SystemExit(f"arquivo não encontrado: {', '.join(faltam)}")
-    if a.comando in ("ver", "distancia", "medir", "mao3d"):
+    if a.comando in ("ver", "distancia", "medir", "mao3d", "palco"):
         banco = abrir_banco(a.banco)
         faltam = [n for n in a.alvo if n not in banco]
         if faltam:
@@ -593,7 +616,7 @@ def conferir_pedido(a):
 
 def main(argv=None):
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument("comando", choices=("achar", "extrair", "banco", "ver", "medir", "distancia", "revisar", "apurar", "esfera", "rosto", "blocos", "mao", "mao3d", "corpo3d", "andar", "acabar", "pedir", "mudar", "menu", "kit", "conferir", "montar", "voltar", "ponte"))
+    a.add_argument("comando", choices=("achar", "extrair", "banco", "ver", "medir", "distancia", "revisar", "apurar", "esfera", "rosto", "blocos", "mao", "mao3d", "corpo3d", "andar", "acabar", "palco", "pedir", "mudar", "menu", "kit", "conferir", "montar", "voltar", "ponte"))
     a.add_argument("alvo", nargs="*")
     a.add_argument("--banco", action="append", help="pasta com clipes seus (pode repetir); em 'extrair', onde gravar")
     a.add_argument("--saida")
@@ -611,6 +634,8 @@ def main(argv=None):
     a.add_argument("--inclinacao", type=float, default=0.0, help="em 'extrair': graus que a câmera do VÍDEO aponta para baixo")
     a.add_argument("--tombo", type=float, default=0.0, help="em 'extrair': graus que a câmera do VÍDEO está torta para o lado (roll_deg da VIA)")
     a.add_argument("--marcha", action="store_true", help="em 'extrair': é alguém ANDANDO; completa as pernas no ritmo do vídeo (não use para mancar, correr ou zumbi)")
+    a.add_argument("--assentar", action="store_true", help="em 'palco': prende o pé apoiado e faz cair a 9,81 m/s², mesmo um voo que flutua; grava N_assentado")
+    a.add_argument("--vista", type=float, default=60.0, help="em 'palco': para onde ele olha (0 a câmera, 90 a direita da tela)")
     a.add_argument("--perfil", action="store_true", help="em 'extrair': filmado de lado, câmera parada, movimento que não é andar (pulo, agachar, parar)")
     a.add_argument("--andar", help="em 'extrair': o .json que o comando `andar` gravou; já liga --marcha")
     a.add_argument("--animacao", help="em 'acabar': qual animação do arquivo, se houver várias")
@@ -664,6 +689,8 @@ def main(argv=None):
         medir_andar(a.alvo, a.de, a.ate, a.saida, a.modelos)
     elif a.comando == "acabar":
         acabar(a.alvo, a.animacao, a.efeitos, a.saida)
+    elif a.comando == "palco":
+        no_palco(a.alvo, a.banco, a.saida, a.modelos, a.assentar, a.vista)
     elif a.comando == "voltar":
         voltar(a.alvo[0], a.banco[0])
     elif a.comando == "ponte":

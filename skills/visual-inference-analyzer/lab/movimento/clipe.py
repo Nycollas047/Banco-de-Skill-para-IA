@@ -269,7 +269,8 @@ def avaliar(clipe, t):
 def poses_chave(v, fps, ciclo, tolerancia=5.0, por_segundo=18):
     """[pose] com os quadros que bastam para refazer `v` com erro de até `tolerancia` graus. Poucas poses = fácil de editar."""
     F = len(v)
-    peso = np.array([1.0 if j.split("_")[0] not in SEM_GRAUS else 40.0 for j, _ in CURVAS])
+    # altura do quadril: 5° de folga equivalem a 1,5 cm, senão o pulo sai com a gravidade errada
+    peso = np.array([1.0 if j.split("_")[0] not in SEM_GRAUS else 300.0 if j == "quadril" else 40.0 for j, _ in CURVAS])
     dura = F / fps if ciclo else (F - 1) / fps
     ks = [0] if ciclo else [0, F - 1]
     t = np.arange(F) / fps
@@ -286,7 +287,7 @@ def poses_chave(v, fps, ciclo, tolerancia=5.0, por_segundo=18):
     for k in ks:
         p = {"t": round(float(t[k]), 3)}
         for (j, a), i in COLUNA.items():
-            x = round(float(v[k, i]), 2 if j.split("_")[0] in SEM_GRAUS else 0)
+            x = round(float(v[k, i]), 3 if j == "quadril" else 2 if j.split("_")[0] in SEM_GRAUS else 0)
             if x:
                 p.setdefault(j, {})[a] = x if j.split("_")[0] in SEM_GRAUS else int(x)
         poses.append(p)

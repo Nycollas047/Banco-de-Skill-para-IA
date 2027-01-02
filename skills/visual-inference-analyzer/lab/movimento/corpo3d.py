@@ -353,11 +353,13 @@ def desenhar(c, curvas, virado=0.0, tamanho=(420, 560), partes=PARTES, fundo=(24
 
 
 def gravar_previa(c, caminho, clipes, fps=24, minimo_s=4.0):
-    """Vídeo: corpo de frente, corpo de lado, rosto e mãos de perto, acompanhando a pose."""
+    """Vídeo: corpo de frente e de lado no palco (chão, régua e contato), rosto e mãos de perto, acompanhando a pose."""
+    import palco
     dura = duracao(clipes)
     n = max(2, int(round(dura * fps)))
     voltas = max(1, int(np.ceil(minimo_s / dura))) if clipes["corpo"]["ciclo"] else 1
     curvas = juntar(clipes, np.arange(n) / fps)
+    cena = palco.Cena.de_clipes(c, clipes, fps)
     prontos = {}
 
     def pinta(k):
@@ -366,8 +368,9 @@ def gravar_previa(c, caminho, clipes, fps=24, minimo_s=4.0):
             v = curvas[k]
             R, T = c.posar(v)
             im = Image.new("RGB", (1160, 560), (24, 26, 32))
-            im.paste(desenhar(c, v, 0, (340, 560)), (0, 0))
-            im.paste(desenhar(c, v, -90, (340, 560)), (340, 0))
+            q = min(k, len(cena.R) - 1)
+            im.paste(cena.quadro(q, 0, (680, 680)).crop((170, 120, 510, 680)), (0, 0))
+            im.paste(cena.quadro(q, -90, (680, 680)).crop((170, 120, 510, 680)), (340, 0))
             olha = np.degrees(np.arctan2(R[N["head"]][0, 2], R[N["head"]][2, 2]))
             im.paste(desenhar(c, v, -olha, (480, 280), ("rosto",), foco=(*(T[N["head"]] + R[N["head"]] @ (0, 0.07, 0.03)), 0.3)), (680, 0))
             for i, s in enumerate("rl"):

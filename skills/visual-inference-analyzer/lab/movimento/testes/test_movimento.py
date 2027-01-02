@@ -3493,3 +3493,72 @@ def test_pulo_de_lado_mede_perna_altura_e_tempo_no_ar():
     assert parado["quadril", "sobe"].max() == 0                                       # tremor não vira pulo
     with pytest.raises(SystemExit, match="perfil"):
         marcha.de_lado(_filmar(k, 0, anda=0.0), 30)
+
+
+# ---------------------------------------------------------------- palco: chão e gravidade
+
+def _pulo(altura=0.25, g=9.81, fps=60):
+    """Clipe de um pulo reto: agacha, sobe `altura` metros caindo a `g`, amortece."""
+    import marcha
+    voo = 2 * np.sqrt(2 * altura / g)
+    dura = 1.0 + voo + 0.8
+    t = np.arange(int(dura * fps) + 1) / fps
+    v = np.zeros((len(t), len(cl.CURVAS)))
+    dobra = 70 * np.exp(-((t - 0.6) / 0.14) ** 2) + 60 * np.exp(-((t - 1.0 - voo - 0.25) / 0.12) ** 2)
+    for l in "de":
+        v[:, cl.COLUNA[f"perna_{l}", "frente"]], v[:, cl.COLUNA[f"joelho_{l}", "dobra"]] = dobra / 2, dobra
+    v[:, cl.COLUNA["quadril", "sobe"]] = np.clip(g / 2 * (t - 1.0) * (1.0 + voo - t), 0, None) / marcha.PERNA_M
+    poses, _ = cl.poses_chave(v, fps, False, tolerancia=1.0, por_segundo=60)
+    poses = [p for p in poses if p["t"] <= t[-1]]
+    return {"formato": cl.FORMATO, "nome": "p", "descricao": "x", "serve_para": ["x"], "ciclo": False, "duracao_s": round(float(t[-1]), 3), "poses": poses}, voo
+
+
+def test_palco_ve_contato_voo_e_gravidade(corpo3):
+    import palco
+    k, voo = _pulo()
+    f = palco.Cena.de_clipes(corpo3, {"corpo": k}, 60).fisica()
+    assert len(f["voos"]) == 1 and f["problemas"] == [] and f["afunda_cm"] < 1
+    assert f["voos"][0]["dura_s"] == pytest.approx(voo, abs=0.06) and f["voos"][0]["queda_m_s2"] == pytest.approx(9.81, abs=1.5)               # as pernas ainda esticam no começo do voo
+    lua, _ = _pulo(g=3.0)
+    f = palco.Cena.de_clipes(corpo3, {"corpo": lua}, 60).fisica()
+    assert "flutua" in f["voos"][0]["parece"] and len(f["problemas"]) == 1
+    parado = {**k, "duracao_s": 1.0, "poses": [{"t": 0}]}
+    assert palco.Cena.de_clipes(corpo3, {"corpo": parado}, 30).fisica()["toca_o_chao"] == "100%"
+
+
+def test_palco_acusa_pe_dentro_do_chao(corpo3):
+    import palco
+    R, T = corpo3.posar(np.zeros(len(cl.CURVAS)))
+    f = palco.Cena(corpo3, [(R, T - (0, 0.05, 0))] * 10, 30).fisica()
+    assert f["afunda_cm"] == pytest.approx(5, abs=0.1) and "entra" in f["problemas"][0]
+    im = np.asarray(palco.Cena(corpo3, [(R, T)] * 3, 30).quadro(0, tamanho=(240, 240)))
+    assert im.std() > 20                                                              # há cena desenhada
+
+
+def test_assentar_corrige_a_queda_sem_mexer_nos_angulos(corpo3):
+    import palco
+    lua, voo = _pulo(g=3.0)
+    igual, feito = palco.assentar(corpo3, lua)                                         # longe demais: pode ser estilo, não mexe sozinho
+    assert any("continua errado" in x for x in feito)
+    certo, _ = palco.assentar(corpo3, lua, forcar=True)
+    f = palco.Cena.de_clipes(corpo3, {"corpo": certo}, 60).fisica()
+    assert f["voos"][0]["queda_m_s2"] == pytest.approx(9.81, abs=1.2) and f["voos"][0]["dura_s"] == pytest.approx(voo, abs=0.1)
+    t = np.linspace(0, lua["duracao_s"], 40)
+    i = cl.COLUNA["joelho_d", "dobra"]
+    assert np.abs(cl.avaliar(certo, t)[:, i] - cl.avaliar(lua, t)[:, i]).max() < 7        # a folga das poses-chave
+
+
+def test_gravidade_acha_o_voo_mesmo_com_o_pe_mal_visto():
+    import marcha
+    t = np.arange(90) / 60
+    y = np.zeros(90)
+    y[30:57] = -400 * 9.81 / 2 * (t[30:57] - t[29]) * (t[57] - t[30:57])
+    w = marcha.no_ar(y + np.random.default_rng(0).normal(0, 0.8, 90), np.arange(33, 70), 60, 400)
+    assert abs(w[0] - 29) <= 3 and abs(w[-1] - 57) <= 3
+    assert marcha.no_ar(y * 0.4, np.arange(30, 57), 60, 400) is None                     # câmera lenta não passa
+
+
+def test_nenhum_modulo_do_laboratorio_esconde_outro():
+    """Dois arquivos com o mesmo nome em pastas diferentes: o Python abre um e o outro some calado."""
+    nomes = [f.stem for d in (AQUI, AQUI / "legado") for f in d.glob("*.py")]
+    assert sorted(nomes) == sorted(set(nomes))

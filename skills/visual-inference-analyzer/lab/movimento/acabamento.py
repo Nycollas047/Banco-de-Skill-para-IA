@@ -191,9 +191,13 @@ def apoios(a, P):
         for _ in range(10):                                              # a velocidade mais comum entre os pés baixos
             d = np.linalg.norm(juntos - chao, axis=1)
             chao = np.median(juntos[d <= max(np.percentile(d, 60), 1e-6)], 0)
+    if np.linalg.norm(chao) <= 0.25 * perna:                               # parado, a junta da ponta fica mais alta ou mais baixa conforme o pé inclina
+        perto = {l: sola[l][:, 1] - baixo < 0.10 * perna for l in "de"}
     toca = {}
     for l in "de":
-        c = perto[l] & (np.linalg.norm(vel[l][:, [0, 2]] - chao, axis=1) < 0.55 * max(np.linalg.norm(chao), 0.6 * perna)) & (np.abs(vel[l][:, 1]) < 0.9 * perna)
+        # chão parado: o pé que apoia pode patinar bastante e ainda ser apoio; o que passa no ar vai a mais de 1 perna por segundo
+        limite = 0.55 * np.linalg.norm(chao) if np.linalg.norm(chao) > 0.25 * perna else 1.1 * perna
+        c = perto[l] & (np.linalg.norm(vel[l][:, [0, 2]] - chao, axis=1) < limite) & (np.abs(vel[l][:, 1]) < 0.9 * perna)
         for falha in (1, 2):                                             # piscada de um ou dois quadros no meio do apoio não o parte em dois
             volta = np.roll if a.ciclo else lambda x, k: np.concatenate((np.zeros(k, bool), x[:-k])) if k > 0 else np.concatenate((x[-k:], np.zeros(-k, bool)))
             c = c | (volta(c, falha) & volta(c, -1)) | (volta(c, 1) & volta(c, -falha))

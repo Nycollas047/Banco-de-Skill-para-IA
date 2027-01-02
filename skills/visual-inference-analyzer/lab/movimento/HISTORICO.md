@@ -1086,6 +1086,18 @@ aprovação e fazer O-1 a O-3; nas mãos, usar o detector de palma no lugar da b
 - Vídeos gerados, perna esquerda vermelha e direita azul: o rastreador acertou qual perna é qual em 271 de 271 quadros em que dava para separar.
   Canela contra a cor: 1,7 a 3,5° de erro, fora um desvio fixo de 6 a 8° que pode ser da panturrilha. A coxa não deu régua (mão e quadril na frente).
 - Física deles: pulo de 18 cm fica 0,46 s no ar (o certo seria 0,38) e a queda sai a 4 a 6 m/s². Serviram de prova, não de calibração.
-- `gabarito.py`: ver a tabela no COMO-USAR. Cinco vistas foram feitas depois da última correção e passaram (até 4,5° e 6,1° com `--andar`).
+- `prova_de_captura.py`: ver a tabela no COMO-USAR. Cinco vistas foram feitas depois da última correção e passaram (até 4,5° e 6,1° com `--andar`).
 - Corrigido: a diagonal era tratada como frente. Na vista de costas, um andar teve a perna da frente certa em 92% dos quadros (meta 95%).
-- Novo `--perfil`. Falta: roupa larga e luz ruim no gabarito, corrida, vídeo real de pulo.
+- Novo `--perfil`. Falta: roupa larga e luz ruim no gabarito, corrida.
+
+## Palco e três vídeos de pulo (01/01/2027, ideia do Nyck: sem chão não dá para saber da física nem do contato)
+
+- O palco achou na hora um erro que a prévia sem chão escondia: um pulo caía a 5,2 m/s² (metade da gravidade). Causa: folga de uns 10 cm na altura
+  do quadril ao escolher as poses, e pouso decidido pelo ponto do pé. Agora a gravidade decide saída e pouso.
+- Gravidade medida nos vídeos com a régua da perna dele, antes de qualquer correção: 10,1 e 10,3 m/s² nos dois de um pulo só.
+- O terceiro vídeo tem 4 pulos, não 3. Voos: 0,37 s; 0,43 s; e 0,47, 0,47, 0,40, 0,30 s. Pé sobe 13; 18; e 25, 25, 19, 9 cm.
+- Depois de assentar, queda de 9,2 a 10,1 (isso é por construção, não prova). Pé apoiado, depois do `acabar`: 0,3, 0,1 e 1,1 cm/s. Chão atravessado: 0 cm.
+- Defeito achado no caminho: `acabar` não reconhecia apoio de pé que patina, justo o caso a corrigir. Com chão parado o limite agora é mais folgado.
+- Outro: `gabarito.py` novo escondia um `legado/gabarito.py` de mesmo nome e quebrou dois testes depois da última rodada. Renomeado para
+  `prova_de_captura.py`, e um teste impede nomes repetidos.
+- Limite: nos pulos altos a cabeça sai do quadro; o giro dela nesses instantes é chute do rastreador.

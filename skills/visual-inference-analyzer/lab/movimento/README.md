@@ -31,7 +31,8 @@ decisões, por data: [HISTORICO.md](HISTORICO.md). Licenças: [LICENCAS.md](LICE
 | Revisão por agente | `agente.py`, guia em [AGENTE.md](AGENTE.md) |
 | Ações ao mesmo tempo | `camadas.py`: receita base + gesto, guia em [GUIA-DE-MOVIMENTO.md](GUIA-DE-MOVIMENTO.md) |
 | Colisão e pé no chão | `solido.py` |
-| Prova com resposta exata | `gabarito.py`: filma um movimento conhecido e diz o erro da captura em graus |
+| Prova com resposta exata | `prova_de_captura.py`: filma um movimento conhecido e diz o erro da captura em graus |
+| Chão, contato e gravidade | `palco.py`: cena com grade e régua, queda contra 9,81 m/s², pé que toca, afunda ou escorrega |
 | Acabamento de `.glb` pronto | `acabamento.py`: pé preso, contra-rotação, atraso, antecipação, inclinação, em qualquer esqueleto conhecido |
 | Pernas de quem anda | `marcha.py`: ritmo e avanço medidos na imagem, quadril e joelho completados |
 | Medidas de um clipe | `fisica.py` |
@@ -54,7 +55,7 @@ decisões, por data: [HISTORICO.md](HISTORICO.md). Licenças: [LICENCAS.md](LICE
 | Arquivo | Situação |
 | --- | --- |
 | `conferir_marcas.py` | guardar: régua contra juntas marcadas à mão, serve para medir mudanças na captura |
-| `revisor.py`, `gabarito.py` | as boas ideias (folha às cegas, erro plantado) foram para `agente.py`; este revisor é o da captura com chão |
+| `revisor.py`, `prova_de_captura.py` | as boas ideias (folha às cegas, erro plantado) foram para `agente.py`; este revisor é o da captura com chão |
 | `pov.py`, `corpo.py` | guardar: primeira pessoa; o corpo inferido erra demais para virar animação |
 | `lente.py`, `marcar_pessoas.py` | ferramentas de apoio de estudos pontuais |
 | `mod.py` | substituído por `via_mov.py montar`; pode ser apagado |

@@ -1,6 +1,6 @@
 """Prova de captura com resposta exata: um movimento conhecido é filmado por uma câmera simulada e passa pela captura de verdade.
 
-    python gabarito.py --saida S [--vistas 0,45,90,180] [--movimentos andar_normal,personagem.glb:walk]
+    python prova_de_captura.py --saida S [--vistas 0,45,90,180] [--movimentos andar_normal,personagem.glb:walk]
 
 Sai a tabela de erro em graus (quadril e joelho) de cada vista: a captura crua, com --marcha e com o andar medido de lado (`--andar`).
 Mede a captura num manequim liso e bem iluminado. Roupa, luz ruim e gente de verdade não entram: acerto aqui é necessário, não suficiente.

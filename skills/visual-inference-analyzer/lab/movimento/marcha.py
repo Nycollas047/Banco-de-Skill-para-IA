@@ -179,21 +179,65 @@ def de_lado(px, fps):
         sai[f"pe_{l}", "ponta"] = (sola, coxa, joelho)
     baixo = np.max(baixo, 0)
     chao = float(np.percentile(baixo, 75))                                     # quase sempre há um pé no chão
-    alto = np.clip((chao - liso(baixo, 8.0)) / coxa_px, 0, None)
+    alto_bruto = (chao - liso(baixo, 8.0)) / coxa_px
+    alto = np.clip(alto_bruto, 0, None)
     alto = np.where(alto > 0.05, alto, 0.0)                                      # abaixo disto é o tremor do ponto
-    for k in _trechos(alto > 0):                                               # pé baixo por tempo demais não é voo: é ponto fora do lugar ou ponta de pé
+    massa, px_m = centro_de_massa(px)[:, 1], coxa_px / PERNA_M
+    voos = []
+    for k in _trechos(alto > 0):
         cai = 2 * np.sqrt(2 * alto[k].max() * PERNA_M / 9.81)
-        if len(k) < 3 or len(k) / fps > 1.8 * cai:
+        w = no_ar(massa, k, fps, px_m)
+        if w is not None:                                                     # a gravidade diz onde o voo começa e acaba; o ponto do pé, não
+            novo = np.zeros(len(alto))
+            novo[w] = np.clip(alto_bruto[w] - np.interp(w, (w[0], w[-1]), alto_bruto[w[[0, -1]]]), 0, None)
+            alto[k[0]:k[-1] + 1] = 0.0
+            alto[w] = novo[w]
+            voos.append((w, True))
+        elif len(k) / fps < 0.1 or len(k) / fps > 1.8 * cai:                   # curto demais, ou pé baixo por tempo demais: não é voo
             alto[k] = 0.0
+        else:
+            voos.append((k, False))
     for l in "de":
         sola, coxa, joelho = sai[f"pe_{l}", "ponta"]
         apoiado = baixo > chao - 0.03 * coxa_px
         sai[f"pe_{l}", "ponta"] = np.clip(liso(sola - np.median(sola[apoiado] if apoiado.sum() > 5 else sola), 6.0) - pe_sozinho(coxa, joelho), -80, 45)
     sai["quadril", "sobe"] = np.clip(alto, 0, 2)
-    voos = _trechos(alto > 0)
+    x = liso(rumo * px[:, [23, 24], 0].mean(1), 5.0) / coxa_px                  # câmera parada: o quadril anda de verdade na imagem
+    x = x - np.median(x)
+    anda = np.abs(x).max() > 1.4
+    sai["quadril", "frente"] = np.zeros(len(x)) if anda else x
     return sai, ["pernas medidas de lado, quadro a quadro; abrir e girar a coxa não aparecem de lado",
-                 *(f"no ar por {len(k) / fps:.2f} s, pé a {alto[k].max() * PERNA_M:.2f} m: com gravidade de verdade seriam {2 * np.sqrt(2 * alto[k].max() * PERNA_M / 9.81):.2f} s"
-                   for k in voos)]
+                 *(["a pessoa atravessa a tela: o boneco fica no lugar"] if anda else []),
+                 *(f"no ar por {len(k) / fps:.2f} s, pé a {alto[k].max() * PERNA_M:.2f} m: " + ("a queda do corpo é a da gravidade" if certo else
+                   "a queda do corpo NÃO é a da gravidade (câmera lenta, vídeo gerado por IA, ou o corpo mal visto)") for k, certo in voos)]
+
+
+def centro_de_massa(px):
+    """(F, 2) na imagem, pelas frações de massa de tabela (Winter) entre as juntas."""
+    m = lambda a, b, u: px[:, a] * (1 - u) + px[:, b] * u
+    ombros, quadris = m(11, 12, 0.5), m(23, 24, 0.5)
+    return 0.081 * m(7, 8, 0.5) + 0.497 * (ombros + quadris) / 2 + sum(
+        0.028 * m(11 + i, 13 + i, 0.44) + 0.022 * m(13 + i, 15 + i, 0.6) + 0.1 * m(23 + i, 25 + i, 0.43) + 0.0465 * m(25 + i, 27 + i, 0.43)
+        + 0.0145 * m(29 + i, 31 + i, 0.5) for i in (0, 1))
+
+
+def no_ar(y, k, fps, px_m, folga=0.25):
+    """Quadros, dentro (e perto) de `k`, em que o centro de massa cai como cai tudo: parábola de 9,81 m/s². None = em nenhum pedaço.
+
+    `y` cresce para baixo, em pixels. Fica o maior pedaço que passa; pelo menos 0,15 s."""
+    borda = int(0.06 * fps)
+    a0, b0, n = max(0, k[0] - borda), min(len(y) - 1, k[-1] + borda), max(5, int(0.15 * fps))
+    for tamanho in range(b0 - a0 + 1, n - 1, -1):
+        melhor = None
+        for a in range(a0, b0 - tamanho + 2):
+            t = np.arange(tamanho) / fps
+            c = np.polyfit(t - t.mean(), y[a:a + tamanho], 2)
+            sobra = float(np.std(y[a:a + tamanho] - np.polyval(c, t - t.mean())))
+            if abs(2 * c[0] / (9.81 * px_m) - 1) < folga and sobra < 0.006 * px_m and (melhor is None or sobra < melhor[0]):
+                melhor = (sobra, a)
+        if melhor:
+            return np.arange(melhor[1], melhor[1] + tamanho)
+    return None
 
 
 def _trechos(c):

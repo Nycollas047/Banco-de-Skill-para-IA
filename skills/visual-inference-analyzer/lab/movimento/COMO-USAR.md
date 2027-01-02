@@ -80,7 +80,7 @@ python via_mov.py andar ida.json volta.json --saida pessoa.json           # junt
 
 ### Quanto dá para confiar na captura de quem anda
 
-Erro médio em graus, com resposta exata (`gabarito.py`: 3 andares, 9 vistas, manequim liso):
+Erro médio em graus, com resposta exata (`prova_de_captura.py`: 3 andares, 9 vistas, manequim liso):
 
 | Vista | Quadril | Joelho | Situação |
 | --- | --- | --- | --- |
@@ -94,6 +94,19 @@ Erro médio em graus, com resposta exata (`gabarito.py`: 3 andares, 9 vistas, ma
 
 Pulo, agachar, dar um passo e parar. Câmera parada, pessoa de perfil. Pernas e altura do pulo saem medidas quadro a quadro, e o aviso diz se o
 tempo no ar combina com a gravidade (vídeo gerado por IA costuma não combinar).
+
+### Palco: chão, parede com régua e gravidade
+
+`python via_mov.py palco NOME --saida S` põe o clipe num chão a 0 m, com grade de 50 cm e parede com metros, e confere:
+
+| Pergunta | Como responde |
+|---|---|
+| O pé toca o chão? | menor altura da malha do pé: verde tocando, amarelo no ar, vermelho abaixo do chão |
+| Está caindo certo? | queda do centro de massa no ar, contra 9,81 m/s² |
+| O pé escorrega? | quanto o pé apoiado anda, em cm/s |
+
+`--assentar` corrige só a altura e o lugar do quadril (os ângulos ficam); se a queda estiver muito longe da gravidade, avisa em vez de mexer,
+porque pode ser estilo. `extrair --perfil` já faz isso sozinho. O palco é um mundo plano: não conhece degrau, mesa nem rampa.
 
 ### Acabamento de uma animação pronta: `acabar`
 
