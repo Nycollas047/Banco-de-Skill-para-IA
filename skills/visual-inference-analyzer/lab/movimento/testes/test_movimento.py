@@ -3768,11 +3768,11 @@ def test_clipe_avisa_quando_as_pernas_vieram_trocadas(tmp_path):
         assert any("lado trocado" in a for a in k.get("avisos", [])) == tem
 
 
-# ---------------------------------------------------------------- braços com corpo (bracos.py)
+# ---------------------------------------------------------------- braços com corpo (membros.py)
 
 def _bracos_filmados(curvas, virado, ruido=0.01, fundo=0.25):
     """(px, pesos, peito, 3D do modelo): braços conhecidos projetados, e um 3D cuja profundidade é quase só chute."""
-    import bracos
+    import membros
     import minecraft as mc
     r, F = np.random.default_rng(3), len(curvas["d"])
     peito = np.repeat(mc.de_euler((0, virado, 0))[None], F, 0)
@@ -3780,9 +3780,9 @@ def _bracos_filmados(curvas, virado, ruido=0.01, fundo=0.25):
     m[:, 11], m[:, 12], m[:, 23], m[:, 24] = (-0.35, 1, 0), (0.35, 1, 0), (-0.2, 0, 0), (0.2, 0, 0)
     m = np.einsum("fij,fkj->fki", peito, m)
     for l, i, lado in (("e", 0, -1), ("d", 1, 1)):
-        u, v = bracos._direcoes(curvas[l], lado)
-        m[:, 13 + i] = m[:, 11 + i] + np.einsum("fij,fj->fi", peito, u) * bracos.COMUM[0]
-        m[:, 15 + i] = m[:, 13 + i] + np.einsum("fij,fj->fi", peito, v) * bracos.COMUM[1]
+        u, v = membros._direcoes(curvas[l], lado)
+        m[:, 13 + i] = m[:, 11 + i] + np.einsum("fij,fj->fi", peito, u) * membros.BRACO.comum[0]
+        m[:, 15 + i] = m[:, 13 + i] + np.einsum("fij,fj->fi", peito, v) * membros.BRACO.comum[1]
     camera = m * (-1, -1, 1)
     px = camera[:, :, :2] * 200 + 400 + r.normal(0, ruido * 200, (F, 33, 2))
     modelo = camera.copy()
@@ -3791,34 +3791,34 @@ def _bracos_filmados(curvas, virado, ruido=0.01, fundo=0.25):
 
 
 def _erro_do_braco(a, b, lado):
-    import bracos
-    u, v = bracos._direcoes(a, lado), bracos._direcoes(b, lado)
+    import membros
+    u, v = membros._direcoes(a, lado), membros._direcoes(b, lado)
     return np.mean([np.degrees(np.arccos(np.clip((x * y).sum(-1), -1, 1))).mean() for x, y in zip(u, v)])
 
 
 @pytest.mark.parametrize("virado,teto", [(90, 7), (45, 9)])
 def test_braco_com_corpo_ignora_a_profundidade_inventada(virado, teto):
-    import bracos
+    import membros
     t = np.arange(60) / 30
     c = {l: np.column_stack((22 * np.sin(2 * np.pi * t + f), 7 + 0 * t, 0 * t, 20 + 6 * np.sin(2 * np.pi * t + f))) for l, f in (("d", 0), ("e", np.pi))}
     px, w, peito, m = _bracos_filmados(c, virado)
-    x, _, ossos = bracos.medir(px, w, peito, m, 30.0)
+    x, _, ossos = membros.medir(px, w, peito, m, 30.0)
     assert _erro_do_braco(x["d"], c["d"], 1) < teto and _erro_do_braco(x["e"], c["e"], -1) < teto
-    assert ossos == pytest.approx(bracos.COMUM, rel=0.08)
+    assert ossos == pytest.approx(membros.BRACO.comum, rel=0.08)
 
 
 def test_braco_erguido_nao_e_puxado_para_baixo():
-    import bracos
+    import membros
     t = np.arange(60) / 30
     alto = np.column_stack((90 + 50 * np.sin(2 * np.pi * t), 8 + 0 * t, 0 * t, 25 + 0 * t))
     px, w, peito, m = _bracos_filmados({"d": alto, "e": alto}, 90)
-    x = bracos.medir(px, w, peito, m, 30.0)[0]["d"]
+    x = membros.medir(px, w, peito, m, 30.0)[0]["d"]
     assert _erro_do_braco(x, alto, 1) < 10 and x[:, 0].max() > 125
-    assert (x >= bracos.LIMITE[:, 0] - 4).all() and (x <= bracos.LIMITE[:, 1] + 4).all()
+    assert (x >= membros.BRACO.limite[:, 0] - 4).all() and (x <= membros.BRACO.limite[:, 1] + 4).all()
 
 
 def test_direcoes_do_braco_sao_as_do_clipe():
-    import bracos
+    import membros
     import minecraft as mc
     x = np.array([35.0, 20, -15, 50])
     for l, lado in (("d", 1), ("e", -1)):
@@ -3827,8 +3827,75 @@ def test_direcoes_do_braco_sao_as_do_clipe():
             v[cl.COLUNA[f"braco_{l}", a]] = y
         v[cl.COLUNA[f"cotovelo_{l}", "dobra"]] = x[3]
         r = cl.para_rotacoes(v)[0]
-        u, w = bracos._direcoes(x, lado)
+        u, w = membros._direcoes(x, lado)
         assert np.allclose(u, r[f"braco_{l}"] @ (0, -1, 0)) and np.allclose(w, r[f"antebraco_{l}"] @ (0, -1, 0))
+
+
+def _pernas_filmadas(curvas, virado, fundo=0.25):
+    """(px, 3D do modelo): agachamento conhecido, com a profundidade do modelo quase só chute."""
+    import membros
+    import minecraft as mc
+    r, F, P = np.random.default_rng(5), len(curvas["d"]), membros.PERNA
+    bacia, m = mc.de_euler((0, virado, 0)), np.zeros((F, 33, 3))
+    m[:, 11], m[:, 12], m[:, 23], m[:, 24] = (-0.35, 1, 0), (0.35, 1, 0), (-0.2, 0, 0), (0.2, 0, 0)
+    for l, i, lado in (("e", 0, -1), ("d", 1, 1)):
+        u, v = membros._direcoes(curvas[l], lado, P.dobra)
+        m[:, 25 + i] = m[:, 23 + i] + u * P.comum[0]
+        m[:, 27 + i] = m[:, 25 + i] + v * P.comum[1]
+    m[:, 29:31] = m[:, 31:33] = m[:, 27:29]
+    camera = np.einsum("ij,fkj->fki", bacia, m) * (-1, -1, 1)
+    modelo = camera.copy()
+    modelo[:, 25:29, 2] += fundo * np.sin(np.arange(F) / 3)[:, None] + r.normal(0, 0.05, (F, 4))
+    return camera[:, :, :2] * 200 + 400 + r.normal(0, 2, (F, 33, 2)), modelo, np.repeat(bacia[None], F, 0)
+
+
+@pytest.mark.parametrize("virado", [90, 45])
+def test_perna_com_corpo_ignora_a_profundidade_inventada(virado):
+    import membros
+    t, P = np.arange(60) / 30, membros.PERNA
+    b = (1 - np.cos(np.pi * t)) / 2
+    c = np.column_stack((80 * b, 8 + 0 * t, 0 * t, 110 * b))
+    px, m, bacia = _pernas_filmadas({"d": c, "e": c}, virado)
+    x, _, ossos = membros.medir(px, np.ones((60, 33)), bacia, m, 30.0, None, P)
+    assert ossos == pytest.approx(P.comum, rel=0.1)
+    for l, lado in (("d", 1), ("e", -1)):
+        erro = [np.degrees(np.arccos(np.clip((u * v).sum(-1), -1, 1))).mean()
+                for u, v in zip(membros._direcoes(x[l], lado, P.dobra), membros._direcoes(c, lado, P.dobra))]
+        assert max(erro) < 10, (l, erro)
+        assert x[l][:, 3].max() > 95 and x[l][:, 3].min() > -5                                # agacha de verdade e o joelho não dobra para a frente
+
+
+def test_direcoes_da_perna_sao_as_do_clipe():
+    import membros
+    x = np.array([40.0, 15, 10, 60])
+    for l, lado in (("d", 1), ("e", -1)):
+        v = np.zeros(len(cl.CURVAS))
+        for a, y in zip(("frente", "abre", "gira"), x):
+            v[cl.COLUNA[f"perna_{l}", a]] = y
+        v[cl.COLUNA[f"joelho_{l}", "dobra"]] = x[3]
+        r = cl.para_rotacoes(v)[0]
+        u, w = membros._direcoes(x, lado, membros.PERNA.dobra)
+        assert np.allclose(u, r[f"coxa_{l}"] @ (0, -1, 0)) and np.allclose(w, r[f"canela_{l}"] @ (0, -1, 0))
+
+
+@pytest.mark.parametrize("meia_volta", [False, True])
+def test_perna_medida_entra_no_clipe_menos_em_quem_da_meia_volta(meia_volta, tmp_path, monkeypatch):
+    import membros
+    t, pedidas, medir = np.arange(60) / 30, [], membros.medir
+    c = np.column_stack((60 * np.sin(np.pi * t) ** 2, 8 + 0 * t, 0 * t, 90 * np.sin(np.pi * t) ** 2))
+    px, m, _ = _pernas_filmadas({"d": c, "e": c}, 90)
+    for a, b in ((13, 11), (14, 12), (15, 11), (16, 12)):
+        px[:, a], m[:, a] = px[:, b] + (0, 60 if a < 15 else 110), m[:, b] + (0, 0.3 if a < 15 else 0.55, 0)
+    if meia_volta:
+        g = np.radians(np.linspace(0, 180, 60))
+        giro = np.array([[[np.cos(a), 0, np.sin(a)], [0, 1, 0], [-np.sin(a), 0, np.cos(a)]] for a in g])
+        m = np.einsum("fij,fkj->fki", giro, m)
+    monkeypatch.setattr(membros, "medir", lambda *a: pedidas.append(a[6] if len(a) > 6 else membros.BRACO) or medir(*a))
+    np.savez(tmp_path / "c.npz", pontos33=m, pesos=np.ones((60, 33)), pontos_px=px, tempos=t, fps=30.0)
+    v = cl.de_captura(np.load(tmp_path / "c.npz"), "x", "x", ["x"], desviar=False)[2]
+    assert (membros.PERNA in pedidas) == (not meia_volta)
+    if not meia_volta:
+        assert abs(v[:, cl.COLUNA["joelho_d", "dobra"]] - c[:len(v), 3]).mean() < 12
 
 
 def test_balanco_completa_so_o_que_nao_se_ve():

@@ -413,14 +413,23 @@ def de_captura(npz, nome, descricao, serve_para, ciclo=False, forca=1.0, fonte="
                              np.stack([npz[f"rosto_{n}"] for n in ("virar", "erguer", "tombar")], 1))
         mundo = np.diag((-1.0, -1.0, 1.0)) @ nivel @ np.diag((-1.0, -1.0, 1.0))       # a mesma conta nos eixos do boneco
         rot = [{**r, **{n: mundo @ q[n] for n in ("cabeca", "mandibula", "olho_d", "olho_e")}} for r, q in zip(rot, rosto)]
-    pendulo = None
-    if "pontos_px" in npz.files:                              # braços com corpo: osso que não estica, limite, peso e inércia (bracos.py)
-        import bracos
+    pendulo = passadas = None
+    if "pontos_px" in npz.files:                              # braços com corpo: osso que não estica, limite, peso e inércia (membros.py)
+        import membros
         crus = mc.rotacoes(npz["pontos33"]) if inclinacao or tombo else rot
         antes = de_rotacoes(crus)
         do_braco = {l: [COLUNA[f"braco_{l}", a] for a in ("frente", "abre", "gira")] + [COLUNA[f"cotovelo_{l}", "dobra"]] for l in "de"}
-        pendulo = bracos.medir(npz["pontos_px"], npz["pesos"], np.stack([r["corpo"] for r in crus]), npz["pontos33"], fps,
+        pendulo = membros.medir(npz["pontos_px"], npz["pesos"], np.stack([r["corpo"] for r in crus]), npz["pontos33"], fps,
                                {l: antes[:, c] for l, c in do_braco.items()})
+        da_perna = {l: [COLUNA[f"perna_{l}", a] for a in ("frente", "abre", "gira")] + [COLUNA[f"joelho_{l}", "dobra"]] for l in "de"}
+        bacia, olha = np.median([-r["corpo"][:, 2] for r in crus], axis=0) * (1, 0, 1), np.array([-r["corpo"][:, 2] for r in crus]) * (1, 0, 1)
+        vai = np.linalg.norm(bacia) > 0.3 and np.percentile(olha @ (bacia / np.linalg.norm(bacia)) / np.maximum(np.linalg.norm(olha, axis=1), 1e-9), 10) > 0.5
+        if vai and virar_para_frente and not marcha and not perfil:        # quem dá meia-volta não tem uma bacia só: fica o 3D do modelo
+            import malha
+            g = malha.giro_minimo(bacia, np.array([0, 0, -1.0]))
+            soltas = de_rotacoes([{n: g @ q if n != "raiz" else q for n, q in r.items()} for r in crus])
+            passadas = membros.medir(npz["pontos_px"], npz["pesos"], np.repeat(g.T[None], F, 0), npz["pontos33"], fps,
+                                     {l: soltas[:, c] for l, c in da_perna.items()}, membros.PERNA)
     giro_camera = 0.0
     if virar_para_frente:                                     # o clipe olha para a frente do boneco, não para a câmera
         import malha
@@ -440,6 +449,9 @@ def de_captura(npz, nome, descricao, serve_para, ciclo=False, forca=1.0, fonte="
     if pendulo is not None:
         for l, c in do_braco.items():
             v[:, c] = pendulo[0][l]
+    if passadas is not None:
+        for l, c in da_perna.items():
+            v[:, c] = passadas[0][l]
     v[:, COLUNA["boca", "abre"]], pesos["boca"] = np.nan_to_num(boca), np.isfinite(boca).astype(float)
     if "rosto_palpebra_e" in npz.files:
         olho = (npz["rosto_palpebra_e"] + npz["rosto_palpebra_d"]) / 2

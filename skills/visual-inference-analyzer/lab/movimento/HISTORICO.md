@@ -1156,6 +1156,17 @@ aprovação e fazer O-1 a O-3; nas mãos, usar o detector de palma no lugar da b
   próprio banco, e o balanço comum usado de frente se parece com ele. O do Mixamo é o mais honesto.
 - Pioram: abrir de frente (18 → 27° num braço) e na diagonal (17 → 22°). Abrir e avançar o braço se parecem na imagem.
 
+## Pernas e tronco (02/01/2027)
+
+- `bracos.py` virou `membros.py`: a mesma conta serve à perna, com outros tamanhos, limites e o joelho dobrando para trás.
+- Pernas, no caminho inteiro (`clipe.de_captura`): agachar, chutar e girar o tronco 10,2 → 7,9°; dois movimentos soltos, fora do ajuste, 20,1 → 15,7°.
+  Nenhum parâmetro foi mexido por causa disso: os palpites iniciais já eram os melhores. Pior caso: chute na diagonal, perna que chuta, 4 → 10°.
+  Agachar de lado: a perna de trás, tapada pela da frente, continua em 31°.
+- Tronco (coluna de tamanho fixo, ombros, limite e inércia): **não entrou**. Ajuste 9,2 → 13,0°, fora do ajuste 10,8 → 19,4°. A distância entre os
+  ombros muda de pessoa para pessoa e com o encolher deles, e a conta lê isso como giro: andando de frente o erro foi de 5 para 37°.
+  Ideia para quem quiser tentar: aprender a largura dos ombros da pessoa num instante de frente, ou uma rede que veja a roupa do peito.
+- Cabeça já era tratada como corpo rígido (`cabeca.py`).
+
 ## Roadmap, etapa 3: motor de jogo (02/01/2027)
 
 - Godot 4.6.1, sem placa de vídeo. Corpo, rosto e mãos comparados vértice a vértice com a nossa conta, em 10 instantes: pior 0,07 mm lendo o

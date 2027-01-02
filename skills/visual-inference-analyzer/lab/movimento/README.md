@@ -1,7 +1,7 @@
 # VIA Movimento
 
 Extrai movimento de vídeo e transforma em **animação e comportamento para bonecos 3D** de jogos e projetos animados.
-Laboratório da VIA, experimental: fica fora do pacote publicado.
+Laboratório da VIA, experimental: o código fica aqui, fora do pacote que se instala.
 
 ```
 vídeo ─► achar ─► extrair ──► clipe.json ─► BANCO ─► personagem.json ─► montar ─► jogo
@@ -35,7 +35,7 @@ decisões, por data: [HISTORICO.md](HISTORICO.md). Licenças: [LICENCAS.md](LICE
 | Cabeça, também de perfil | `cabeca.py`: cabeça rígida encaixada nos pontos do rosto; acha a orelha escondida |
 | Giro da cabeça pela imagem (opcional) | `rede_cabeca.py`: rede WHENet (Huawei, BSD-3-Clause), convertida aqui; `prova_de_cabeca.py` mede o erro |
 | Roupa larga e luz ruim de mentira, para as provas | `vestir.py`: calça larga, casaco comprido, escuro e contraluz sem mexer no corpo |
-| Braços com osso fixo, limite, peso e inércia | `bracos.py`: a parte do ragdoll que serve para medir |
+| Braços e pernas com osso fixo, limite, peso e inércia | `membros.py`: a parte do ragdoll que serve para medir |
 | Projeto jogável no Godot | `motor.py` e a pasta `godot/`: personagem, animações, velocidade do passo e ragdoll |
 | Chão, contato e gravidade | `palco.py`: cena com grade e régua, queda contra 9,81 m/s², pé que toca, afunda ou escorrega |
 | Acabamento de `.glb` pronto | `acabamento.py`: pé preso, contra-rotação, atraso, antecipação, inclinação, em qualquer esqueleto conhecido |

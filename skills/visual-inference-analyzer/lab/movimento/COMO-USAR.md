@@ -111,7 +111,7 @@ De perfil, a inclinação para o ombro não aparece na imagem e fica reta. `prov
 
 ### Braços
 
-`bracos.py` trata o braço como o do ragdoll: dois ossos que não esticam, limites de junta, peso e inércia. Quem move é o vídeo, não a queda.
+`membros.py` trata o braço como o do ragdoll: dois ossos que não esticam, limites de junta, peso e inércia. Quem move é o vídeo, não a queda.
 Assim a profundidade sai do braço que faria menos força, e não do chute do modelo de pontos.
 
 | Movimento (erro médio da direção, braços à vista) | Antes | Agora |
@@ -122,6 +122,19 @@ Assim a profundidade sai do braço que faria menos força, e não do chute do mo
 
 Andando, o braço tapado pelo corpo faz o do outro, meia passada depois; de frente o vaivém é o comum de quem anda. Os dois saem com aviso.
 Fora do andar, braço tapado não é medido. Abrir os braços de frente para a câmera ainda pode sair pior que antes.
+
+### Pernas fora do andar
+
+`membros.py` faz o mesmo com a coxa e a canela de quem agacha, chuta ou se mexe solto.
+
+| Movimento (erro médio da direção da coxa e da canela) | Antes | Agora |
+|---|---|---|
+| agachar, chutar, girar o tronco (usados no ajuste) | 10° | 8° |
+| dois movimentos soltos, fora do ajuste | 20° | 16° |
+
+Não entra em quem dá meia-volta, nem em quem anda (ali vale `marcha.py`), nem com `--perfil`.
+Tronco: o mesmo jeito foi testado e **piorou** (11 → 19° fora do ajuste), então não entrou. Ombro largo ou peito girado são iguais na imagem.
+O tronco erra de 3 a 9° em pé e de 10 a 20° quando a pessoa torce o corpo.
 
 ### Roupa larga e luz ruim
 

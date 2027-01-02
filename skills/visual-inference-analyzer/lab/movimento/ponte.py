@@ -41,7 +41,7 @@ RECURSOS = [
     ("medidas do clipe", "medir, distancia", "testado", "testes com resposta conhecida", "comparar com movimento medido fora daqui"),
     ("câmera de cima", "ver --camera", "testado", "testes de geometria; câmera medida num jogo", "personagem perto da câmera"),
     ("agente revisor", "revisar, apurar", "experimental", "acha bem, dosa mal a correção", "ele dizer onde a mão está e o código achar o ângulo"),
-    ("mod do Minecraft", "montar", "experimental", "a 1.2 funcionou no jogo; a 1.6 DEU ERRADO no jogo do Nyck (01/01), causa não apurada", "saber o que aconteceu; testar num mundo novo, um mob por vez"),
+    ("mod do Minecraft", "montar", "experimental", "a 1.2 funcionou no jogo; a 1.6 DEU ERRADO no jogo do autor (01/01), causa não apurada", "saber o que aconteceu; testar num mundo novo, um mob por vez"),
 ]
 
 

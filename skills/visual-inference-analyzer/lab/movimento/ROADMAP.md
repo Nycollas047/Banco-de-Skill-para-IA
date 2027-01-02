@@ -19,9 +19,9 @@ Objetivo: extrair movimento de vídeo para animar e dar comportamento a bonecos 
 
 | Prioridade | O que | Por quê |
 | --- | --- | --- |
-| P0 | descobrir o que o mod 1.6 fez no jogo | deu errado com o Nyck em 01/01 e ele teve de desinstalar o jogo; até saber, não entregar mod novo sem ele pedir |
+| P0 | descobrir o que o mod 1.6 fez no Minecraft | deu errado em 01/01 e o jogo teve de ser reinstalado; causa não apurada. Faça cópia dos mundos antes de testar qualquer mod |
 | P0 | ver um modelo menos capaz usar o kit | o Gemini não conseguiu com o mod pronto; `pedir` foi feito para isso e ainda não foi visto com ele |
-| P0 | um vídeo com gabarito (movimento medido por outro programa ou captura pronta com licença livre) | sem ele não há erro em graus, só "parece certo"; é o que falta para dizer "validado" |
+| P0 | gravações reais com gabarito (movimento medido por outro programa, ou captura pronta com licença livre) | os erros em graus de hoje vêm de personagem 3D filmado por câmera simulada; em gente de verdade não há número. **Parada por falta de quem ajude a gravar** |
 | P1 | juntar duas câmeras, de frente e de lado, do mesmo movimento | cada vista é cega para metade dos ângulos; junta, uma cobre a outra |
 | P1 | rastrear blocos mais depressa (meio segundo por quadro hoje) | 10 s de vídeo levam 2 minutos |
 | P1 | `blocos` com outro personagem, cores e textura | tudo foi feito com um zumbi só |
@@ -44,4 +44,4 @@ Objetivo: extrair movimento de vídeo para animar e dar comportamento a bonecos 
 3. Mais clipes no banco: pular, girar no lugar, subir, sentar, susto.
 4. Exportar para outros motores (BVH ou glTF a partir do clipe).
 5. Mãos e dedos no clipe: feito, experimental. Depois: pés, coluna dobrável e um boneco com dedos para onde o jogo aceitar.
-6. Entrar no pacote da VIA: só com testes aprovados e OK do Nyck.
+6. Entrar no pacote da VIA: só com testes aprovados e números em gente de verdade.
