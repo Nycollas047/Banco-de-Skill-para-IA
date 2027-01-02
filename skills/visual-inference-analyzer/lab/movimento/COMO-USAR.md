@@ -109,6 +109,22 @@ A rede só entra nos quadros em que seis recortes dela concordam; esses quadros 
 **Grave começando com 1 s de rosto virado para a câmera**: sem isso o subir e descer da cabeça sai menor que o real, e o programa avisa.
 De perfil, a inclinação para o ombro não aparece na imagem e fica reta. `prova_de_cabeca.py` refaz a medição.
 
+### Roupa larga e luz ruim
+
+Medido num personagem vestido e filmado no escuro, sempre de movimento conhecido (andar, de lado, erro em graus):
+
+| Condição | Quadril | Joelho |
+|---|---|---|
+| justa, luz boa | 4 | 5 |
+| justa, no escuro ou contra a luz | 4 | 5 a 7 |
+| calça larga, luz boa | 4 | 6 |
+| casaco comprido, luz boa | 5 | 10 |
+| calça larga **e** escuro | 5 a 7 | 8 a 10, com aviso |
+| casaco comprido **e** escuro | 7 | 13, com aviso |
+
+Uma dificuldade de cada vez quase não atrapalha; duas juntas, sim. O que quebrava era o modelo trocar a perna esquerda pela direita, e isso agora é
+arrumado (`capturar.destrocar_pernas`, `marcha.destrocar`). Clarear o vídeo antes não ajudou. Para refazer: `prova_de_captura.py --roupa larga --luz escura`.
+
 ### Palco: chão, parede com régua e gravidade
 
 `python via_mov.py palco NOME --saida S` põe o clipe num chão a 0 m, com grade de 50 cm e parede com metros, e confere:

@@ -34,6 +34,7 @@ decisões, por data: [HISTORICO.md](HISTORICO.md). Licenças: [LICENCAS.md](LICE
 | Prova com resposta exata | `prova_de_captura.py`: filma um movimento conhecido e diz o erro da captura em graus |
 | Cabeça, também de perfil | `cabeca.py`: cabeça rígida encaixada nos pontos do rosto; acha a orelha escondida |
 | Giro da cabeça pela imagem (opcional) | `rede_cabeca.py`: rede WHENet (Huawei, BSD-3-Clause), convertida aqui; `prova_de_cabeca.py` mede o erro |
+| Roupa larga e luz ruim de mentira, para as provas | `vestir.py`: calça larga, casaco comprido, escuro e contraluz sem mexer no corpo |
 | Chão, contato e gravidade | `palco.py`: cena com grade e régua, queda contra 9,81 m/s², pé que toca, afunda ou escorrega |
 | Acabamento de `.glb` pronto | `acabamento.py`: pé preso, contra-rotação, atraso, antecipação, inclinação, em qualquer esqueleto conhecido |
 | Pernas de quem anda | `marcha.py`: ritmo e avanço medidos na imagem, quadril e joelho completados |

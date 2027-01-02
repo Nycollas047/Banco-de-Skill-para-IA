@@ -3673,3 +3673,95 @@ def test_rede_de_verdade_ve_a_cabeca_do_personagem(corpo3):
     assert np.median(e) < 15 and (duvida < 7).any() and e[duvida < 7].max() < 20
     _, perdido = rc.Rede(AQUI / "modelos").video(q, centro - (17, 25), pc.PX_M)                # recorte fora do lugar: ela tem de desconfiar
     assert np.median(perdido) > np.median(duvida)
+
+
+# ---------------------------------------------------------------- roupa larga e luz ruim
+
+def _pessoa_andando(quadros=90, fps=30.0, periodo=1.0, desvio=0.0):
+    """(F, 33, 2): alguém andando de lado, com as pernas das curvas comuns; `desvio` = pé direito sempre mais à frente na tela, em pixels."""
+    import marcha
+    t, px = np.arange(quadros) / fps, np.zeros((quadros, 33, 2))
+    px[:, [11, 12]], px[:, [23, 24]] = (0, -100), (0, 0)
+    px[:, 0], px[:, [7, 8]] = (20, -140), (0, -140)
+    for i, f in ((1, t / periodo), (0, t / periodo + 0.5)):
+        h = np.radians(marcha.curva(marcha.QUADRIL, f))
+        j = np.radians(marcha.curva(marcha.JOELHO, f))
+        px[:, 25 + i] = np.column_stack((np.sin(h), np.cos(h))) * 85 + (desvio * i, 0)
+        px[:, 27 + i] = px[:, 25 + i] + np.column_stack((np.sin(h - j), np.cos(h - j))) * 85
+        px[:, 29 + i], px[:, 31 + i] = px[:, 27 + i] + (-8, 5), px[:, 27 + i] + (15, 8)
+    return px + (0, 300) + np.random.default_rng(4).normal(0, 1.5, px.shape)
+
+
+def _trocar_pernas(px, quais):
+    import marcha
+    px = px.copy()
+    px[np.ix_(quais, marcha.DIREITA + marcha.ESQUERDA)] = px[np.ix_(quais, marcha.ESQUERDA + marcha.DIREITA)]
+    return px
+
+
+def _rastreio_de(px):
+    return [dict(pontos=x.copy(), mundo=np.column_stack((x, np.zeros(33))), visivel=np.ones(33), dentro=np.ones(33, bool), bom=True) for x in px]
+
+
+def test_pernas_trocadas_voltam_pelo_caminho_que_vinham_fazendo():
+    import capturar
+    px = _pessoa_andando()
+    quais = np.random.default_rng(1).choice(90, 18, replace=False)
+    r, troca = capturar.destrocar_pernas(_rastreio_de(_trocar_pernas(px, quais)))
+    sobrou = (np.linalg.norm(np.array([x["pontos"] for x in r])[:, 27:29] - px[:, 27:29], axis=2).max(1) > 20).sum()
+    assert sobrou <= 2 and abs(int(troca.sum()) - 18) <= 4
+    assert np.allclose([x["mundo"][28, 0] for x in r], [x["pontos"][28, 0] for x in r])          # o 3D troca junto
+    assert not capturar.destrocar_pernas(_rastreio_de(px))[1].any()                            # vídeo bom: não mexe
+    assert capturar.destrocar_pernas(_rastreio_de(px[:3]))[1].sum() == 0
+
+
+def test_ritmo_arruma_um_passo_inteiro_trocado_e_nao_inventa_outro():
+    import marcha
+    px = _pessoa_andando()
+    passo = _trocar_pernas(px, np.arange(33, 50))                                                      # isto a continuidade não vê
+    with pytest.raises(SystemExit):
+        marcha.achar(_trocar_pernas(px, np.arange(0, 90, 2)), 30.0)                                    # metade trocada: não dá para saber, recusa
+    m = marcha.achar(passo, 30.0)
+    assert m["periodo_s"] == pytest.approx(1.0, abs=0.04) and m["explica"] > 0.9 and 0.08 < m["trocadas"] < 0.25
+    torto = _pessoa_andando(desvio=-45)                                                                # na diagonal um pé fica sempre à frente na tela
+    m = marcha.achar(torto, 30.0)
+    assert m["trocadas"] == 0 and m["periodo_s"] == pytest.approx(1.0, abs=0.04)
+
+
+@pytest.mark.parametrize("tipo", ["larga", "manto"])
+def test_roupa_cobre_sem_mover_o_corpo(corpo3, tipo):
+    import corpo3d as c3
+    import vestir
+    v = np.zeros(len(cl.CURVAS))
+    v[cl.COLUNA["perna_d", "frente"]], v[cl.COLUNA["joelho_d", "dobra"]] = 25, 40
+    p, extra, cor, cor_extra = vestir.vestir(corpo3, v, v, tipo)
+    nu = corpo3.deformar(v)
+    soma = corpo3.pesos[:, [c3.N[n] for n in ("hand_l", "hand_r", "head", "foot_l", "foot_r")]].sum(1) > 0.99
+    assert np.allclose(p[:len(nu)][soma], nu[soma])                                             # mão, rosto e pé ficam onde estavam
+    solto = np.linalg.norm(p[:len(nu)] - nu, axis=1)
+    assert 0.04 < solto.max() < 0.12 and len(cor) == len(corpo3.pecas["corpo"][0][1]) and len(cor_extra) == len(extra)
+    assert (len(extra) > 0) == (tipo == "manto")
+
+
+def test_luz_ruim_escurece_e_suja():
+    import vestir
+    im = np.full((120, 200, 3), 140, np.uint8)
+    im[40:80, 80:120] = (200, 120, 90)
+    assert vestir.iluminar_mal(im, "escura", 0).mean() < 45
+    contra = vestir.iluminar_mal(im, "contraluz", 0)
+    assert contra[45:75, 85:115].mean() < 0.4 * contra[20:35, 90:110].mean()
+
+
+def test_clipe_avisa_quando_as_pernas_vieram_trocadas(tmp_path):
+    F = 30
+    base = {}
+    m = np.zeros((33, 3))
+    m[[11, 13, 15]], m[[12, 14, 16]] = ((0.18, -0.5, 0), (0.2, -0.25, 0), (0.2, 0, 0)), ((-0.18, -0.5, 0), (-0.2, -0.25, 0), (-0.2, 0, 0))
+    m[[23, 25, 27, 29, 31]] = (0.1, 0, 0), (0.1, 0.42, 0), (0.1, 0.84, 0), (0.1, 0.88, 0.04), (0.1, 0.88, -0.12)
+    m[[24, 26, 28, 30, 32]] = m[[23, 25, 27, 29, 31]] * (-1, 1, 1)
+    m[0], m[7], m[8] = (0, -0.68, -0.1), (0.07, -0.7, 0), (-0.07, -0.7, 0)
+    base["pontos33"] = np.repeat(m[None], F, 0)
+    for quanto, tem in ((0.2, True), (0.0, False)):
+        np.savez(tmp_path / "c.npz", **base, pesos=np.ones((F, 33)), fps=30.0, pernas_trocadas=np.arange(F) < quanto * F)
+        k = cl.de_captura(np.load(tmp_path / "c.npz"), "x", "x", ["x"], desviar=False)[0]
+        assert any("lado trocado" in a for a in k.get("avisos", [])) == tem

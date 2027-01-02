@@ -23,6 +23,7 @@ RAZAO = PASSO_M / PASSOS_MIN              # metros por (passo/min): quase consta
 PERNA_M = 0.84                             # quadril ao tornozelo em quem tem 1,70 m
 TRONCO_M, LENTE = 0.49, 0.72              # ombro ao quadril em quem tem 1,70 m; distância focal ÷ lado maior do vídeo (26 mm equivalentes)
 PERIODO = (0.8, 2.2)                      # s de uma passada (dois passos)
+DIREITA, ESQUERDA = [26, 28, 30, 32], [25, 27, 29, 31]        # do joelho para baixo
 VOLTAS, EXPLICA = 1.15, 0.7               # o trecho precisa de pouco mais de uma passada, e o ritmo explicar 70% do sinal
 
 
@@ -66,9 +67,44 @@ def _modelo(fase, vista="de lado", camera=0.35):
     return pe(fase) - pe(fase + 0.5)
 
 
+def destrocar(px, fps):
+    """(px com as pernas no lugar, quadros trocados (F,) bool) de quem anda: no escuro ou com roupa larga o modelo troca a esquerda pela direita.
+
+    Primeiro o ritmo que melhor explica a MAIORIA dos quadros (os trocados pesam pouco); depois cada quadro que só cabe nele com as pernas
+    trocadas é destrocado. Sem ritmo claro, ou se mais de 35% precisariam de troca, devolve tudo como veio."""
+    px = np.asarray(px, float)
+    s, _ = na_frente(px)
+    t, melhor, nada = np.arange(len(s)) / fps, None, (px, np.zeros(len(s), bool))
+    ondas = lambda T: np.column_stack([np.ones_like(t)] + [g(2 * np.pi * n * t / T) for n in (1, 3) for g in (np.cos, np.sin)])
+    periodos = [T for T in np.arange(PERIODO[0], PERIODO[1], 0.02) if t[-1] >= VOLTAS * T]
+    if not periodos:
+        return nada
+    simples = [float(((A @ np.linalg.lstsq(A, s, rcond=None)[0] - s) ** 2).sum()) for A in map(ondas, periodos)]
+    if min(simples) < (1 - EXPLICA) * ((s - s.mean()) ** 2).sum():           # o ritmo já aparece sem mexer em nada: trocar pernas não pode achar outro
+        certo = periodos[int(np.argmin(simples))]
+        periodos = [T for T in periodos if abs(T / certo - 1) < 0.1]
+    for T in periodos:
+        A, peso = ondas(T), np.ones(len(s))
+        for _ in range(15):                                                  # soma das distâncias, não dos quadrados: a minoria não arrasta
+            x = np.linalg.lstsq(A * peso[:, None], s * peso, rcond=None)[0]
+            r = np.abs(A @ x - s)
+            peso = 1 / np.sqrt(np.maximum(r, 0.03))
+        if melhor is None or r.sum() < melhor[0]:
+            melhor = (r.sum(), A @ x)
+    onda = melhor[1]
+    troca = (np.abs(s + onda) < 0.5 * np.abs(s - onda)) & (np.abs(onda) > 0.25 * np.abs(onda).max())      # trocar as pernas inverte o sinal
+    novo = np.where(troca, -s, s)
+    explica = 1 - ((novo - onda) ** 2).sum() / max(float(((novo - novo.mean()) ** 2).sum()), 1e-9)
+    if not troca.any() or troca.mean() > 0.35 or explica < 0.8 or np.ptp(onda) < 0.3:
+        return nada
+    certo = px.copy()
+    certo[np.ix_(troca, DIREITA + ESQUERDA)] = px[np.ix_(troca, ESQUERDA + DIREITA)]
+    return certo, troca
+
+
 def achar(px, fps, tamanho=None):
     """{"periodo_s", "fase0", "explica", "vista"} do andar, ou SystemExit dizendo por que não dá."""
-    px = np.asarray(px, float)
+    px, trocado = destrocar(px, fps)
     s, vista = na_frente(px)
     t, melhor = np.arange(len(s)) / fps, None
     bom = np.isfinite(s)
@@ -96,7 +132,7 @@ def achar(px, fps, tamanho=None):
     camera = float(np.clip(CAMERA_M * tronco / (LENTE * max(tamanho) * TRONCO_M), 0.2, 0.7)) if tamanho is not None else 0.35
     pico_modelo = np.angle((_modelo(f, vista, camera) * np.exp(-2j * np.pi * f)).sum())        # fase da primeira onda
     meio = x[1] - 1j * x[2]
-    return {"periodo_s": round(float(T), 3), "fase0": round(float((np.angle(meio) - pico_modelo) / (2 * np.pi) % 1), 3), "explica": round(explica, 2), "vista": vista,
+    return {"periodo_s": round(float(T), 3), "fase0": round(float((np.angle(meio) - pico_modelo) / (2 * np.pi) % 1), 3), "explica": round(explica, 2), "vista": vista, "trocadas": round(float(trocado.mean()), 2),
             "avanco_m_s": avanco(px, fps, tamanho, vista) if tamanho is not None else None}
 
 
@@ -127,7 +163,7 @@ def medir_andar(px, fps, tamanho, longe=False):
 
     Lê a perna do lado da câmera; `longe` lê a outra, que some quando as duas se cruzam e serve de conferência. Substitui as curvas
     médias em `aplicar`."""
-    px = np.asarray(px, float)
+    px, _ = destrocar(px, fps)
     m = achar(px, fps, tamanho)
     if m["vista"] != "de lado":
         raise SystemExit(f"andar: a pessoa está {m['vista']}. Para medir as pernas ela tem de cruzar a tela de lado.")

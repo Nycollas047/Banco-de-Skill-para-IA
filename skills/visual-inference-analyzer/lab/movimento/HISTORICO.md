@@ -1130,3 +1130,17 @@ aprovação e fazer O-1 a O-3; nas mãos, usar o detector de palma no lugar da b
   apontava o rosto baixo demais, então não foi usado. Preferi o que acerta na pessoa de verdade.
 - O "reto" do Nyck fica uns 11° abaixo do que os pontos dizem; visto a olho, a correção acerta a linha do olhar no vídeo 1 (1 s de rosto à vista).
 - No vídeo 2 a rede não teve nenhum quadro confiável: ficou só pelas orelhas, com aviso.
+
+## Roadmap, etapa 2: roupa larga e luz ruim (02/01/2027)
+
+- `vestir.py` + `prova_de_captura.py --roupa --luz`: seis condições em 3 vistas, mais quatro casos de conferência (70°, 110° e -90° com calça larga
+  no escuro; casaco comprido no escuro).
+- Cada dificuldade sozinha piorou pouco. Calça larga com escuro: a captura recusava o andar em 3 de 4 vistas, e 8 a 22 de 90 quadros tinham as
+  pernas trocadas. Com continuidade + ritmo ficaram 1 a 6, e o andar foi achado em todas.
+- Clarear, limpar o ruído e somar quadros antes do rastreio: não melhorou ou piorou. Não usado.
+- Erro meu pego na conferência: a primeira versão do ritmo ignorava que na diagonal um pé fica sempre à frente, e achou um ritmo dobrado no
+  Xbot a 20°. Corrigido, com teste.
+- Nas 37 capturas antigas (vídeos do Nyck, Gemini e provas) a continuidade não mexeu em nenhuma e o ritmo, em até 2% dos quadros; período igual em todas.
+- Meta (até 5° pior que o manequim liso, ou aviso): cumprida. Casaco comprido no escuro passa de 5° no joelho, e o aviso aparece.
+- Achado, fora da meta: os BRAÇOS erram 8 a 14° em qualquer condição, até na boa. Nunca tinham sido medidos.
+- Limite: tecido de geometria simples, sem simulação; pessoa sem textura; só o andar foi medido. Vídeo real com roupa larga ainda falta.

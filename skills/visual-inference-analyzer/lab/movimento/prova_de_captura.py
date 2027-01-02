@@ -1,9 +1,10 @@
 """Prova de captura com resposta exata: um movimento conhecido é filmado por uma câmera simulada e passa pela captura de verdade.
 
     python prova_de_captura.py --saida S [--vistas 0,45,90,180] [--movimentos andar_normal,personagem.glb:walk]
+                                         [--roupa larga|manto] [--luz escura|contraluz]
 
 Sai a tabela de erro em graus (quadril e joelho) de cada vista: a captura crua, com --marcha e com o andar medido de lado (`--andar`).
-Mede a captura num manequim liso e bem iluminado. Roupa, luz ruim e gente de verdade não entram: acerto aqui é necessário, não suficiente.
+Sem `--roupa` e `--luz`, o manequim é liso e bem iluminado. Roupa e luz ruim são de mentira (vestir.py): acerto aqui é necessário, não suficiente.
 Vista: 0 vem para a câmera, 90 vai para a direita da tela, 180 vai embora. Leva cerca de 1 minuto por vista em 2 núcleos.
 """
 import argparse
@@ -52,17 +53,29 @@ def curvas(ciclo, t):
     return np.column_stack([np.interp(t % d, x, y[:, i]) for i in range(y.shape[1])])
 
 
+def _inteiros(quads):
+    """Quais dos 2n triângulos de `mao3d.triangulos` ele manteve (os vazios saem)."""
+    t = np.vstack((quads[:, [0, 1, 2]], quads[:, [0, 2, 3]]))
+    return (t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 0] != t[:, 2])
+
+
 def _quadro(a):
-    corpo, v, virado, t, anda = a
+    corpo, v, virado, t, anda, antes, roupa, luz = a
     import corpo3d
     c, f = corpo3d.carregar(corpo), LENTE * W
     g = malha.girar_em((0, 1.0, 0), np.radians(virado))
-    p = c.deformar(v) @ g.T + g @ (0, 0, 1.0) * anda * (t - 1.5)
+    quads = [(m, q) for l in c.pecas.values() for m, q in l]
+    cores = [np.repeat(np.array(c.cores[m], float)[None], len(q), 0) for m, q in quads]
+    p = c.deformar(v)
+    if roupa:
+        import vestir
+        p, extra, cores[0], cor = vestir.vestir(c, v, antes, roupa)
+        quads, cores = quads + [("roupa", extra)], cores + [cor]
+    p = p @ g.T + g @ (0, 0, 1.0) * anda * (t - 1.5)
     cam = np.column_stack((p[:, 0], 1.0 - p[:, 1], 5.0 - p[:, 2]))
     tela = cam[:, :2] / cam[:, 2:] * f + (W / 2, H / 2)
-    quads = [(m, q) for l in c.pecas.values() for m, q in l]
     tri = np.vstack([mao3d.triangulos(q) for _, q in quads])
-    cor = np.vstack([np.repeat(np.array(c.cores[m], float)[None], len(mao3d.triangulos(q)), 0) for m, q in quads])
+    cor = np.vstack([np.vstack((x, x))[_inteiros(q)] for (_, q), x in zip(quads, cores)])
     a, b, d = (tela[tri[:, i]] for i in range(3))
     vira = (b[:, 0] - a[:, 0]) * (d[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (d[:, 0] - a[:, 0]) < 0
     tri, cor = tri[vira], cor[vira]
@@ -72,13 +85,17 @@ def _quadro(a):
     im[int(H / 2 + f / 9):] *= 0.75
     m = dono >= 0
     im[m] = cor[dono[m]] * (0.45 + 0.6 * np.clip(N[m] @ md.unit((-0.4, -0.7, -0.6)), 0, 1))[:, None]
-    return np.clip(im, 0, 255).astype(np.uint8)
+    im = np.clip(im, 0, 255).astype(np.uint8)
+    if luz:
+        import vestir
+        im = vestir.iluminar_mal(im, luz, int(t * FPS))
+    return im
 
 
-def filmar(ciclo, virado, destino, modelos, dura=3.0, anda=1.0):
+def filmar(ciclo, virado, destino, modelos, dura=3.0, anda=1.0, roupa=None, luz=None):
     t = np.arange(int(dura * FPS)) / FPS
     with Pool() as p:
-        q = p.map(_quadro, [(str(modelos), v, virado, x, anda) for v, x in zip(curvas(ciclo, t), t)], 4)
+        q = p.map(_quadro, [(str(modelos), v, virado, x, anda, w, roupa, luz) for v, x, w in zip(curvas(ciclo, t), t, curvas(ciclo, t - 0.07))], 4)
     saida.gravar_video(destino, lambda i: Image.fromarray(q[i]), len(q), FPS)
 
 
@@ -99,6 +116,8 @@ def main():
     a.add_argument("--vistas", default="90,0,45,180")
     a.add_argument("--movimentos", default="andar_normal")
     a.add_argument("--modelos", default=str(AQUI / "modelos"))
+    a.add_argument("--roupa", choices=("larga", "manto"))
+    a.add_argument("--luz", choices=("escura", "contraluz"))
     a = a.parse_args()
     import capturar
     import marcha
@@ -108,7 +127,7 @@ def main():
         for virado in sorted((int(v) for v in a.vistas.split(",")), key=lambda v: abs(abs(v) - 90)):        # o lado primeiro: calibra os outros
             pasta = Path(a.saida) / f"{Path(nome.split(':')[0]).stem}_{virado}"
             pasta.mkdir(parents=True, exist_ok=True)
-            filmar(ciclo, virado, pasta / "filme.mp4", a.modelos)
+            filmar(ciclo, virado, pasta / "filme.mp4", a.modelos, roupa=a.roupa, luz=a.luz)
             capturar.trecho(pasta / "filme.mp4", 0, 3, pasta, a.modelos, com_rosto=False)
             z, r = np.load(pasta / "captura.npz"), {}
             for modo, k in (("crua", {}), ("marcha", {"marcha": True}), ("andar", {"marcha": True, "andar": andar} if andar else None)):

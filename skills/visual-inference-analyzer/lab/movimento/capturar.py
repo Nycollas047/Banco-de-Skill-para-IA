@@ -94,6 +94,43 @@ def seguir(quadros, modelos):
     return r if any(x["bom"] for x in r) else None
 
 
+def destrocar_pernas(r, muda=0.05, voto=0.05, teto=1.0):
+    """(r com esquerda e direita no lugar, quadros trocados). Cada perna continua de onde vinha, na velocidade em que vinha; o nome que o modelo
+    deu a cada quadro também vota. Serve para qualquer movimento, e não resolve duas pernas desenhadas em cima da mesma."""
+    bom = np.array([x["bom"] for x in r])
+    if len(r) < 4 or bom.sum() < 4:
+        return r, np.zeros(len(r), bool)
+    de, para, pesos = [26, 28, 30, 32, 25, 27, 29, 31], [25, 27, 29, 31, 26, 28, 30, 32], np.array([1, 1.5, 0.7, 0.7] * 2) / 7.8
+    x = np.array([q["pontos"][:33, :2] for q in r], float)
+    quadril = x[:, [23, 24]].mean(1)
+    tronco = max(float(np.median(np.linalg.norm(x[:, [11, 12]].mean(1) - quadril, axis=1)[bom])), 1.0)
+    a = np.stack([x[:, de], x[:, para]]) / tronco - quadril[:, None] / tronco       # [como veio, trocado]
+    custo, passos = muda * np.array([[0.0, 1.0], [1.0, 2.0]]), []
+    for k in range(2, len(r)):                                              # estado = (troca no quadro anterior, troca neste)
+        novo, qual = np.zeros((2, 2)), np.zeros((2, 2), int)
+        for s1 in (0, 1):
+            for s2 in (0, 1):
+                c = []
+                for s0 in (0, 1):
+                    salto = np.linalg.norm(a[s2, k] - a[s1, k - 1] - 0.9 * (a[s1, k - 1] - a[s0, k - 2]), axis=1) @ pesos
+                    c.append(custo[s0, s1] + (min(teto, salto) if bom[k] else 0) + voto * s2)
+                qual[s1, s2], novo[s1, s2] = int(np.argmin(c)), min(c)
+        custo = novo
+        passos.append(qual)
+    s1, s2 = np.unravel_index(custo.argmin(), (2, 2))
+    estados = [s2, s1]
+    for qual in passos[::-1]:
+        estados.append(qual[estados[-1], estados[-2]])
+    troca, sai = np.array(estados[::-1], bool), list(r)
+    for k in np.nonzero(troca)[0]:
+        sai[k] = dict(r[k])
+        for n in ("pontos", "mundo", "visivel", "dentro"):
+            v = np.array(r[k][n])
+            v[de] = v[para]
+            sai[k][n] = v
+    return sai, troca
+
+
 def nota(r, tempos):
     """Nota de um plano pelas amostras `r` nos instantes `tempos` (s): o maior pedaço seguido com a mesma pessoa."""
     ks = np.nonzero([x["bom"] for x in r])[0]
@@ -289,7 +326,9 @@ def trecho(video, de, ate, pasta, modelos, com_rosto=True):
     r = seguir(quadros, modelos)
     if r is None:
         raise SystemExit("ninguém encontrado neste trecho")
+    r, trocado = destrocar_pernas(r)
     pontos, pesos, relato = corpo_livre(r)
+    relato["pernas_destrocadas"] = int(trocado.sum())
     px = np.array([x["pontos"][:33, :2] for x in r], np.float32)
     sobra, relato["via"] = pela_via(quadros, r, px)
     curvas, giro = {}, giro_da_cabeca(quadros, px, pontos, pesos[:, 0] > 0, modelos)
@@ -301,7 +340,7 @@ def trecho(video, de, ate, pasta, modelos, com_rosto=True):
         *_, curvas, relato["rosto"] = rosto.capturar(quadros, fps, modelos, cabecas)
     relato.update(video=str(Path(video).resolve()), de_s=de, ate_s=ate, fps=fps, quadros=len(quadros), estimativa=True, modo="livre (sem chão)")
     pasta.mkdir(parents=True, exist_ok=True)
-    np.savez(pasta / "captura.npz", pontos33=pontos, pesos=pesos, pontos_px=px, via_sobra=sobra, fps=fps, tamanho=quadros[0].shape[1::-1], **giro, **{f"rosto_{k}": v for k, v in curvas.items()})
+    np.savez(pasta / "captura.npz", pontos33=pontos, pesos=pesos, pontos_px=px, pernas_trocadas=trocado, via_sobra=sobra, fps=fps, tamanho=quadros[0].shape[1::-1], **giro, **{f"rosto_{k}": v for k, v in curvas.items()})
     (pasta / "captura.json").write_text(json.dumps(relato, ensure_ascii=False, indent=1), encoding="utf-8")
     for p in relato["partes_inventadas"]:
         print(f"ATENÇÃO: {p} quase não aparecem; o que sair deles é invenção do modelo")

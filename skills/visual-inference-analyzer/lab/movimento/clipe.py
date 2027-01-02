@@ -446,6 +446,9 @@ def de_captura(npz, nome, descricao, serve_para, ciclo=False, forca=1.0, fonte="
         pesos.update(maos[1])
     limpo, conf, avisos = limpar(v, pesos, fps, forca)
     avisos += maos[2] if maos else []
+    if "pernas_trocadas" in npz.files and npz["pernas_trocadas"].mean() > 0.08:
+        avisos.append(f"imagem difícil (escuro, roupa larga ou borrão): em {npz['pernas_trocadas'].mean():.0%} dos quadros as pernas vieram com o lado "
+                      "trocado e foram arrumadas. Nessas condições o joelho erra de 5 a 9° a mais: confira a olho")
     if firme is not None and firme[2]["medida"] < 0.95:
         avisos.append(f"cabeça fora do quadro em {1 - firme[2]['medida']:.0%} do tempo: ali o giro dela é completado, não medido")
     if firme is not None and firme[2]["escondida"] > 0.2:
