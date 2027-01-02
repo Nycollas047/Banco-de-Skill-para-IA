@@ -499,7 +499,7 @@ def de_captura(npz, nome, descricao, serve_para, ciclo=False, forca=1.0, fonte="
         limpo, inicio = fechar_ciclo(limpo, fps, quadros=int(round(ritmo["periodo_s"] * fps)) if ritmo else None)
         for (j, a), i in COLUNA.items():
             limpo[:, i] = np.clip(limpo[:, i], *LIMITES[j.split("_")[0]][a])
-    if ritmo and ciclo:                                          # de lado o corpo tapa um braço: ele faz o do outro, meia passada depois
+    if ritmo and ciclo and not completos:                                          # de lado o corpo tapa um braço: ele faz o do outro, meia passada depois
         for l, o in ("de", "ed"):
             if conf[f"braco_{l}"] == 0 and conf[f"braco_{o}"] > 0:
                 for j in ("braco", "cotovelo"):

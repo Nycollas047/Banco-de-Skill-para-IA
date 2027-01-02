@@ -30,7 +30,7 @@ Objetivo: extrair movimento de vídeo para animar e dar comportamento a bonecos 
 
 ## Próximas
 
-- Personagem 3D (`corpo3d`): abrir numa engine; medir tornozelo e ombro em vez de completar; testar `--tombo` num vídeo real com câmera torta.
+- Personagem 3D (`corpo3d`): abrir também no Unity e no Unreal (Godot feito); medir tornozelo e ombro em vez de completar; testar `--tombo` num vídeo real com câmera torta.
 - Paralaxe (`perspective.py --layers`, na VIA normal): testar num jogo 2D com camadas conhecidas.
 
 - Rosto: trocar `expressao.py` pelo modelo de 52 expressões do Google quando o Nyck trouxer o arquivo (o formato do clipe não muda).

@@ -13,6 +13,7 @@
     python via_mov.py mao3d    [N ...] --saida S                      as duas mãos do manequim em .glb, com ossos e a animação do clipe
     python via_mov.py corpo3d  [corpo=N] [rosto=N] [maos=N] --saida S  personagem 3D inteiro: um .glb junto e um de cada parte, no mesmo esqueleto
     python via_mov.py palco    N [--assentar] [--vista 90] --saida S  o clipe sobre um chão com régua e sombra; confere contato e gravidade
+    python via_mov.py jogo     [andar=N] [correr=N] [N ...] --saida S  projeto do Godot pronto para abrir e jogar com esses clipes
     python via_mov.py menu                                            as palavras que `pedir` e `mudar` entendem
     python via_mov.py pedir    PEDIDO.json --saida S [--mod]          do pedido em palavras às animações, à árvore e à prévia
     python via_mov.py mudar    N "braço direito mais alto" ... --saida S   edita um clipe com palavras
@@ -243,6 +244,29 @@ def exportar_corpo(alvos, banco, pasta, modelos):
         if sem:
             print("  sem dado de dedos:", " e ".join({"d": "mão direita", "e": "mão esquerda"}[l] for l in sem), "→ relaxada (não veio do vídeo)")
         print("gravado", corpo3d.gravar_previa(c, pasta / "previa.mp4", clipes))
+
+
+JOGO = ("parado_respira", "andar_normal", "correr", "acenar", "golpe_soco", "levar_dano", "cair_de_joelhos")
+
+
+def exportar_jogo(alvos, banco, pasta, modelos):
+    """Projeto do Godot com o personagem. `papel=clipe` escolhe o uso; sem papel, o próprio clipe diz; o que faltar vem do banco do laboratório."""
+    import corpo3d
+    import motor
+    banco, pedidos = abrir_banco(banco), []
+    for x in alvos:
+        papel, _, nome = x.rpartition("=")
+        if nome not in banco:
+            raise SystemExit(f"não há clipe {nome}; veja `banco`")
+        pedidos.append((papel or None, banco[nome]))
+    tem = {p or motor.papel(c) for p, c in pedidos}
+    for n in JOGO if not alvos else JOGO[:2]:
+        if n in banco and (not alvos or motor.papel(banco[n]) not in tem):
+            pedidos.append((None, banco[n]))
+    pasta, ficha = motor.projeto(corpo3d.carregar(str(modelos)), pedidos, pasta)
+    for n, f in ficha.items():
+        print(f"  {f['papel']:7s} {n}" + (f"  {f['velocidade']:.2f} m/s" if f["velocidade"] else ""))
+    print("pronto:", pasta, "(abra o project.godot no Godot 4.4 ou mais novo e aperte F5)")
 
 
 def extrair_mao(video, de, ate, nome, descricao, serve, ciclo, pasta, modelos, lado=None, neutro_s=None, forca=1.0):
@@ -596,10 +620,10 @@ def montar(arquivos, banco, pasta, nome_mod="via_personagens", titulo="Personage
 def conferir_pedido(a):
     """O que falta no pedido, dito em português antes de começar, e não como erro do Python no meio."""
     quantos = {"achar": 1, "extrair": 1, "rosto": 1, "blocos": 1, "esfera": 1, "ver": 1, "distancia": 2, "revisar": 1, "apurar": 1, "conferir": 1,
-               "montar": 1, "voltar": 1, "mao": 1, "mao3d": 0, "andar": 1, "acabar": 1, "palco": 1, "corpo3d": 0, "pedir": 1, "mudar": 2, "menu": 0}.get(a.comando, 0)
+               "montar": 1, "voltar": 1, "mao": 1, "mao3d": 0, "andar": 1, "acabar": 1, "palco": 1, "corpo3d": 0, "jogo": 0, "pedir": 1, "mudar": 2, "menu": 0}.get(a.comando, 0)
     if len(a.alvo) < quantos:
         raise SystemExit(f"{a.comando} precisa de {quantos} nome(s) ou arquivo(s) depois do comando; veja via_mov.py --help")
-    if a.comando in ("achar", "ver", "esfera", "revisar", "apurar", "montar", "pedir", "mudar", "kit", "mao3d", "corpo3d", "andar", "acabar", "palco") and not a.saida:
+    if a.comando in ("achar", "ver", "esfera", "revisar", "apurar", "montar", "pedir", "mudar", "kit", "mao3d", "corpo3d", "jogo", "andar", "acabar", "palco") and not a.saida:
         raise SystemExit(f"{a.comando} precisa de --saida PASTA")
     if a.comando in ("revisar", "apurar", "voltar") and not a.banco:
         raise SystemExit(f"{a.comando} precisa de --banco PASTA, onde está o clipe")
@@ -616,7 +640,7 @@ def conferir_pedido(a):
 
 def main(argv=None):
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument("comando", choices=("achar", "extrair", "banco", "ver", "medir", "distancia", "revisar", "apurar", "esfera", "rosto", "blocos", "mao", "mao3d", "corpo3d", "andar", "acabar", "palco", "pedir", "mudar", "menu", "kit", "conferir", "montar", "voltar", "ponte"))
+    a.add_argument("comando", choices=("achar", "extrair", "banco", "ver", "medir", "distancia", "revisar", "apurar", "esfera", "rosto", "blocos", "mao", "mao3d", "corpo3d", "jogo", "andar", "acabar", "palco", "pedir", "mudar", "menu", "kit", "conferir", "montar", "voltar", "ponte"))
     a.add_argument("alvo", nargs="*")
     a.add_argument("--banco", action="append", help="pasta com clipes seus (pode repetir); em 'extrair', onde gravar")
     a.add_argument("--saida")
@@ -685,6 +709,8 @@ def main(argv=None):
         exportar_maos(a.alvo, a.banco, a.saida, a.modelos)
     elif a.comando == "corpo3d":
         exportar_corpo(a.alvo, a.banco, a.saida, a.modelos)
+    elif a.comando == "jogo":
+        exportar_jogo(a.alvo, a.banco, a.saida, a.modelos)
     elif a.comando == "andar":
         medir_andar(a.alvo, a.de, a.ate, a.saida, a.modelos)
     elif a.comando == "acabar":

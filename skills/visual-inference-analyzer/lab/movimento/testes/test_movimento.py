@@ -3,6 +3,7 @@
 Rodar, a partir de lab/movimento:  python -m pytest -q testes
 Eles conferem a conta e o desenho. NÃO dizem se o rastreio acerta em vídeo real.
 """
+import os
 import json
 import shutil
 import subprocess
@@ -3845,3 +3846,70 @@ def test_balanco_completa_so_o_que_nao_se_ve():
     assert len(avisos) == 1 and "direito" in avisos[0] and np.ptp(v[:, i("d")]) > 28 and not v[:, i("e")].any()
     perna = marcha.curva(marcha.QUADRIL, t)
     assert np.corrcoef(perna, v[:, i("d")])[0, 1] < -0.8                                      # braço ao contrário da perna do mesmo lado
+
+
+# ---------------------------------------------------------------- motor de jogo
+
+@pytest.fixture(scope="module")
+def jogo(corpo3, tmp_path_factory):
+    import via_mov
+    pasta = tmp_path_factory.mktemp("jogo") / "p"
+    via_mov.main(["jogo", "andar_normal", "correr", "acenar", "--saida", str(pasta), "--modelos", str(MODELOS)])
+    return pasta
+
+
+def test_projeto_de_jogo_tem_tudo_e_o_pe_nao_patina(jogo):
+    import json as js
+    import acabamento as ac
+    ficha = js.loads((jogo / "animacoes.json").read_text(encoding="utf-8"))
+    assert {f["papel"] for f in ficha.values()} == {"parado", "andar", "correr", "gesto"}              # o parado entrou sozinho
+    assert all((jogo / n).is_file() for n in ("project.godot", "cena.tscn", "personagem.gd", "mundo.gd", "teste.gd", "personagem.glb", "LEIA-ME.md"))
+    g = ac.Animacao(jogo / "personagem.glb", "andar_normal").g
+    assert [a["name"] for a in g["animations"]] and {a["name"] for a in g["animations"]} == set(ficha)  # trocadas no lugar, sem cópias
+    for n in ("andar_normal", "correr"):
+        a = ac.Animacao(jogo / "personagem.glb", n)
+        assert ac.acabar(jogo / "personagem.glb", n, "pe")[1]["escorrega_cm_por_apoio"]["antes"] < 1.0
+        assert 0.8 < ficha["andar_normal"]["velocidade"] < ficha["correr"]["velocidade"] < 5 and a.ciclo
+
+
+def test_jogo_recusa_com_explicacao(corpo3, tmp_path):
+    import motor
+    import via_mov
+    with pytest.raises(SystemExit, match="não há clipe"):
+        via_mov.main(["jogo", "nada", "--saida", str(tmp_path), "--modelos", str(MODELOS)])
+    with pytest.raises(SystemExit, match="papel desconhecido"):
+        via_mov.main(["jogo", "voar=correr", "--saida", str(tmp_path), "--modelos", str(MODELOS)])
+    with pytest.raises(SystemExit, match="parado e um andar"):
+        motor.projeto(corpo3, [(None, cl.ler(AQUI / "banco" / "acenar.json"))], tmp_path / "x")
+
+
+def test_varias_animacoes_no_mesmo_arquivo_sao_as_mesmas_de_uma_so(corpo3, tmp_path):
+    import acabamento as ac
+    import corpo3d as c3
+    ler = lambda n: {"corpo": cl.ler(AQUI / "banco" / f"{n}.json")}
+    junto = c3.gravar_glb(corpo3, tmp_path / "j.glb", clipes=[("a", ler("andar_normal")), ("b", ler("acenar"))])
+    so = c3.gravar_glb(corpo3, tmp_path / "s.glb", clipes=ler("acenar"))
+    x, y = ac.Animacao(junto, "b"), ac.Animacao(so)
+    assert np.allclose(x.mundo()[1], y.mundo()[1], atol=1e-6)
+
+
+@pytest.mark.skipif(not os.environ.get("GODOT"), reason="defina GODOT=caminho do Godot 4.4+")
+def test_dentro_do_godot_anda_sem_patinar_e_o_ragdoll_assenta(jogo):
+    import json as js
+    import subprocess
+    subprocess.run([os.environ["GODOT"], "--headless", "--import"], cwd=jogo, check=True, capture_output=True, timeout=200)
+    r = subprocess.run([os.environ["GODOT"], "--headless", "--fixed-fps", "60", "-s", "teste.gd"], cwd=jogo, capture_output=True, text=True, timeout=300)
+    assert "ERROR" not in r.stdout + r.stderr
+    d = js.loads((jogo / "teste.json").read_text())
+    t = np.array([x["t"] for x in d])
+    o = lambda n: np.array([x["o"][n] for x in d])
+    m = (t > 2.2) & (t < 4.8)
+    for l in "lr":
+        b, f = o(f"ball_{l}")[m], o(f"foot_{l}")[m]
+        chao = (b[:, 1] < np.percentile(b[:, 1], 5) + 0.004) & (f[:, 1] < np.percentile(f[:, 1], 5) + 0.02)
+        v = np.linalg.norm(np.diff(b[:, [0, 2]], axis=0), axis=1) * 60
+        assert v[chao[1:] & chao[:-1]].mean() < 0.04                                                    # m/s
+    m = (t > 22) & (t < 23.9)
+    assert o("pelvis")[m][:, 1].max() < 0.35 and np.ptp(o("pelvis")[m], axis=0).max() < 0.05            # caiu e parou
+    osso = np.linalg.norm(o("thigh_l") - o("calf_l"), axis=1)
+    assert np.ptp(osso) < 0.03 and o("head")[t > 25.5][:, 1].mean() > 1.4                               # não esticou, e levantou

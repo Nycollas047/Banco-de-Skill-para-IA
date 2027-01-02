@@ -508,8 +508,8 @@ def acabar(caminho, nome=None, efeitos=""):
     return a, recibo
 
 
-def gravar(a, destino):
-    """O arquivo de entrada com uma animação a mais. Só os giros que mudaram são números novos."""
+def gravar(a, destino, trocar=False):
+    """O arquivo de entrada com uma animação a mais, ou com ela no lugar da original (`trocar`). Só os giros que mudaram são números novos."""
     b = a.caminho.read_bytes()
     n = struct.unpack("<I", b[12:16])[0]
     dados = b[28 + n:28 + n + struct.unpack("<I", b[20 + n:24 + n])[0]]
@@ -544,5 +544,9 @@ def gravar(a, destino):
     nomes, novo = {x.get("name") for x in g["animations"]}, f"{a.nome}_acabada"
     while novo in nomes:
         novo += "_2"
-    g["animations"].append({"name": novo, "samplers": [amostras[i] for i in usadas], "channels": [{**c, "sampler": usadas.index(c["sampler"])} for c in canais]})
-    return P.gravar(destino, g), novo
+    pronta = {"name": a.nome if trocar else novo, "samplers": [amostras[i] for i in usadas], "channels": [{**c, "sampler": usadas.index(c["sampler"])} for c in canais]}
+    if trocar:
+        g["animations"][a.indice] = pronta
+    else:
+        g["animations"].append(pronta)
+    return P.gravar(destino, g), pronta["name"]

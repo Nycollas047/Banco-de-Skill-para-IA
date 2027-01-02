@@ -1155,3 +1155,13 @@ aprovação e fazer O-1 a O-3; nas mãos, usar o detector de palma no lugar da b
 - Resultado, braços à vista: andar 15,2 → 5,6°; Mixamo 17,5 → 13,1°; gestos 24,5 → 20,8°. O número do andar é otimista: esse movimento é do
   próprio banco, e o balanço comum usado de frente se parece com ele. O do Mixamo é o mais honesto.
 - Pioram: abrir de frente (18 → 27° num braço) e na diagonal (17 → 22°). Abrir e avançar o braço se parecem na imagem.
+
+## Roadmap, etapa 3: motor de jogo (02/01/2027)
+
+- Godot 4.6.1, sem placa de vídeo. Corpo, rosto e mãos comparados vértice a vértice com a nossa conta, em 10 instantes: pior 0,07 mm lendo o
+  arquivo direto e 2,9 mm pelo importador do editor, que reamostra e comprime a animação.
+- `via_mov.py jogo`: projeto com parado, andar, correr, pular, gestos, mistura entre eles e ragdoll. `teste.gd` joga sozinho e mede.
+- Defeitos que só o motor mostrou: (1) ossos do ragdoll na mesma camada da cápsula jogavam o personagem longe, a 110 m/s; (2) o pé patinava
+  20 a 25 cm/s, porque a exportação não prendia o pé no manequim humano. Agora 1,3 cm/s andando e até 2,2 correndo.
+- Ragdoll: cai, para em menos de 2 s, osso estica até 1,4 cm (folga do motor), não atravessa o chão.
+- Falta: virar andando ainda patina 13 a 19 cm/s (pede animação de virada ou passo ajustado na hora); o pulo é no lugar; Unity e Unreal.

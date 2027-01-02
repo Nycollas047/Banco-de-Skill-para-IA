@@ -280,7 +280,9 @@ def instantes(clipes, fps):
 # ---------------------------------------------------------------- arquivo
 
 def gravar_glb(c, caminho, partes=PARTES, clipes=None, fps=30):
-    """As `partes` pedidas, cada uma um objeto com nome, no esqueleto comum, e a animação se houver `clipes` (ver `juntar`)."""
+    """As `partes` pedidas, cada uma um objeto com nome, no esqueleto comum, e a animação se houver `clipes` (ver `juntar`).
+
+    Uma lista [(nome, clipes), ...] põe várias animações no mesmo arquivo, como os motores de jogo esperam."""
     P, todas = glb.Pacote(), np.vstack([q for l in c.pecas.values() for _, q in l])
     luz, (ossos, pesos) = mao3d.normais(c.v, todas), glb.maiores_pesos(c.pesos)        # a normal é a do corpo inteiro: a emenda não aparece
     nos = [{"name": n, "translation": (c.juntas[i] - (c.juntas[N[PAI[n]]] if PAI[n] else 0)).astype(float).tolist(),
@@ -306,9 +308,10 @@ def gravar_glb(c, caminho, partes=PARTES, clipes=None, fps=30):
          "materials": [{"name": m, "pbrMetallicRoughness": {"baseColorFactor": cor(m), "metallicFactor": 0, "roughnessFactor": 0.3 if m.startswith(("olho", "iris")) else 0.7},
                         "doubleSided": m.startswith("iris")} for m in materiais],
          "skins": [{"joints": list(range(len(OSSOS))), "inverseBindMatrices": P.por(glb.inversas(c.juntas), "MAT4"), "skeleton": N["Root"]}]}
-    if clipes:
-        t = instantes(clipes, fps)
-        curvas = juntar(clipes, t)
+    varias = clipes if isinstance(clipes, list) else [("+".join(dict.fromkeys(x["nome"] for x in clipes.values() if x)), clipes)] if clipes else []
+    for titulo, juntos in varias:
+        t = instantes(juntos, fps)
+        curvas = juntar(juntos, t)
         poses = [c.posar(v) for v in curvas]
         R, T = np.array([r for r, _ in poses]), np.array([x[N["pelvis"]] for _, x in poses])
         tempo, um, canais, amostras = P.por(t, "SCALAR", 5126, None, True), P.por(t[:1], "SCALAR", 5126, None, True), [], []
@@ -325,7 +328,7 @@ def gravar_glb(c, caminho, partes=PARTES, clipes=None, fps=30):
         if "rosto" in partes:
             w = np.array([[pesos_das_formas(v)[n] for n in nomes] for v in curvas])
             canal(len(OSSOS) + list(partes).index("rosto"), "weights", w.reshape(-1, 1), "SCALAR")
-        g["animations"] = [{"name": "+".join(dict.fromkeys(x["nome"] for x in clipes.values() if x)), "samplers": amostras, "channels": canais}]
+        g.setdefault("animations", []).append({"name": titulo, "samplers": amostras, "channels": canais})
     return P.gravar(caminho, g)
 
 

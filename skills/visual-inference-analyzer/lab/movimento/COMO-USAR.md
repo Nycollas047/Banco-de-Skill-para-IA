@@ -188,7 +188,18 @@ Saem `inteiro.glb`, `corpo.glb`, `rosto.glb`, `maos.glb` e `previa.mp4`.
 - Trocar só a mão ou só o rosto: rode de novo com outro clipe naquela parte.
 - O gesto mais comprido manda na duração; o andar dá voltas inteiras até ele acabar.
 - O programa completa o que o vídeo não deu: clavícula, tornozelo (menos em clipe feito com `--marcha`), e mão sem clipe fica relaxada. Não diga que veio do vídeo.
-- Precisa de `obter_modelos.py`. Conferido no validador oficial do glTF e no Blender 5.3.
+- Precisa de `obter_modelos.py`. Conferido no validador oficial do glTF, no Blender 5.3 e no Godot 4.6.1.
+
+### Num motor de jogo: `jogo`
+
+```
+python via_mov.py jogo --saida S                                                       # com os clipes do laboratório
+python via_mov.py jogo andar=meu_andar pular=meu_pulo acenar --banco MEU --saida S     # com os seus
+```
+
+Sai um projeto do Godot pronto: abra o `project.godot` e aperte F5. Anda, corre, pula, faz gestos e solta o corpo (ragdoll, tecla R).
+Papéis: `parado`, `andar`, `correr`, `pular`, `gesto`. O pé apoiado é preso na exportação e a velocidade de cada andar vai em `animacoes.json`.
+Para outro motor, use o `personagem.glb` e essas velocidades. Conferido no Godot 4.6.1; Unity e Unreal não foram testados.
 
 ### Sem escrever ângulo nenhum: `pedir` e `mudar`
 

@@ -36,6 +36,7 @@ decisões, por data: [HISTORICO.md](HISTORICO.md). Licenças: [LICENCAS.md](LICE
 | Giro da cabeça pela imagem (opcional) | `rede_cabeca.py`: rede WHENet (Huawei, BSD-3-Clause), convertida aqui; `prova_de_cabeca.py` mede o erro |
 | Roupa larga e luz ruim de mentira, para as provas | `vestir.py`: calça larga, casaco comprido, escuro e contraluz sem mexer no corpo |
 | Braços com osso fixo, limite, peso e inércia | `bracos.py`: a parte do ragdoll que serve para medir |
+| Projeto jogável no Godot | `motor.py` e a pasta `godot/`: personagem, animações, velocidade do passo e ragdoll |
 | Chão, contato e gravidade | `palco.py`: cena com grade e régua, queda contra 9,81 m/s², pé que toca, afunda ou escorrega |
 | Acabamento de `.glb` pronto | `acabamento.py`: pé preso, contra-rotação, atraso, antecipação, inclinação, em qualquer esqueleto conhecido |
 | Pernas de quem anda | `marcha.py`: ritmo e avanço medidos na imagem, quadril e joelho completados |
