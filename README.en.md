@@ -38,6 +38,13 @@ skill-pointer (chooses)
  └─▶ polyglot-ideation                      ideas across languages
 ```
 
+## Open for contributions: motion extractor
+
+[VIA Movimento](skills/visual-inference-analyzer/lab/movimento/README.md) (Portuguese) turns video into animation for 3D characters. **It works only in part**, and I am leaving it open for anyone who wants to improve it:
+my budget and technical knowledge are limited, and the multimodal understanding of current models is still far from what this work needs.
+
+What works, what fails (with numbers) and where to help: [**how to contribute**](skills/visual-inference-analyzer/lab/movimento/CONTRIBUTING.en.md).
+
 ## Folders
 
 ```

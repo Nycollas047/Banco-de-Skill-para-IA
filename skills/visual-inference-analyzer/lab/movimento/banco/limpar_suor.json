@@ -1,0 +1,20 @@
+{
+ "formato": "via-clipe/1",
+ "nome": "limpar_suor",
+ "descricao": "Gesto: leva o antebraço direito até a testa, passa para fora e solta. Cansaço, calor.",
+ "serve_para": [
+  "gesto",
+  "cansaco",
+  "calor"
+ ],
+ "ciclo": false,
+ "duracao_s": 1.2,
+ "fonte": "animado à mão no formato do clipe",
+ "velocidade_m_s": 0.0,
+ "poses": [
+  {"t": 0, "braco_d": {"frente": 108, "abre": -4, "gira": -8}, "cotovelo_d": {"dobra": 50}, "cabeca": {"inclina": 4}},
+  {"t": 0.35, "braco_d": {"frente": 114, "abre": 0, "gira": -6}, "cotovelo_d": {"dobra": 54}, "cabeca": {"inclina": 8, "gira": 4}},
+  {"t": 0.8, "braco_d": {"frente": 108, "abre": 10, "gira": 22}, "cotovelo_d": {"dobra": 54}, "cabeca": {"inclina": 6, "gira": -6}},
+  {"t": 1.2, "braco_d": {"frente": 93, "abre": 12, "gira": 14}, "cotovelo_d": {"dobra": 59}}
+ ]
+}

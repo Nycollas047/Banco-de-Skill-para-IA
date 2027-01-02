@@ -1,0 +1,338 @@
+{
+ "01": {
+  "apoio": {
+   "mao_amarela": "solto",
+   "mao_azul": "solto",
+   "pe_rosa": "nao_da",
+   "pe_verde": "nao_da"
+  },
+  "membros": {
+   "amarelo": "certo",
+   "azul": "nao_da",
+   "rosa": "certo",
+   "verde": "certo"
+  }
+ },
+ "02": {
+  "apoio": {
+   "mao_amarela": "solto",
+   "mao_azul": "apoiado",
+   "pe_rosa": "solto",
+   "pe_verde": "solto"
+  },
+  "membros": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "certo",
+   "verde": "certo"
+  }
+ },
+ "03": {
+  "apoio": {
+   "mao_amarela": "apoiado",
+   "mao_azul": "apoiado",
+   "pe_rosa": "solto",
+   "pe_verde": "solto"
+  },
+  "membros": {
+   "amarelo": "certo",
+   "azul": "errado",
+   "rosa": "certo",
+   "verde": "errado"
+  }
+ },
+ "04": {
+  "apoio": {
+   "mao_amarela": "apoiado",
+   "mao_azul": "solto",
+   "pe_rosa": "solto",
+   "pe_verde": "apoiado"
+  },
+  "membros": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "certo",
+   "verde": "errado"
+  }
+ },
+ "05": {
+  "apoio": {
+   "mao_amarela": "apoiado",
+   "mao_azul": "solto",
+   "pe_rosa": "nao_da",
+   "pe_verde": "solto"
+  },
+  "membros": {
+   "amarelo": "certo",
+   "azul": "errado",
+   "rosa": "errado",
+   "verde": "certo"
+  }
+ },
+ "06": {
+  "apoio": {
+   "mao_amarela": "apoiado",
+   "mao_azul": "solto",
+   "pe_rosa": "solto",
+   "pe_verde": "solto"
+  },
+  "membros": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "certo",
+   "verde": "nao_da"
+  }
+ },
+ "07": {
+  "apoio": {
+   "mao_amarela": "apoiado",
+   "mao_azul": "solto",
+   "pe_rosa": "solto",
+   "pe_verde": "solto"
+  },
+  "membros": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "certo",
+   "verde": "errado"
+  }
+ },
+ "08": {
+  "apoio": {
+   "mao_amarela": "solto",
+   "mao_azul": "apoiado",
+   "pe_rosa": "solto",
+   "pe_verde": "solto"
+  },
+  "membros": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "certo",
+   "verde": "certo"
+  }
+ },
+ "09": {
+  "apoio": {
+   "mao_amarela": "apoiado",
+   "mao_azul": "nao_da",
+   "pe_rosa": "nao_da",
+   "pe_verde": "solto"
+  },
+  "membros": {
+   "amarelo": "certo",
+   "azul": "errado",
+   "rosa": "certo",
+   "verde": "certo"
+  }
+ },
+ "10": {
+  "apoio": {
+   "mao_amarela": "apoiado",
+   "mao_azul": "solto",
+   "pe_rosa": "solto",
+   "pe_verde": "solto"
+  },
+  "membros": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "certo",
+   "verde": "errado"
+  }
+ },
+ "11": {
+  "apoio": {
+   "mao_amarela": "apoiado",
+   "mao_azul": "solto",
+   "pe_rosa": "solto",
+   "pe_verde": "apoiado"
+  },
+  "membros": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "errado",
+   "verde": "certo"
+  }
+ },
+ "12": {
+  "apoio": {
+   "mao_amarela": "solto",
+   "mao_azul": "solto",
+   "pe_rosa": "nao_da",
+   "pe_verde": "solto"
+  },
+  "membros": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "errado",
+   "verde": "certo"
+  }
+ },
+ "13": {
+  "apoio": {
+   "mao_amarela": "apoiado",
+   "mao_azul": "solto",
+   "pe_rosa": "solto",
+   "pe_verde": "apoiado"
+  },
+  "membros": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "certo",
+   "verde": "certo"
+  }
+ },
+ "14": {
+  "apoio": {
+   "mao_amarela": "solto",
+   "mao_azul": "solto",
+   "pe_rosa": "nao_da",
+   "pe_verde": "nao_da"
+  },
+  "membros": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "nao_da",
+   "verde": "nao_da"
+  }
+ },
+ "15": {
+  "apoio": {
+   "mao_amarela": "solto",
+   "mao_azul": "solto",
+   "pe_rosa": "solto",
+   "pe_verde": "solto"
+  },
+  "membros": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "certo",
+   "verde": "certo"
+  }
+ },
+ "16": {
+  "apoio": {
+   "mao_amarela": "solto",
+   "mao_azul": "solto",
+   "pe_rosa": "nao_da",
+   "pe_verde": "nao_da"
+  },
+  "membros": {
+   "amarelo": "certo",
+   "azul": "errado",
+   "rosa": "nao_da",
+   "verde": "nao_da"
+  }
+ },
+ "17": {
+  "apoio": {
+   "mao_amarela": "solto",
+   "mao_azul": "solto",
+   "pe_rosa": "solto",
+   "pe_verde": "solto"
+  },
+  "membros": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "nao_da",
+   "verde": "nao_da"
+  }
+ },
+ "18": {
+  "apoio": {
+   "mao_amarela": "apoiado",
+   "mao_azul": "solto",
+   "pe_rosa": "solto",
+   "pe_verde": "solto"
+  },
+  "membros": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "certo",
+   "verde": "nao_da"
+  }
+ },
+ "19": {
+  "apoio": {
+   "mao_amarela": "solto",
+   "mao_azul": "apoiado",
+   "pe_rosa": "solto",
+   "pe_verde": "solto"
+  },
+  "membros": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "certo",
+   "verde": "certo"
+  }
+ },
+ "20": {
+  "apoio": {
+   "mao_amarela": "solto",
+   "mao_azul": "solto",
+   "pe_rosa": "nao_da",
+   "pe_verde": "solto"
+  },
+  "membros": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "certo",
+   "verde": "certo"
+  }
+ },
+ "21": {
+  "apoio": {
+   "mao_amarela": "solto",
+   "mao_azul": "nao_da",
+   "pe_rosa": "nao_da",
+   "pe_verde": "apoiado"
+  },
+  "membros": {
+   "amarelo": "errado",
+   "azul": "nao_da",
+   "rosa": "nao_da",
+   "verde": "certo"
+  }
+ },
+ "22": {
+  "apoio": {
+   "mao_amarela": "apoiado",
+   "mao_azul": "solto",
+   "pe_rosa": "solto",
+   "pe_verde": "apoiado"
+  },
+  "membros": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "errado",
+   "verde": "certo"
+  }
+ },
+ "23": {
+  "apoio": {
+   "mao_amarela": "apoiado",
+   "mao_azul": "solto",
+   "pe_rosa": "solto",
+   "pe_verde": "solto"
+  },
+  "membros": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "certo",
+   "verde": "errado"
+  }
+ },
+ "24": {
+  "apoio": {
+   "mao_amarela": "apoiado",
+   "mao_azul": "solto",
+   "pe_rosa": "solto",
+   "pe_verde": "solto"
+  },
+  "membros": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "certo",
+   "verde": "nao_da"
+  }
+ }
+}

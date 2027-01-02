@@ -1,0 +1,74 @@
+{
+ "video": "vídeo do usuário (32 s); não vai para o repositório",
+ "altura_pessoa_m": 1.7,
+ "tomadas": [
+  {
+   "nome": "sala",
+   "de_s": 14.09,
+   "ate_s": 32.5,
+   "quadro_s": 16.833,
+   "piso": {
+    "a": [
+     [
+      23.81,
+      80.84,
+      49.44,
+      62.9
+     ],
+     [
+      48.18,
+      92.83,
+      71.92,
+      64.73
+     ],
+     [
+      87.97,
+      99.6,
+      96.87,
+      64.7
+     ]
+    ],
+    "b": [
+     [
+      28.9,
+      77.39,
+      91.28,
+      86.39
+     ],
+     [
+      41.44,
+      68.81,
+      93.94,
+      75.09
+     ],
+     [
+      21.64,
+      66.31,
+      34.2,
+      67.86
+     ]
+    ]
+   },
+   "referencia": {
+    "oque": "o próprio usuário em pé (altura suposta)",
+    "pe": [
+     45.4,
+     68.5
+    ],
+    "topo": [
+     45.3,
+     11.8
+    ],
+    "metros": 1.7,
+    "pessoa": true
+   }
+  }
+ ],
+ "sem_chao": [
+  {
+   "de_s": 0.0,
+   "ate_s": 14.06,
+   "motivo": "porta e câmera virando: piso fora de vista ou sem juntas para prender a grade"
+  }
+ ]
+}

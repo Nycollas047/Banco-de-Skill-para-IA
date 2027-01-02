@@ -1,0 +1,98 @@
+{
+ "01": {
+  "q": 249,
+  "plantado": null
+ },
+ "02": {
+  "q": 237,
+  "plantado": null
+ },
+ "03": {
+  "q": 68,
+  "plantado": null
+ },
+ "04": {
+  "q": 140,
+  "plantado": "verde"
+ },
+ "05": {
+  "q": 32,
+  "plantado": "rosa"
+ },
+ "06": {
+  "q": 201,
+  "plantado": null
+ },
+ "07": {
+  "q": 213,
+  "plantado": null
+ },
+ "08": {
+  "q": 241,
+  "plantado": null
+ },
+ "09": {
+  "q": 152,
+  "plantado": null
+ },
+ "10": {
+  "q": 56,
+  "plantado": null
+ },
+ "11": {
+  "q": 80,
+  "plantado": "rosa"
+ },
+ "12": {
+  "q": 185,
+  "plantado": null
+ },
+ "13": {
+  "q": 104,
+  "plantado": null
+ },
+ "14": {
+  "q": 8,
+  "plantado": null
+ },
+ "15": {
+  "q": 217,
+  "plantado": null
+ },
+ "16": {
+  "q": 20,
+  "plantado": "azul"
+ },
+ "17": {
+  "q": 189,
+  "plantado": null
+ },
+ "18": {
+  "q": 193,
+  "plantado": null
+ },
+ "19": {
+  "q": 245,
+  "plantado": null
+ },
+ "20": {
+  "q": 221,
+  "plantado": null
+ },
+ "21": {
+  "q": 169,
+  "plantado": "amarelo"
+ },
+ "22": {
+  "q": 116,
+  "plantado": "rosa"
+ },
+ "23": {
+  "q": 209,
+  "plantado": null
+ },
+ "24": {
+  "q": 197,
+  "plantado": null
+ }
+}

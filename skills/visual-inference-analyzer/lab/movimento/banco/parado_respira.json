@@ -1,0 +1,18 @@
+{
+ "formato": "via-clipe/1",
+ "nome": "parado_respira",
+ "descricao": "Em pé, relaxado, respirando devagar. Não chama atenção.",
+ "serve_para": [
+  "parado",
+  "esperar",
+  "conversar"
+ ],
+ "ciclo": true,
+ "duracao_s": 3.2,
+ "fonte": "animado à mão no formato do clipe",
+ "velocidade_m_s": 0.0,
+ "poses": [
+  {"t": 0, "coluna": {"inclina": 2}, "cabeca": {"inclina": 1}, "braco_d": {"abre": 5}, "braco_e": {"abre": 5}, "cotovelo_d": {"dobra": 8}, "cotovelo_e": {"dobra": 8}},
+  {"t": 1.4, "coluna": {"inclina": -1, "gira": 2}, "cabeca": {"inclina": -2, "gira": -2}, "braco_d": {"abre": 8, "frente": 2}, "braco_e": {"abre": 8, "frente": 2}, "cotovelo_d": {"dobra": 13}, "cotovelo_e": {"dobra": 13}}
+ ]
+}

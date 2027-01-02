@@ -1,0 +1,12 @@
+[remap]
+
+importer="scene"
+importer_version=1
+type="PackedScene"
+
+[params]
+
+meshes/ensure_tangents=false
+meshes/generate_lods=false
+animation/import=true
+animation/fps=60

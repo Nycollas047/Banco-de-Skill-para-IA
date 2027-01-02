@@ -1,0 +1,20 @@
+{
+ "formato": "via-clipe/1",
+ "nome": "rosto_alegria",
+ "descricao": "Expressão: sorriso que chega aos olhos; as pálpebras fecham um pouco e a cabeça tomba de leve.",
+ "serve_para": [
+  "expressao",
+  "alegria",
+  "cumprimentar"
+ ],
+ "ciclo": false,
+ "duracao_s": 2.0,
+ "fonte": "animado à mão no formato do clipe",
+ "velocidade_m_s": 0.0,
+ "poses": [
+  {"t": 0},
+  {"t": 0.35, "boca": {"sorri": 0.8, "dentes": 0.2}, "olhos": {"fecha": 0.2}, "sobrancelha_d": {"sobe": 0.25}, "sobrancelha_e": {"sobe": 0.25}, "cabeca": {"tomba": 3}},
+  {"t": 1.4, "boca": {"sorri": 0.9, "dentes": 0.3}, "olhos": {"fecha": 0.28}, "sobrancelha_d": {"sobe": 0.2}, "sobrancelha_e": {"sobe": 0.2}, "cabeca": {"tomba": 5}},
+  {"t": 2.0, "boca": {"sorri": 0.3}}
+ ]
+}

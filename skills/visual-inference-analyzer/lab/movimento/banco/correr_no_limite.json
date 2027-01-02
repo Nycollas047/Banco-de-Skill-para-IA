@@ -1,0 +1,22 @@
+{
+ "nome": "correr_no_limite",
+ "descricao": "Corrida no fim das forças: o rosto faz esforço, respira muito e limpa a testa sem parar.",
+ "serve_para": [
+  "correr",
+  "esforco",
+  "cansaco"
+ ],
+ "base": "correr",
+ "voltas": 8,
+ "camadas": [
+  {
+   "gesto": "limpar_suor",
+   "em_s": 2.9
+  },
+  {
+   "gesto": "rosto_esforco",
+   "em_s": 0.8
+  }
+ ],
+ "respira_por_min": 59
+}

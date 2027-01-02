@@ -1,0 +1,19 @@
+{
+ "formato": "via-clipe/1",
+ "nome": "golpe_soco",
+ "descricao": "Soco de direita: recua, acerta aos 0,33 s e volta. Curto, para combate.",
+ "serve_para": [
+  "atacar"
+ ],
+ "ciclo": false,
+ "duracao_s": 0.7,
+ "fonte": "animado à mão no formato do clipe",
+ "velocidade_m_s": 0.0,
+ "poses": [
+  {"t": 0, "coluna": {"inclina": 5}, "braco_d": {"frente": 15, "abre": 8}, "cotovelo_d": {"dobra": 70}, "braco_e": {"frente": 35, "abre": 5}, "cotovelo_e": {"dobra": 95}, "perna_d": {"frente": -8}, "joelho_d": {"dobra": 10}, "perna_e": {"frente": 14}, "joelho_e": {"dobra": 16}},
+  {"t": 0.16, "coluna": {"inclina": 2, "gira": -32}, "cabeca": {"gira": 26}, "braco_d": {"frente": -35, "abre": 20}, "cotovelo_d": {"dobra": 115}, "braco_e": {"frente": 50, "abre": 5}, "cotovelo_e": {"dobra": 85}, "perna_d": {"frente": -14}, "joelho_d": {"dobra": 18}, "perna_e": {"frente": 12}, "joelho_e": {"dobra": 12}},
+  {"t": 0.33, "coluna": {"inclina": 15, "gira": 35}, "cabeca": {"inclina": -8, "gira": -28}, "boca": {"abre": 0.4}, "braco_d": {"frente": 88, "abre": -8}, "cotovelo_d": {"dobra": 6}, "braco_e": {"frente": 10, "abre": 12}, "cotovelo_e": {"dobra": 105}, "perna_d": {"frente": -24}, "joelho_d": {"dobra": 14}, "perna_e": {"frente": 28}, "joelho_e": {"dobra": 34}},
+  {"t": 0.42, "coluna": {"inclina": 14, "gira": 30}, "cabeca": {"inclina": -7, "gira": -24}, "boca": {"abre": 0.3}, "braco_d": {"frente": 80, "abre": -6}, "cotovelo_d": {"dobra": 18}, "braco_e": {"frente": 14, "abre": 12}, "cotovelo_e": {"dobra": 104}, "perna_d": {"frente": -23}, "joelho_d": {"dobra": 14}, "perna_e": {"frente": 26}, "joelho_e": {"dobra": 32}},
+  {"t": 0.7, "coluna": {"inclina": 5}, "braco_d": {"frente": 15, "abre": 8}, "cotovelo_d": {"dobra": 70}, "braco_e": {"frente": 35, "abre": 5}, "cotovelo_e": {"dobra": 95}, "perna_d": {"frente": -8}, "joelho_d": {"dobra": 10}, "perna_e": {"frente": 14}, "joelho_e": {"dobra": 16}}
+ ]
+}

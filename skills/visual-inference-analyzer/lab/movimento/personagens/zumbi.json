@@ -1,0 +1,6 @@
+{"nome": "zumbi", "titulo": "Zumbi VIA", "descricao": "Lento e torto. Só anda arrastado e bate de perto.", "velocidade_m_s": 0.5, "mistura_s": 0.3,
+ "arvore":
+  {"se": "morto", "entao": {"clipe": "cair_de_joelhos", "mistura_s": 0.1}, "senao":
+  {"se": "atacando", "entao": {"clipe": "golpe_soco", "mistura_s": 0.1}, "senao":
+  {"se": "andando", "entao": {"clipe": "andar_arrastado"}, "senao":
+   {"clipe": "parado_respira"}}}}}

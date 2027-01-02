@@ -1,0 +1,77 @@
+{
+ "video": "Short de Dark Souls III (720x1276, 60 fps), vídeo de terceiros; não vai para o repositório",
+ "altura_pessoa_m": 1.8,
+ "tomadas": [
+  {
+   "nome": "andando",
+   "de_s": 7.15,
+   "ate_s": 12.6,
+   "quadro_s": 10.0,
+   "focal_larguras": 2.25,
+   "juntas": false,
+   "camera_segue": true,
+   "vista": "costas",
+   "filtro_profundidade": true,
+   "suposicoes": "lente de cerca de 43 graus na vertical, cavaleiro com 1,8 m, câmera de frente para o corredor; nada disso foi medido no jogo",
+   "piso": {
+    "a": [
+     [
+      2.1,
+      67.4,
+      33.3,
+      48.6
+     ],
+     [
+      69.1,
+      47.6,
+      97.2,
+      61.1
+     ]
+    ],
+    "b": [
+     [
+      4.0,
+      93.0,
+      40.0,
+      93.0
+     ],
+     [
+      60.0,
+      80.0,
+      96.0,
+      80.0
+     ]
+    ]
+   },
+   "referencia": {
+    "pe": [
+     53.5,
+     98.0
+    ],
+    "topo": [
+     47.0,
+     44.8
+    ],
+    "metros": 1.8
+   }
+  }
+ ],
+ "sem_chao": [
+  {
+   "de_s": 12.6,
+   "ate_s": 17.8,
+   "vista": "costas",
+   "alvo": [
+    [12.67, 20.8, 38.8, 70.8, 85.4],
+    [13.34, 1.1, 49.0, 53.5, 99.1],
+    [14.17, 1.1, 41.9, 52.2, 100],
+    [15.00, 12.2, 45.8, 57.8, 99.1],
+    [15.94, 11.1, 48.0, 66.7, 98.4],
+    [16.50, 1.1, 47.4, 55.6, 100],
+    [17.00, 0.0, 43.0, 55.6, 100],
+    [17.75, 2.2, 43.7, 51.1, 100]
+   ],
+   "motivo": "luta: a câmera gira, inclina e aproxima a cada instante; uma calibração só não vale para o trecho"
+  }
+ ]
+}

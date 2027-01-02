@@ -1,0 +1,22 @@
+{
+ "nome": "andar_e_levar_susto",
+ "descricao": "Anda normal, leva um susto com algo atrás, olha por cima do ombro e segue.",
+ "serve_para": [
+  "andar",
+  "susto",
+  "medo"
+ ],
+ "base": "andar_normal",
+ "voltas": 4,
+ "camadas": [
+  {
+   "gesto": "rosto_susto",
+   "em_s": 0.9
+  },
+  {
+   "gesto": "olhar_para_tras",
+   "em_s": 1.3
+  }
+ ],
+ "respira_por_min": 45
+}

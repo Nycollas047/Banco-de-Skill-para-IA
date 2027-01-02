@@ -1,0 +1,22 @@
+{
+ "formato": "via-clipe/1",
+ "nome": "mao_acena",
+ "descricao": "Dá tchau mexendo o punho",
+ "serve_para": [
+  "mao",
+  "acenar",
+  "tchau"
+ ],
+ "ciclo": false,
+ "duracao_s": 1.3,
+ "fonte": "animado à mão no formato do clipe",
+ "velocidade_m_s": 0.0,
+ "poses": [
+  {"t": 0.0, "mao_d": {"polegar": 0.25, "indicador": 0.15, "medio": 0.18, "anelar": 0.2, "mindinho": 0.22}},
+  {"t": 0.25, "mao_d": {"polegar": 0, "indicador": 0, "medio": 0, "anelar": 0, "mindinho": 0, "abre": 0.6}, "punho_d": {"desvia": -20}},
+  {"t": 0.5, "mao_d": {"polegar": 0, "indicador": 0, "medio": 0, "anelar": 0, "mindinho": 0, "abre": 0.6}, "punho_d": {"desvia": 20}},
+  {"t": 0.75, "mao_d": {"polegar": 0, "indicador": 0, "medio": 0, "anelar": 0, "mindinho": 0, "abre": 0.6}, "punho_d": {"desvia": -20}},
+  {"t": 1.0, "mao_d": {"polegar": 0, "indicador": 0, "medio": 0, "anelar": 0, "mindinho": 0, "abre": 0.6}, "punho_d": {"desvia": 20}},
+  {"t": 1.3, "mao_d": {"polegar": 0.25, "indicador": 0.15, "medio": 0.18, "anelar": 0.2, "mindinho": 0.22}}
+ ]
+}

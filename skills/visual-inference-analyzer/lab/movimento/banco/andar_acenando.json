@@ -1,0 +1,22 @@
+{
+ "nome": "andar_acenando",
+ "descricao": "Anda e cumprimenta alguém com a mão direita, olhando para a pessoa adiante e à direita.",
+ "serve_para": [
+  "andar",
+  "cumprimentar"
+ ],
+ "base": "andar_normal",
+ "voltas": 5,
+ "camadas": [
+  {
+   "gesto": "acenar",
+   "em_s": 1.3,
+   "olhar_para": [
+    2.5,
+    1.6,
+    3.0
+   ]
+  }
+ ],
+ "respira_por_min": 24
+}

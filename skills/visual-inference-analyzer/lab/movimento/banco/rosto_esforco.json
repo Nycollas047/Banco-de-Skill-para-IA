@@ -1,0 +1,21 @@
+{
+ "formato": "via-clipe/1",
+ "nome": "rosto_esforco",
+ "descricao": "Expressão: dentes cerrados, sobrancelhas baixas e um olho mais fechado. Para correr no limite ou levantar peso.",
+ "serve_para": [
+  "expressao",
+  "esforco",
+  "correr",
+  "cansaco"
+ ],
+ "ciclo": false,
+ "duracao_s": 1.6,
+ "fonte": "animado à mão no formato do clipe",
+ "velocidade_m_s": 0.0,
+ "poses": [
+  {"t": 0, "sobrancelha_d": {"sobe": -0.3}, "sobrancelha_e": {"sobe": -0.3}},
+  {"t": 0.3, "sobrancelha_d": {"sobe": -0.8}, "sobrancelha_e": {"sobe": -0.8}, "boca": {"dentes": 0.7, "estica": 0.8}, "olho_d": {"fecha": 0.5}, "olho_e": {"fecha": 0.25}, "nariz": {"franze": 0.6}},
+  {"t": 1.1, "sobrancelha_d": {"sobe": -0.9}, "sobrancelha_e": {"sobe": -0.9}, "boca": {"dentes": 0.9, "estica": 0.9}, "olho_d": {"fecha": 0.6}, "olho_e": {"fecha": 0.3}, "nariz": {"franze": 0.7}},
+  {"t": 1.6, "sobrancelha_d": {"sobe": -0.3}, "sobrancelha_e": {"sobe": -0.3}, "boca": {"dentes": 0.2, "estica": 0.3}}
+ ]
+}

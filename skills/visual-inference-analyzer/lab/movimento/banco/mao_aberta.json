@@ -1,0 +1,21 @@
+{
+ "formato": "via-clipe/1",
+ "nome": "mao_aberta",
+ "descricao": "Abre a mão com os dedos afastados: pare, susto",
+ "serve_para": [
+  "mao",
+  "aberta",
+  "parar",
+  "susto"
+ ],
+ "ciclo": false,
+ "duracao_s": 0.8,
+ "fonte": "animado à mão no formato do clipe",
+ "velocidade_m_s": 0.0,
+ "poses": [
+  {"t": 0.0, "mao_d": {"polegar": 0.25, "indicador": 0.15, "medio": 0.18, "anelar": 0.2, "mindinho": 0.22}},
+  {"t": 0.25, "mao_d": {"polegar": 0, "indicador": 0, "medio": 0, "anelar": 0, "mindinho": 0, "abre": 1}},
+  {"t": 0.55, "mao_d": {"polegar": 0, "indicador": 0, "medio": 0, "anelar": 0, "mindinho": 0, "abre": 1}},
+  {"t": 0.8, "mao_d": {"polegar": 0.25, "indicador": 0.15, "medio": 0.18, "anelar": 0.2, "mindinho": 0.22}}
+ ]
+}

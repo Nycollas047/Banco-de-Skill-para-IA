@@ -1,0 +1,338 @@
+{
+ "1": {
+  "A": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "nao_da",
+   "verde": "nao_da"
+  },
+  "B": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "nao_da",
+   "verde": "nao_da"
+  }
+ },
+ "2": {
+  "A": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "nao_da",
+   "verde": "nao_da"
+  },
+  "B": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "nao_da",
+   "verde": "nao_da"
+  }
+ },
+ "3": {
+  "A": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "errado",
+   "verde": "nao_da"
+  },
+  "B": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "errado",
+   "verde": "nao_da"
+  }
+ },
+ "4": {
+  "A": {
+   "amarelo": "certo",
+   "azul": "errado",
+   "rosa": "certo",
+   "verde": "certo"
+  },
+  "B": {
+   "amarelo": "certo",
+   "azul": "errado",
+   "rosa": "errado",
+   "verde": "certo"
+  }
+ },
+ "5": {
+  "A": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "certo",
+   "verde": "certo"
+  },
+  "B": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "certo",
+   "verde": "certo"
+  }
+ },
+ "6": {
+  "A": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "certo",
+   "verde": "errado"
+  },
+  "B": {
+   "amarelo": "certo",
+   "azul": "errado",
+   "rosa": "errado",
+   "verde": "certo"
+  }
+ },
+ "7": {
+  "A": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "certo",
+   "verde": "certo"
+  },
+  "B": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "certo",
+   "verde": "certo"
+  }
+ },
+ "8": {
+  "A": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "certo",
+   "verde": "certo"
+  },
+  "B": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "certo",
+   "verde": "certo"
+  }
+ },
+ "9": {
+  "A": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "certo",
+   "verde": "certo"
+  },
+  "B": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "certo",
+   "verde": "certo"
+  }
+ },
+ "10": {
+  "A": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "certo",
+   "verde": "certo"
+  },
+  "B": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "certo",
+   "verde": "certo"
+  }
+ },
+ "11": {
+  "A": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "certo",
+   "verde": "certo"
+  },
+  "B": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "certo",
+   "verde": "certo"
+  }
+ },
+ "12": {
+  "A": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "certo",
+   "verde": "certo"
+  },
+  "B": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "certo",
+   "verde": "certo"
+  }
+ },
+ "13": {
+  "A": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "certo",
+   "verde": "errado"
+  },
+  "B": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "certo",
+   "verde": "certo"
+  }
+ },
+ "14": {
+  "A": {
+   "amarelo": "certo",
+   "azul": "errado",
+   "rosa": "certo",
+   "verde": "certo"
+  },
+  "B": {
+   "amarelo": "certo",
+   "azul": "nao_da",
+   "rosa": "certo",
+   "verde": "errado"
+  }
+ },
+ "15": {
+  "A": {
+   "amarelo": "certo",
+   "azul": "nao_da",
+   "rosa": "nao_da",
+   "verde": "nao_da"
+  },
+  "B": {
+   "amarelo": "errado",
+   "azul": "errado",
+   "rosa": "errado",
+   "verde": "errado"
+  }
+ },
+ "16": {
+  "A": {
+   "amarelo": "errado",
+   "azul": "errado",
+   "rosa": "errado",
+   "verde": "errado"
+  },
+  "B": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "nao_da",
+   "verde": "nao_da"
+  }
+ },
+ "17": {
+  "A": {
+   "amarelo": "errado",
+   "azul": "errado",
+   "rosa": "errado",
+   "verde": "errado"
+  },
+  "B": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "nao_da",
+   "verde": "nao_da"
+  }
+ },
+ "18": {
+  "A": {
+   "amarelo": "errado",
+   "azul": "errado",
+   "rosa": "errado",
+   "verde": "errado"
+  },
+  "B": {
+   "amarelo": "errado",
+   "azul": "errado",
+   "rosa": "errado",
+   "verde": "errado"
+  }
+ },
+ "19": {
+  "A": {
+   "amarelo": "errado",
+   "azul": "errado",
+   "rosa": "nao_da",
+   "verde": "nao_da"
+  },
+  "B": {
+   "amarelo": "errado",
+   "azul": "errado",
+   "rosa": "errado",
+   "verde": "errado"
+  }
+ },
+ "20": {
+  "A": {
+   "amarelo": "errado",
+   "azul": "errado",
+   "rosa": "errado",
+   "verde": "errado"
+  },
+  "B": {
+   "amarelo": "errado",
+   "azul": "certo",
+   "rosa": "nao_da",
+   "verde": "nao_da"
+  }
+ },
+ "21": {
+  "A": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "nao_da",
+   "verde": "nao_da"
+  },
+  "B": {
+   "amarelo": "errado",
+   "azul": "errado",
+   "rosa": "errado",
+   "verde": "errado"
+  }
+ },
+ "22": {
+  "A": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "errado",
+   "verde": "errado"
+  },
+  "B": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "nao_da",
+   "verde": "nao_da"
+  }
+ },
+ "23": {
+  "A": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "errado",
+   "verde": "errado"
+  },
+  "B": {
+   "amarelo": "certo",
+   "azul": "certo",
+   "rosa": "nao_da",
+   "verde": "nao_da"
+  }
+ },
+ "24": {
+  "A": {
+   "amarelo": "nao_da",
+   "azul": "certo",
+   "rosa": "certo",
+   "verde": "certo"
+  },
+  "B": {
+   "amarelo": "nao_da",
+   "azul": "certo",
+   "rosa": "errado",
+   "verde": "errado"
+  }
+ }
+}

@@ -38,6 +38,13 @@ skill-pointer (escolhe)
  └─▶ polyglot-ideation                      ideias em vários idiomas
 ```
 
+## Aberto para contribuir: extrator de movimento
+
+A [VIA Movimento](skills/visual-inference-analyzer/lab/movimento/README.md) transforma vídeo em animação para bonecos 3D. **Ela funciona em parte**, e deixo aberta para quem quiser melhorar:
+meu orçamento e meu conhecimento técnico são limitados, e a compreensão multimodal dos modelos atuais ainda está longe do que esse trabalho pede.
+
+O que funciona, o que falha (com números) e onde ajudar: [**como contribuir**](skills/visual-inference-analyzer/lab/movimento/CONTRIBUIR.md).
+
 ## O que há em cada pasta
 
 ```

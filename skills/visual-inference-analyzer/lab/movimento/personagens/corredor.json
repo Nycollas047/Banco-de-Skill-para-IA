@@ -1,0 +1,6 @@
+{"nome": "corredor", "titulo": "Corredor VIA", "descricao": "Está na corrida do dia: corre, confere o relógio sem parar; devagar, anda e cumprimenta.", "velocidade_m_s": 2.8, "mistura_s": 0.25, "olha_jogador": false,
+ "arvore":
+  {"se": "morto", "entao": {"clipe": "cair_de_joelhos", "mistura_s": 0.1}, "senao":
+  {"se": "velocidade > 1.8", "entao": {"clipe": "correr_olhando_relogio"}, "senao":
+  {"se": "andando", "entao": {"clipe": "andar_acenando"}, "senao":
+   {"clipe": "parado_respira"}}}}}

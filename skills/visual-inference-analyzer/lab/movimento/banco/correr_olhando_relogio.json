@@ -1,0 +1,18 @@
+{
+ "nome": "correr_olhando_relogio",
+ "descricao": "Corrida do dia: no meio dela levanta o pulso, olha a hora sem parar de correr e volta ao ritmo.",
+ "serve_para": [
+  "correr",
+  "pressa"
+ ],
+ "base": "correr",
+ "voltas": 8,
+ "camadas": [
+  {
+   "gesto": "olhar_relogio",
+   "em_s": 1.6,
+   "olhar_para": "mao_e"
+  }
+ ],
+ "respira_por_min": 47
+}
