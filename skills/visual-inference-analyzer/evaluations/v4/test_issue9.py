@@ -180,6 +180,20 @@ def test_frametimes_of_repeated_runs(tmp_path):
     assert data["metrics"]["stutters_per_min"]["before"] == 0 < data["metrics"]["stutters_per_min"]["after"]
 
 
+def test_two_runs_a_side_are_not_enough_to_call_a_difference(tmp_path):
+    for i in range(3):
+        log(tmp_path / "a" / f"run{i}.csv", 20.0 + i * 0.1, seed=i)
+        log(tmp_path / "b" / f"run{i}.csv", 16.0 + i * 0.1, seed=10 + i)
+    three = json.loads(run("--fps-compare", tmp_path / "a", tmp_path / "b", "--json"))["metrics"]["median_frametime_ms"]
+    assert three["state"] == "outside_runs" and three["luck_pct"] == 10.0  # 2 of the 20 ways to split six runs
+    assert "por sorte em 10%" in run("--fps-compare", tmp_path / "a", tmp_path / "b")
+    (tmp_path / "b" / "run2.csv").unlink()
+    two = json.loads(run("--fps-compare", tmp_path / "a", tmp_path / "b", "--json"))["metrics"]["median_frametime_ms"]
+    assert two["state"] == "few_runs" and two["luck_pct"] is None
+    text = run("--fps-compare", tmp_path / "a", tmp_path / "b")
+    assert "faça 3 ou mais" in text and "fora da faixa" not in text
+
+
 def test_frametimes_inside_the_variation_and_single_runs_are_said(tmp_path):
     for i, ms in enumerate((16.0, 16.5, 17.0)):
         log(tmp_path / "a" / f"run{i}.csv", ms, seed=i)

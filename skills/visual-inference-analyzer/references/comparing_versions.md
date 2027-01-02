@@ -76,8 +76,9 @@ machine running Proton; the log parser is tested with files in the MangoHud form
 
 `--fps-compare OLD NEW`: each side is one log or a folder of runs (`*_summary.csv` is skipped). It reports median,
 P95, P99, average FPS, 1% low, stutters per minute and uneven pacing, as the median of the runs. "Outside the range of
-the runs" means no run of one side reaches the other; with two or three runs that is a hint, not statistics. With one
-run a side the variation is unknown and the table says so. A `.json` with the same keys (also `gpu_p50_ms`,
+the runs" means no run of one side reaches the other; it needs three runs a side, and
+the report says how often equal versions would do the same by luck (10% with three, 3% with four, under 1% with five).
+With two runs on one side it asks for more. With one run a side the variation is unknown and the table says so. A `.json` with the same keys (also `gpu_p50_ms`,
 `cpu_p50_ms`) is accepted as a run and marked as declared. It runs alone or with `--compare-dirs`; the budget block
 needs `--noise-dir` too.
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import math
 import sys
 import tempfile
 from pathlib import Path
@@ -480,13 +481,19 @@ def compare_frametimes(before: Path, after: Path, *, source: str = "auto", proce
         if not x or not y:
             continue
         first, second = float(np.median(x)), float(np.median(y))
+        chance = None
         if min(len(x), len(y)) < 2:
             state = "no_repeat"
+        elif min(len(x), len(y)) < _MIN_RUNS:
+            state = "few_runs"
         else:
+            # Equal versions still split into two separate ranges this often, by luck alone.
+            chance = round(200.0 / math.comb(len(x) + len(y), len(x)), 1)
             state = "outside_runs" if min(y) > max(x) or max(y) < min(x) else "inside_runs"
         rows[key] = {"before": round(first, 3), "after": round(second, 3), "delta": round(second - first, 3),
                      "delta_pct": round(100.0 * (second - first) / first, 1) if first else None,
-                     "before_range": [min(x), max(x)], "after_range": [min(y), max(y)], "state": state}
+                     "before_range": [min(x), max(x)], "after_range": [min(y), max(y)], "state": state,
+                     "luck_pct": chance}
     warnings = []
     durations = [r["duration_s"] for r in a + b if r.get("duration_s")]
     if durations and max(durations) > 1.25 * min(durations):
@@ -497,6 +504,8 @@ def compare_frametimes(before: Path, after: Path, *, source: str = "auto", proce
         warnings.append("declared")
     return {"runs_before": len(a), "runs_after": len(b), "metrics": rows, "warnings": warnings, "runs": {"before": a, "after": b}}
 
+
+_MIN_RUNS = 3  # a side; with 2 a side, equal versions split into separate ranges one time in three
 
 _FRAME_WARNINGS = {
     "durations_differ": ("As execuções têm durações bem diferentes: confira se é o mesmo trecho.",
@@ -511,6 +520,7 @@ def frametime_markdown(data: dict[str, Any], pt: bool) -> list[str]:
     col = 0 if pt else 1
     states = {
         "no_repeat": ("uma execução só: não dá para saber a variação", "single run: variation unknown"),
+        "few_runs": ("só 2 execuções de um lado: faça 3 ou mais", "only 2 runs on one side: record 3 or more"),
         "outside_runs": ("fora da faixa das execuções", "outside the range of the runs"),
         "inside_runs": ("dentro da variação entre execuções", "inside run-to-run variation"),
     }
@@ -523,6 +533,10 @@ def frametime_markdown(data: dict[str, Any], pt: bool) -> list[str]:
         pct = "" if row["delta_pct"] is None else f" ({row['delta_pct']:+g}%)"
         lines.append(f"| {_FRAME_METRICS[key][col]} | {row['before']:g} | {row['after']:g} | {row['delta']:+g}{pct} | {states[row['state']][col]} |")
     lines.append("")
+    luck = max((row["luck_pct"] for row in data["metrics"].values() if row["state"] == "outside_runs"), default=None)
+    if luck is not None:
+        lines.append(f"> Entre versões iguais, uma medida sairia \"fora da faixa\" por sorte em {luck:g}% das vezes. Mais execuções diminuem isso." if pt
+                     else f"> Between equal versions, a measure would land \"outside the range\" by luck {luck:g}% of the time. More runs lower this.")
     lines += [f"> {_FRAME_WARNINGS[w][col]}" for w in data["warnings"]]
     lines.append("> Frame time menor é melhor; FPS maior é melhor. Faça 3 execuções de cada lado, com o mesmo percurso." if pt
                  else "> Lower frame time is better; higher FPS is better. Record 3 runs per side over the same route.")
@@ -649,7 +663,8 @@ def budget_markdown(result: dict[str, Any], pt: bool) -> list[str]:
     if not cost or not result.get("noise_dir"):
         return []
     col = 0 if pt else 1
-    state = {"no_repeat": ("uma execução só", "single run"), "outside_runs": ("fora da variação", "outside the runs"),
+    state = {"no_repeat": ("uma execução só", "single run"), "few_runs": ("poucas execuções", "too few runs"),
+             "outside_runs": ("fora da variação", "outside the runs"),
              "inside_runs": ("dentro da variação", "inside the runs")}[cost["state"]][col]
     lines = ["## Orçamento: ganho e mudança visual" if pt else "## Budget: gain and visual change", "",
              (f"- Frame time mediano: {cost['delta']:+g} ms ({state}); negativo = mais rápido." if pt
