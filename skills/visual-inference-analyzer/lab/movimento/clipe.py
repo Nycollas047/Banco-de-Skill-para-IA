@@ -383,11 +383,12 @@ def nivelar(graus, tombo=0.0):
 
 
 def de_captura(npz, nome, descricao, serve_para, ciclo=False, forca=1.0, fonte="", virar_para_frente=True,
-               inclinacao=0.0, desviar=True, maos=None, tombo=0.0, marcha=False, andar=None):
+               inclinacao=0.0, desviar=True, maos=None, tombo=0.0, marcha=False, andar=None, perfil=False):
     """Captura do capturar.py (captura.npz) → clipe limpo.
 
     `inclinacao` = graus que a câmera aponta para baixo. Sem ela, quem foi filmado de cima sai deitado para trás.
     `tombo` = graus que ela está torta para o lado (ver `nivelar`).
+    `perfil` = filmado de lado, qualquer movimento: pernas e pulo medidos na imagem (marcha.de_lado).
     `marcha` = quem foi filmado está andando: completa coxa e joelho no ritmo visto na imagem (marcha.py), com o `andar` medido de lado, se houver.
     `desviar` = afasta os membros que a captura pôs dentro do corpo."""
     import minecraft as mc
@@ -433,6 +434,24 @@ def de_captura(npz, nome, descricao, serve_para, ciclo=False, forca=1.0, fonte="
     limpo, conf, avisos = limpar(v, pesos, fps, forca)
     avisos += maos[2] if maos else []
     inicio, ritmo = 0, None
+    if perfil:
+        import marcha as mr
+        medido, novos = mr.de_lado(npz["pontos_px"], fps)
+        for c, y in medido.items():
+            limpo[:, COLUNA[c]] = np.clip(y, *LIMITES[c[0].split("_")[0]][c[1]])
+        for l in "de":
+            for a in ("abre", "gira"):
+                limpo[:, COLUNA[f"perna_{l}", a]] = 0.0
+        avisos = [a for a in avisos if not a.startswith(("perna_", "joelho_"))] + novos
+        if medido["quadril", "sobe"].any():                       # no pulo os dois braços sobem juntos
+            for l, o in ("de", "ed"):
+                if conf[f"braco_{l}"] == 0 and conf[f"braco_{o}"] > 0:
+                    for j in ("braco", "cotovelo"):
+                        for a in LIMITES[j]:
+                            limpo[:, COLUNA[f"{j}_{l}", a]] = limpo[:, COLUNA[f"{j}_{o}", a]]
+                    avisos = [a for a in avisos if not a.startswith((f"braco_{l}", f"cotovelo_{l}"))]
+                    avisos.append(f"braco_{l} e cotovelo_{l}: tapados pelo corpo; completados iguais ao outro braço, por ser um pulo")
+        conf.update({f"{j}_{l}": max(conf[f"{j}_{l}"], 0.5) for j in ("perna", "joelho") for l in "de"})
     if marcha:
         import marcha as mr
         ritmo = mr.achar(npz["pontos_px"], fps, npz["tamanho"] if "tamanho" in npz.files else None)

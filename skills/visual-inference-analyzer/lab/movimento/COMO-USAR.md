@@ -78,6 +78,23 @@ python via_mov.py andar ida.json volta.json --saida pessoa.json           # junt
   enxerga menos calcanhar do que há: no empurrão, a olho, o pé real ergue uns 20° a mais.
 - O braço que o corpo tapa é completado com o outro, meia passada depois. Os avisos do clipe dizem tudo o que não veio do vídeo.
 
+### Quanto dá para confiar na captura de quem anda
+
+Erro médio em graus, com resposta exata (`gabarito.py`: 3 andares, 9 vistas, manequim liso):
+
+| Vista | Quadril | Joelho | Situação |
+| --- | --- | --- | --- |
+| de lado, `--marcha` | 4 | 4 a 5 | confiável |
+| outra vista, com `--andar` da mesma pessoa | 4 a 6 | 4 a 8 | confiável |
+| outra vista, só `--marcha` | 2 a 11 | 3 a 20 | serve de rascunho |
+| `--andar` de OUTRA pessoa | 4 a 16 | 8 a 21 | não use |
+| sem `--marcha`, de frente ou de costas | 14 a 21 | 12 a 38 | não use |
+
+### Movimento de lado que não é andar: `--perfil`
+
+Pulo, agachar, dar um passo e parar. Câmera parada, pessoa de perfil. Pernas e altura do pulo saem medidas quadro a quadro, e o aviso diz se o
+tempo no ar combina com a gravidade (vídeo gerado por IA costuma não combinar).
+
 ### Acabamento de uma animação pronta: `acabar`
 
 ```

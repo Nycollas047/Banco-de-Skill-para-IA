@@ -20,6 +20,7 @@ JOELHO = ((0, 5), (15, 18), (40, 5), (50, 13), (60, 36), (72, 60), (87, 24), (96
 PE = ((0, 20), (8, 0), (35, 0), (50, -25), (61, -62), (73, -40), (86, 0), (96, 20))     # sola contra o chão: > 0 ponta para cima
 PASSOS_MIN, PASSO_M = 113.0, 0.73         # cadência e passo que as curvas acima representam
 RAZAO = PASSO_M / PASSOS_MIN              # metros por (passo/min): quase constante na mesma pessoa andando à vontade
+PERNA_M = 0.84                             # quadril ao tornozelo em quem tem 1,70 m
 TRONCO_M, LENTE = 0.49, 0.72              # ombro ao quadril em quem tem 1,70 m; distância focal ÷ lado maior do vídeo (26 mm equivalentes)
 PERIODO = (0.8, 2.2)                      # s de uma passada (dois passos)
 VOLTAS, EXPLICA = 1.15, 0.7               # o trecho precisa de pouco mais de uma passada, e o ritmo explicar 70% do sinal
@@ -35,12 +36,14 @@ def na_frente(px):
     """(F,): quanto o pé direito está à frente do esquerdo na imagem, em troncos; e de que lado a câmera vê."""
     tronco = np.linalg.norm(px[:, [11, 12]].mean(1) - px[:, [23, 24]].mean(1), axis=1).clip(1)
     virado = float(np.median((px[:, 11, 0] - px[:, 12, 0]) / tronco))         # > 0: de frente para a câmera
-    if abs(virado) > 0.35:
+    lado = (px[:, 28, 0] - px[:, 27, 0]) / tronco
+    abre = float(np.subtract(*np.percentile(lado, (95, 5))))                   # quanto os pés se afastam para os lados da tela
+    if abs(virado) > 0.35 and abre < 0.8:
         # quem chega perto tem a diferença crescendo duas vezes: pelo tamanho e por ver o chão mais de cima
         pe = px[:, 28, 1] - px[:, 27, 1]                                   # só o tornozelo: a ponta do pé sobe e desce por conta própria
         return np.sign(virado) * pe / tronco * (np.median(tronco) / tronco), "de frente" if virado > 0 else "de costas"
     rumo = np.sign(np.median(px[:, 0, 0] - px[:, [7, 8], 0].mean(1)))
-    return rumo * (px[:, 28, 0] - px[:, 27, 0]) / tronco, "de lado"
+    return rumo * lado, "de lado" if abs(virado) <= 0.35 else "na diagonal"
 
 
 CAMERA_M = 1.3                             # altura da câmera suposta, quando a vista é de frente ou de costas
@@ -59,7 +62,7 @@ def _modelo(fase, vista="de lado", camera=0.35):
     def pe(f):
         h, j = np.radians(curva(QUADRIL, f)), np.radians(curva(JOELHO, f))
         frente, alto = np.sin(h) + np.sin(h - j), -np.cos(h) - np.cos(h - j)
-        return frente if vista == "de lado" else camera * frente + (-alto if vista == "de frente" else alto)
+        return frente if vista in ("de lado", "na diagonal") else camera * frente + (-alto if vista == "de frente" else alto)
     return pe(fase) - pe(fase + 0.5)
 
 
@@ -101,6 +104,8 @@ def avanco(px, fps, tamanho, vista):
     """m/s de quem anda, com a CÂMERA PARADA, ou None: de lado, pelo caminho na imagem; de frente, pelo corpo que cresce ou encolhe.
 
     Régua: o tronco (TRONCO_M, pessoa de 1,70 m). De frente a conta depende da lente, suposta em LENTE (câmera principal de celular)."""
+    if vista == "na diagonal":                                                # o caminho é metade para o lado, metade para o fundo: não dá régua
+        return None
     px, t = np.asarray(px, float), np.arange(len(px)) / fps
     quadril, ombro = px[:, [23, 24]].mean(1), px[:, [11, 12]].mean(1)
     tronco = np.linalg.norm(ombro - quadril, axis=1).clip(1)
@@ -151,6 +156,51 @@ def medir_andar(px, fps, tamanho, longe=False):
             "voltas": round(len(px) / fps / m["periodo_s"], 1), "periodo_s": m["periodo_s"], "espalhamento_graus": ruido}
 
 
+def de_lado(px, fps):
+    """Pernas de quem foi filmado de lado fazendo QUALQUER coisa (pular, agachar, dar um passo e parar), quadro a quadro.
+
+    {(junta, ângulo): (F,)} e avisos. O que se vê de lado é medido; abrir e girar a coxa, não. `quadril.sobe` é a altura do pé mais baixo
+    sobre o chão, com a câmera parada e o chão plano."""
+    px = np.asarray(px, float)
+    _, vista = na_frente(px)
+    if vista != "de lado":
+        raise SystemExit(f"de lado: a pessoa está {vista}; este modo só mede quem foi filmado de perfil.")
+    rumo = np.sign(np.median(px[:, 0, 0] - px[:, [7, 8], 0].mean(1)))
+    liso = lambda y, hz: cl.alisar(y, np.ones(len(y)), hz, fps)
+    sai, baixo = {}, []
+    coxa_px = np.median([np.linalg.norm(px[:, 23 + i] - px[:, 25 + i], axis=1) + np.linalg.norm(px[:, 25 + i] - px[:, 27 + i], axis=1) for i in (0, 1)])
+    for l, i in (("e", 0), ("d", 1)):
+        g = lambda a, b: np.degrees(np.unwrap(np.arctan2(rumo * (px[:, b + i, 0] - px[:, a + i, 0]), px[:, b + i, 1] - px[:, a + i, 1])))
+        coxa, canela = liso(g(23, 25), 5.0), liso(g(25, 27), 5.0)
+        sola = np.degrees(np.arctan2(px[:, 29 + i, 1] - px[:, 31 + i, 1], rumo * (px[:, 31 + i, 0] - px[:, 29 + i, 0])))
+        baixo.append(px[:, [29 + i, 31 + i], 1].max(1))
+        joelho = np.clip(coxa - canela, 0, 145)
+        sai[f"perna_{l}", "frente"], sai[f"joelho_{l}", "dobra"] = coxa, joelho
+        sai[f"pe_{l}", "ponta"] = (sola, coxa, joelho)
+    baixo = np.max(baixo, 0)
+    chao = float(np.percentile(baixo, 75))                                     # quase sempre há um pé no chão
+    alto = np.clip((chao - liso(baixo, 8.0)) / coxa_px, 0, None)
+    alto = np.where(alto > 0.05, alto, 0.0)                                      # abaixo disto é o tremor do ponto
+    for k in _trechos(alto > 0):                                               # pé baixo por tempo demais não é voo: é ponto fora do lugar ou ponta de pé
+        cai = 2 * np.sqrt(2 * alto[k].max() * PERNA_M / 9.81)
+        if len(k) < 3 or len(k) / fps > 1.8 * cai:
+            alto[k] = 0.0
+    for l in "de":
+        sola, coxa, joelho = sai[f"pe_{l}", "ponta"]
+        apoiado = baixo > chao - 0.03 * coxa_px
+        sai[f"pe_{l}", "ponta"] = np.clip(liso(sola - np.median(sola[apoiado] if apoiado.sum() > 5 else sola), 6.0) - pe_sozinho(coxa, joelho), -80, 45)
+    sai["quadril", "sobe"] = np.clip(alto, 0, 2)
+    voos = _trechos(alto > 0)
+    return sai, ["pernas medidas de lado, quadro a quadro; abrir e girar a coxa não aparecem de lado",
+                 *(f"no ar por {len(k) / fps:.2f} s, pé a {alto[k].max() * PERNA_M:.2f} m: com gravidade de verdade seriam {2 * np.sqrt(2 * alto[k].max() * PERNA_M / 9.81):.2f} s"
+                   for k in voos)]
+
+
+def _trechos(c):
+    p = np.flatnonzero(np.diff(np.concatenate(([0], np.asarray(c, int), [0]))))
+    return [np.arange(a, b) for a, b in zip(p[::2], p[1::2])]
+
+
 def juntar_andar(medidas):
     """Várias medidas da mesma pessoa (outro lado, outra ida) → uma só, com quanto elas discordam.
 
@@ -177,6 +227,8 @@ def aplicar(v, m, fps, andar=None):
     base = float(np.mean([a["passo_m"] for a in dela.values()])) if andar else PASSO_M
     v, fase = np.array(v, float), m["fase0"] + np.arange(len(v)) / fps / m["periodo_s"]
     metros, origem = passo(m)
+    if andar and not m.get("avanco_m_s"):                                     # sem avanço medido, a própria pessoa diz o tamanho do passo nesse ritmo
+        metros, origem = base * float(np.mean([a["periodo_s"] for a in dela.values()])) / m["periodo_s"], "o do vídeo de lado, neste ritmo"
     k = float(np.clip(metros / base, 0.45, 1.3))
     for l, f in (("d", fase), ("e", fase + 0.5)):
         quadril, joelho = (dela[l]["quadril"], dela[l]["joelho"]) if andar else (QUADRIL, JOELHO)

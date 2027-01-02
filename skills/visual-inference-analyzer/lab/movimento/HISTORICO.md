@@ -1080,3 +1080,12 @@ aprovação e fazer O-1 a O-3; nas mãos, usar o detector de palma no lugar da b
 - Medido no Nyck: ponta uns 14 a 18° erguida no toque; calcanhar até 32 a 47° ao sair. A olho, quadro a quadro, o real passa disso (uns 65 a 70°):
   o modelo de pontos encolhe o giro do pé. Falta o vídeo dos pés de perto.
 - Um teste antigo passava por sorte do sorteio e caiu quando o clipe ganhou a junta; agora usa a mediana de 11 ruídos.
+
+## Gabarito em graus, diagonal e pulo (01/01/2027, 4 vídeos do Gemini mandados pelo Nyck)
+
+- Vídeos gerados, perna esquerda vermelha e direita azul: o rastreador acertou qual perna é qual em 271 de 271 quadros em que dava para separar.
+  Canela contra a cor: 1,7 a 3,5° de erro, fora um desvio fixo de 6 a 8° que pode ser da panturrilha. A coxa não deu régua (mão e quadril na frente).
+- Física deles: pulo de 18 cm fica 0,46 s no ar (o certo seria 0,38) e a queda sai a 4 a 6 m/s². Serviram de prova, não de calibração.
+- `gabarito.py`: ver a tabela no COMO-USAR. Cinco vistas foram feitas depois da última correção e passaram (até 4,5° e 6,1° com `--andar`).
+- Corrigido: a diagonal era tratada como frente. Na vista de costas, um andar teve a perna da frente certa em 92% dos quadros (meta 95%).
+- Novo `--perfil`. Falta: roupa larga e luz ruim no gabarito, corrida, vídeo real de pulo.

@@ -468,7 +468,7 @@ def guardar_blocos(v, pesos, avisos, quadros, fps, nome, descricao, serve, ciclo
     return c
 
 
-def extrair(video, de, ate, nome, descricao, serve, ciclo, pasta, modelos, forca=1.0, inclinacao=0.0, com_maos=False, tombo=0.0, marcha=False, andar=None):
+def extrair(video, de, ate, nome, descricao, serve, ciclo, pasta, modelos, forca=1.0, inclinacao=0.0, com_maos=False, tombo=0.0, marcha=False, andar=None, perfil=False):
     import capturar
     pasta = Path(pasta)
     interno = pasta / "_interno" / nome
@@ -478,7 +478,7 @@ def extrair(video, de, ate, nome, descricao, serve, ciclo, pasta, modelos, forca
     if com_maos:
         import maos
         maos_ = maos.no_corpo(quadros, npz["pontos_px"], npz["pesos"], modelos)
-    c, bruto, _ = cl.de_captura(npz, nome, descricao, serve, ciclo, forca, f"vídeo {Path(video).name}, {de} a {ate} s", inclinacao=inclinacao, maos=maos_, tombo=tombo, marcha=marcha or bool(andar), andar=andar)
+    c, bruto, _ = cl.de_captura(npz, nome, descricao, serve, ciclo, forca, f"vídeo {Path(video).name}, {de} a {ate} s", inclinacao=inclinacao, maos=maos_, tombo=tombo, marcha=marcha or bool(andar), andar=andar, perfil=perfil)
     gravar_no_banco(c, pasta)
     ver_clipe(c, pasta / f"{nome}.mp4", None if ciclo else quadros, None if ciclo else bruto, float(npz["fps"]), cara=manequim(modelos, c))
     print(f"{nome}: {len(c['poses'])} poses, tremor {c['tremor_graus']['video']}° → {c['tremor_graus']['clipe']}°")
@@ -611,6 +611,7 @@ def main(argv=None):
     a.add_argument("--inclinacao", type=float, default=0.0, help="em 'extrair': graus que a câmera do VÍDEO aponta para baixo")
     a.add_argument("--tombo", type=float, default=0.0, help="em 'extrair': graus que a câmera do VÍDEO está torta para o lado (roll_deg da VIA)")
     a.add_argument("--marcha", action="store_true", help="em 'extrair': é alguém ANDANDO; completa as pernas no ritmo do vídeo (não use para mancar, correr ou zumbi)")
+    a.add_argument("--perfil", action="store_true", help="em 'extrair': filmado de lado, câmera parada, movimento que não é andar (pulo, agachar, parar)")
     a.add_argument("--andar", help="em 'extrair': o .json que o comando `andar` gravou; já liga --marcha")
     a.add_argument("--animacao", help="em 'acabar': qual animação do arquivo, se houver várias")
     a.add_argument("--efeitos", default="", help="em 'acabar': pe, contra, atraso, antecipa, inclina; com =número se quiser")
@@ -654,7 +655,7 @@ def main(argv=None):
         elif a.comando == "rosto":
             extrair_rosto(a.alvo[0], a.de, a.ate, a.nome, a.descricao, a.serve.split(","), pasta, a.modelos, a.neutro, a.limpeza)
         else:
-            extrair(a.alvo[0], a.de, a.ate, a.nome, a.descricao, a.serve.split(","), a.ciclo, pasta, a.modelos, a.limpeza, a.inclinacao, a.maos, a.tombo, a.marcha, ler_andar(a.andar))
+            extrair(a.alvo[0], a.de, a.ate, a.nome, a.descricao, a.serve.split(","), a.ciclo, pasta, a.modelos, a.limpeza, a.inclinacao, a.maos, a.tombo, a.marcha, ler_andar(a.andar), a.perfil)
     elif a.comando == "mao3d":
         exportar_maos(a.alvo, a.banco, a.saida, a.modelos)
     elif a.comando == "corpo3d":

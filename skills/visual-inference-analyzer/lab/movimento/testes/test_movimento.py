@@ -3284,6 +3284,7 @@ def _filmar(clipe, virado, fps=30, dura=2.0, anda=1.0, comeco=0.0, ruido=0.0):
             p[11 + i], p[23 + i] = ponta("corpo", (s * 4, 10, 0)), ponta("corpo", (s * 2, 0, 0))
             p[25 + i] = ponta(f"coxa_{l}", (0, -6, 0))                                # o eixo do joelho do boneco fica na quina; aqui, no meio
             p[27 + i], p[31 + i] = ponta(f"canela_{l}", (0, -6, 2)), ponta(f"canela_{l}", (0, -6, -1))
+            p[29 + i] = ponta(f"canela_{l}", (0, -6, 4))
             p[7 + i] = ponta("cabeca", (s * 3, 5, 0))
         p[0] = ponta("cabeca", (0, 5, -5))
         p *= 0.49 / 10                                                       # tronco do boneco = régua
@@ -3294,7 +3295,7 @@ def _filmar(clipe, virado, fps=30, dura=2.0, anda=1.0, comeco=0.0, ruido=0.0):
     return np.array(px) + rng.normal(0, ruido, (len(px), 33, 2))
 
 
-@pytest.mark.parametrize("virado,vista", [(0, "de frente"), (180, "de costas"), (90, "de lado")])
+@pytest.mark.parametrize("virado,vista", [(0, "de frente"), (180, "de costas"), (90, "de lado"), (45, "na diagonal")])
 def test_ritmo_fase_e_avanco_de_quem_anda(virado, vista):
     """O clipe filmado é outro andar, com outras curvas: serve de resposta conhecida."""
     import marcha
@@ -3303,7 +3304,7 @@ def test_ritmo_fase_e_avanco_de_quem_anda(virado, vista):
     for comeco in (0.0, 0.35):
         m = marcha.achar(_filmar(andar, virado, comeco=comeco, ruido=1.0), 30, (720, 1280))
         assert m["vista"] == vista and m["periodo_s"] == pytest.approx(1.0, abs=0.04)
-        assert m["avanco_m_s"] == pytest.approx(1.0, abs=0.12)
+        assert m["avanco_m_s"] is None if virado == 45 else m["avanco_m_s"] == pytest.approx(1.0, abs=0.12)
         t = np.arange(60) / 30
         certo = cl.avaliar(andar, comeco + t)
         cru = np.zeros_like(certo)                                          # o pior caso: perna dura
@@ -3467,3 +3468,28 @@ def test_sola_medida_de_lado():
     d = marcha.medir_andar(px, 30, (1280, 720))
     f = np.array([p for p, _ in d["pe"]]) / 100
     assert d["perna_vista"] == "direita" and np.abs(np.array([y for _, y in d["pe"]]) - marcha.curva(marcha.PE, f)).mean() < 5
+
+
+def test_pulo_de_lado_mede_perna_altura_e_tempo_no_ar():
+    import marcha
+    import via_mov
+    F, t = 60, np.arange(60) / 30
+    v = np.zeros((F, len(cl.CURVAS)))
+    dobra = 70 * np.exp(-((t - 0.5) / 0.15) ** 2) + 55 * np.exp(-((t - 1.35) / 0.15) ** 2)
+    alto = np.clip(0.25 - 4.905 * (t - 0.95) ** 2, 0, None)                         # 25 cm: no ar por 0,45 s
+    for l in "de":
+        v[:, cl.COLUNA[f"perna_{l}", "frente"]], v[:, cl.COLUNA[f"joelho_{l}", "dobra"]] = dobra / 2, dobra
+    v[:, cl.COLUNA["quadril", "sobe"]] = alto / marcha.PERNA_M
+    k = {"ciclo": False, "duracao_s": t[-1], "poses": [{"t": float(x), **{j: {a: float(v[i, cl.COLUNA[j, a]])} for j, a in
+         (("perna_d", "frente"), ("perna_e", "frente"), ("joelho_d", "dobra"), ("joelho_e", "dobra"), ("quadril", "sobe"))}} for i, x in enumerate(t)]}
+    px = _filmar(k, 90, anda=0.0, ruido=1.0)
+    m, avisos = marcha.de_lado(px, 30)
+    for l in "de":
+        assert np.abs(m[f"joelho_{l}", "dobra"] - dobra).mean() < 4 and np.abs(m[f"perna_{l}", "frente"] - dobra / 2).mean() < 3
+    voo = m["quadril", "sobe"] * marcha.PERNA_M
+    assert voo.max() == pytest.approx(0.25, abs=0.05) and (voo > 0).sum() / 30 == pytest.approx(0.45, abs=0.12)
+    assert any("no ar" in a for a in avisos)
+    parado = marcha.de_lado(_filmar(via_mov.abrir_banco(None)["parado_respira"], 90, anda=0.0, ruido=2.0), 30)[0]
+    assert parado["quadril", "sobe"].max() == 0                                       # tremor não vira pulo
+    with pytest.raises(SystemExit, match="perfil"):
+        marcha.de_lado(_filmar(k, 0, anda=0.0), 30)
