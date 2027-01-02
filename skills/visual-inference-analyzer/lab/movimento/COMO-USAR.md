@@ -97,8 +97,17 @@ tempo no ar combina com a gravidade (vídeo gerado por IA costuma não combinar)
 
 ### Cabeça
 
-Sai de orelhas, olhos, nariz e boca tratados como um objeto rígido (`cabeca.py`), então vale também de perfil. De perfil, a inclinação da cabeça
-para o ombro não aparece na imagem e fica reta. Fora do quadro o giro é completado pelos vizinhos, com aviso.
+Duas testemunhas: as orelhas, olhos, nariz e boca como objeto rígido (`cabeca.py`), e uma rede que olha o recorte da cabeça (`rede_cabeca.py`, opcional).
+A rede só entra nos quadros em que seis recortes dela concordam; esses quadros também ensinam qual é o "reto" daquela pessoa.
+
+| Cabeça em relação à câmera | Erro do nariz na prova (mediana) |
+|---|---|
+| até 60° | 6° |
+| 60 a 100° (perfil) | 12° |
+| mais de 100° (rosto escondido) | 26 a 30°, com aviso |
+
+**Grave começando com 1 s de rosto virado para a câmera**: sem isso o subir e descer da cabeça sai menor que o real, e o programa avisa.
+De perfil, a inclinação para o ombro não aparece na imagem e fica reta. `prova_de_cabeca.py` refaz a medição.
 
 ### Palco: chão, parede com régua e gravidade
 

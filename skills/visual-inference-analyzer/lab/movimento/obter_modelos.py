@@ -1,6 +1,6 @@
 """Baixa os modelos do laboratório (Apache-2.0) e a malha do manequim (CC0). Eles não vão para o repositório.
 
-MediaPipe (Google) vem pelo registro npm; o YOLOX-Tiny (Megvii) vem da publicação oficial no GitHub.
+MediaPipe (Google) vem pelo registro npm; o YOLOX-Tiny (Megvii) vem da publicação oficial no GitHub, e a WHENet (Huawei, BSD-3), do repositório dos autores.
 
 Uso: python obter_modelos.py [PASTA]      (padrão: ./modelos)
 Precisa do npm instalado. Cada arquivo é conferido por SHA-256 antes de ser aceito.
@@ -41,6 +41,10 @@ DIRETOS = {
     "yolox_tiny.onnx": ("https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_tiny.onnx",
                         "427cc366d34e27ff7a03e2899b5e3671425c262ea2291f88bb942bc1cc70b0f7"),
 }
+
+# giro da cabeça (Huawei, BSD-3-Clause), preso a um commit; vira whenet.onnx aqui mesmo
+DIRETOS["whenet.h5"] = ("https://raw.githubusercontent.com/Ascend-Research/HeadPoseEstimation-WHENet/a0d7bdfb5e2ac97ae6b0ae3eef79fdcf4075ab82/WHENet.h5",
+                        "8f8bcf924447f7126666cf2c725a633ec2b9ae06afa4699064d3242a02401f59")
 
 # malha humana do manequim (`--desenho malha`): só dados CC0 do MPFB, presos a um commit; o código GPL dele não entra
 MPFB = "https://raw.githubusercontent.com/makehumancommunity/mpfb2/113dd36d0fc07068651ce4a9b12e9afd437e0f8e/"
@@ -103,6 +107,12 @@ def obter(destino: Path) -> int:
             urllib.request.urlretrieve(endereco, alvo)
         if not conferir(alvo, esperado):
             return 1
+    if not (destino / "whenet.onnx").is_file():
+        try:
+            import rede_cabeca
+            rede_cabeca.converter(destino / "whenet.h5", destino / "whenet.onnx")
+        except ImportError as e:                                       # opcional: sem ela a cabeça sai só pelas orelhas
+            print(f"whenet.onnx não foi feito (falta {e.name}). Para a cabeça mais precisa: pip install onnx h5py e rode de novo.", file=sys.stderr)
     return 0
 
 

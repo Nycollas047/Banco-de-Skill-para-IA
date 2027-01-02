@@ -3625,3 +3625,51 @@ def test_tecnicas_de_pulo_dobram_o_joelho_sem_afundar_nem_soltar_o_pe(corpo3, tm
     parado = {**k, "duracao_s": 1.0, "poses": [{"t": 0}, {"t": 0.5, "braco_d": {"frente": 60}}]}
     f = c3.gravar_glb(corpo3, tmp_path / "p.glb", clipes={"corpo": parado}, fps=60)
     assert "nenhum pulo" in faz("pouso")[2]["pouso"]
+
+
+def test_rede_corrige_a_cabeca_so_quando_os_recortes_concordam():
+    import cabeca as cb
+    t = np.linspace(0, 1, 60)
+    erguer, virar = 25 * np.sin(5 * t), 30 + 60 * t                                      # começa de rosto à vista e termina de perfil
+    R = cb.girar(virar, erguer, 0 * t)
+    visto = cb.girar(virar, 0.65 * erguer - 8, 0 * t)                                    # o que os pontos fazem: encolhem e têm outro "reto"
+    px = np.zeros((60, 33, 2))
+    px[:, :11] = 400 * np.einsum("nij,kj->nki", visto[:, :2], cb.FORMA) + (640, 300)
+    peito = np.repeat(cb.girar(60, 0, 0)[None], 60, 0)
+    nariz = lambda A: np.degrees(np.arccos(np.clip((cb.olhar(A) * cb.olhar(R)).sum(1), -1, 1)))
+    so_orelhas, _, rel = cb.pelo_video(px, (1280, 720), peito)
+    assert not rel["tem_reto"]
+    duvida = np.where(t < 0.5, 3.0, 30.0)
+    rede = np.where((t < 0.5)[:, None, None], R, cb.girar(0 * t - 120, 0 * t, 0 * t))    # na segunda metade a rede diz bobagem
+    junto, como, rel = cb.pelo_video(px, (1280, 720), peito, rede=(rede, duvida))
+    assert rel["tem_reto"] and (como == 2).sum() >= 25 and not (como[t >= 0.5] == 2).any()
+    assert np.median(nariz(junto)) < 4 and nariz(junto)[t >= 0.6].max() < nariz(so_orelhas)[t >= 0.6].max() / 2
+    mentira, como, _ = cb.pelo_video(px, (1280, 720), peito, rede=(rede, 0 * t + 3))     # confiante e errada: longe das orelhas não vale
+    assert not (como[t >= 0.5] == 2).any()
+
+
+def test_angulos_da_rede_no_combinado_da_cabeca():
+    import cabeca as cb
+    import rede_cabeca as rc
+    z = np.zeros(1)
+    assert np.allclose(rc.matriz(z, z, z), np.eye(3))
+    assert cb.olhar(rc.matriz(z, z + 20, z))[0, 1] < -0.3                                # queixo para cima = nariz sobe na imagem
+    assert cb.olhar(rc.matriz(z + 30, z, z))[0, 0] < -0.4                                # como os autores desenham o eixo do nariz
+    R, duvida = rc.media(np.stack([rc.matriz(z + a, z, z) for a in (10, 20, 30)]))
+    assert np.allclose(R, rc.matriz(z + 20, z, z), atol=1e-6) and 5 < duvida[0] < 11
+
+
+@pytest.mark.skipif(not (AQUI / "modelos" / "whenet.onnx").is_file(), reason="sem whenet.onnx")
+def test_rede_de_verdade_ve_a_cabeca_do_personagem(corpo3):
+    import prova_de_cabeca as pc
+    import rede_cabeca as rc
+    import corpo3d as c3
+    v = pc.movimento(2)[[10, 40, 70]]
+    q = [pc._quadro((str(AQUI / "modelos"), x, 0, True)) for x in v]
+    meio = [T[c3.N["head"]] + R[c3.N["head"]] @ (0, 0.03, 0.05) for R, T in map(corpo3.posar, v)]           # entre as orelhas, um pouco à frente
+    centro = np.array([(p[0], 1 - p[1]) for p in meio]) / [[(pc.LONGE - p[2]) / pc.LONGE] for p in meio] * pc.PX_M + (pc.W / 2, pc.H / 2)
+    R, duvida = rc.Rede(AQUI / "modelos").video(q, centro, pc.PX_M)
+    e = pc.erro(R, pc.verdade(corpo3, v, 0))
+    assert np.median(e) < 15 and (duvida < 7).any() and e[duvida < 7].max() < 20
+    _, perdido = rc.Rede(AQUI / "modelos").video(q, centro - (17, 25), pc.PX_M)                # recorte fora do lugar: ela tem de desconfiar
+    assert np.median(perdido) > np.median(duvida)

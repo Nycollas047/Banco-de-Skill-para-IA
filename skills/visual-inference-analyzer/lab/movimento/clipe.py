@@ -403,7 +403,8 @@ def de_captura(npz, nome, descricao, serve_para, ciclo=False, forca=1.0, fonte="
         import cabeca as cb
         vira = np.diag((-1.0, -1.0, 1.0))                     # eixos da câmera ↔ do boneco
         firme = cb.pelo_video(npz["pontos_px"], npz["tamanho"], np.stack([vira @ r["corpo"] @ vira for r in
-                              (mc.rotacoes(npz["pontos33"]) if inclinacao or tombo else rot)]), npz["pesos"][:, 0] > 0)
+                              (mc.rotacoes(npz["pontos33"]) if inclinacao or tombo else rot)]), npz["pesos"][:, 0] > 0,
+                              (npz["cabeca_rede"], npz["cabeca_duvida"]) if "cabeca_rede" in npz.files else None, float(npz["fps"]))
     if firme is not None:
         giros = vira @ nivel @ firme[0] @ vira
         rot = mc.por_rosto([{**r, "cabeca": g} for r, g in zip(rot, giros)], np.zeros(F))
@@ -425,7 +426,7 @@ def de_captura(npz, nome, descricao, serve_para, ciclo=False, forca=1.0, fonte="
     w = npz["pesos"]
     pesos = {j: w[:, list(p)].min(1) for j, p in PONTOS.items()}
     if firme is not None:
-        pesos["cabeca"] = firme[1].astype(float)
+        pesos["cabeca"] = (firme[1] > 0).astype(float)
     lisas = limpar_rotacoes(rot, pesos, fps, forca)
     v = de_rotacoes(lisas)
     v[:, COLUNA["boca", "abre"]], pesos["boca"] = np.nan_to_num(boca), np.isfinite(boca).astype(float)
@@ -447,6 +448,10 @@ def de_captura(npz, nome, descricao, serve_para, ciclo=False, forca=1.0, fonte="
     avisos += maos[2] if maos else []
     if firme is not None and firme[2]["medida"] < 0.95:
         avisos.append(f"cabeça fora do quadro em {1 - firme[2]['medida']:.0%} do tempo: ali o giro dela é completado, não medido")
+    if firme is not None and firme[2]["escondida"] > 0.2:
+        avisos.append(f"rosto virado para longe da câmera em {firme[2]['escondida']:.0%} do tempo: ali o giro da cabeça erra uns 25°")
+    if firme is not None and not firme[2]["tem_reto"]:
+        avisos.append("cabeça sem um instante de rosto à vista para servir de referência: subir e descer dela sai menor que o real (comece o vídeo olhando 1 s para a câmera)")
     inicio, ritmo = 0, None
     if perfil:
         import marcha as mr

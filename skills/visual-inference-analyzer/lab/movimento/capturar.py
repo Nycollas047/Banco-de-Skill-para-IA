@@ -262,6 +262,26 @@ def pela_via(quadros, r, px):
     return sobra, resumo
 
 
+def giro_da_cabeca(quadros, px, pontos33, bom, modelos):
+    """{cabeca_rede, cabeca_duvida} da segunda testemunha, ou {} sem ela."""
+    import cabeca as cb
+    import minecraft as mc
+    try:
+        import rede_cabeca
+        rede = rede_cabeca.Rede(modelos)
+    except Exception as e:                                                     # opcional: falta o arquivo ou o onnxruntime
+        print(f"cabeça só pelas orelhas, menos precisa (sem whenet.onnx ou onnxruntime: {type(e).__name__})")
+        return {}
+    vira, tamanho = np.diag((-1.0, -1.0, 1.0)), quadros[0].shape[1::-1]
+    r = cb.pelo_video(px, tamanho, np.stack([vira @ x["corpo"] @ vira for x in mc.rotacoes(pontos33)]), bom)
+    if r is None:
+        return {}
+    escala = r[2]["escala_px_m"]
+    w = np.maximum(cb.no_quadro(px, tamanho), 1e-6)
+    R, duvida = rede.video(quadros, cb.pontos(r[0], px, w, escala)[:, 7:9].mean(1), escala)
+    return {"cabeca_rede": R, "cabeca_duvida": np.where(r[1] > 0, duvida, 180.0)}
+
+
 def trecho(video, de, ate, pasta, modelos, com_rosto=True):
     """Captura um trecho e grava captura.npz, captura.json e captura.mp4. Devolve (pontos33, curvas do rosto, fps)."""
     import rosto
@@ -272,7 +292,7 @@ def trecho(video, de, ate, pasta, modelos, com_rosto=True):
     pontos, pesos, relato = corpo_livre(r)
     px = np.array([x["pontos"][:33, :2] for x in r], np.float32)
     sobra, relato["via"] = pela_via(quadros, r, px)
-    curvas = {}
+    curvas, giro = {}, giro_da_cabeca(quadros, px, pontos, pesos[:, 0] > 0, modelos)
     if com_rosto:
         cabecas = []
         for x in r:
@@ -281,7 +301,7 @@ def trecho(video, de, ate, pasta, modelos, com_rosto=True):
         *_, curvas, relato["rosto"] = rosto.capturar(quadros, fps, modelos, cabecas)
     relato.update(video=str(Path(video).resolve()), de_s=de, ate_s=ate, fps=fps, quadros=len(quadros), estimativa=True, modo="livre (sem chão)")
     pasta.mkdir(parents=True, exist_ok=True)
-    np.savez(pasta / "captura.npz", pontos33=pontos, pesos=pesos, pontos_px=px, via_sobra=sobra, fps=fps, tamanho=quadros[0].shape[1::-1], **{f"rosto_{k}": v for k, v in curvas.items()})
+    np.savez(pasta / "captura.npz", pontos33=pontos, pesos=pesos, pontos_px=px, via_sobra=sobra, fps=fps, tamanho=quadros[0].shape[1::-1], **giro, **{f"rosto_{k}": v for k, v in curvas.items()})
     (pasta / "captura.json").write_text(json.dumps(relato, ensure_ascii=False, indent=1), encoding="utf-8")
     for p in relato["partes_inventadas"]:
         print(f"ATENÇÃO: {p} quase não aparecem; o que sair deles é invenção do modelo")

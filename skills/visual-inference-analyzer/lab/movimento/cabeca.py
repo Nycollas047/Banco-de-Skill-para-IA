@@ -120,17 +120,57 @@ def no_quadro(px, tamanho, margem=0.01):
     return ((x > m) & (x < tamanho[0] - m) & (y > m) & (y < tamanho[1] - m)).astype(float)
 
 
-def pelo_video(px, tamanho, corpo, bons=None):
+ENCOLHE = 0.65                                                              # quanto do subir e descer da cabeça sobra nos pontos do modelo
+
+
+def _virar_erguer(R):
+    n = olhar(R)
+    return np.arctan2(n[:, 0], -n[:, 2]), np.arcsin(np.clip(-n[:, 1], -1, 1))
+
+
+def erguer_de_volta(R, neutro):
+    """Os pontos puxam a cabeça para a altura do horizonte; aqui o subir e descer volta ao tamanho medido na prova. `neutro` em radianos."""
+    v, e = _virar_erguer(R)
+    certo = np.clip((e - neutro) / ENCOLHE, -1.2, 1.2)
+    return _exp(-np.stack((np.cos(v), 0 * v, np.sin(v)), 1) * (certo - e)[:, None]) @ R
+
+
+def com_rede(R, U, duvida, quadro, fps):
+    """Orelhas corrigidas pelos quadros em que a rede é de confiança: (R, âncoras). Longe de uma âncora a correção some em 0,2 s."""
+    vira = np.abs(np.degrees(_virar_erguer(U)[0]))
+    longe = np.degrees(np.arccos(np.clip((olhar(R) * olhar(U)).sum(1), -1, 1)))       # de costas a rede às vezes diz "de frente"
+    A = (duvida < 7) & (vira < 80) & (longe < 45)
+    k = np.where(A)[0]
+    if len(k) < 3:
+        return R, np.zeros(len(R), bool)
+    if len(k) >= 8:
+        # cada rosto tem um "reto" diferente (testa, óculos, cabelo): os quadros bons dizem qual é o desta pessoa.
+        # Sem eles não dá para esticar o subir e descer: numa pessoa real, esticar em volta do reto errado piorou.
+        neutro = np.median(_virar_erguer(R)[1][k] - ENCOLHE * _virar_erguer(U)[1][k])
+        R = erguer_de_volta(R, float(np.clip(neutro, -0.35, 0.35)))
+    D = _log(np.swapaxes(R[k], 1, 2) @ U[k])
+    t = np.asarray(quadro) / fps
+    D = np.stack([np.interp(t, t[k], D[:, c]) for c in range(3)], 1)
+    perto = np.abs(t[:, None] - t[k][None]).min(1)
+    return R @ _exp(D * np.exp(-perto / 0.2)[:, None]), A
+
+
+def pelo_video(px, tamanho, corpo, bons=None, rede=None, fps=30.0):
     """Giro da cabeça em todos os quadros, no eixo da câmera: (R (F,3,3), como (F,), relato).
 
-    `corpo` (F,3,3) = giro do peito no mesmo eixo. como: 1 = medido, 0 = fora do quadro (completado pelos vizinhos, preso ao peito)."""
+    `corpo` (F,3,3) = giro do peito no mesmo eixo. como: 2 = âncora da rede, 1 = pelas orelhas, 0 = fora do quadro
+    (completado pelos vizinhos, preso ao peito). `rede` = (giro (F,3,3), discordância (F,)) de rede_cabeca.py."""
     F = len(px)
     w = no_quadro(px, tamanho) * (1.0 if bons is None else np.asarray(bons, float)[:, None])
     como, R = np.zeros(F, int), np.full((F, 3, 3), np.nan)
     if (w.sum(1) >= 5).sum() < 3:
         return None
     k, r, escala, sobra = encaixar(px[:, :11], w)
-    R[k], como[k] = r, 1
+    if rede is not None:
+        r, ancora = com_rede(r, rede[0][k], rede[1][k], k, fps)
+    else:
+        ancora = np.zeros(len(k), bool)
+    R[k], como[k] = r, 1 + ancora
     rel = np.full((F, 3), np.nan)
     v = como > 0
     rel[v] = _log(np.swapaxes(corpo[v], 1, 2) @ R[v])
@@ -140,14 +180,15 @@ def pelo_video(px, tamanho, corpo, bons=None):
         como[idx[grande]], rel[idx[grande]] = 0, np.nan
     v = como > 0
     # de perfil, tombar para o lado é ir para perto ou para longe da câmera: a imagem não mostra, e o palpite saía ao contrário
-    rel[v, 2] *= np.clip((np.abs(olhar(R[v])[:, 2]) - 0.2) / 0.5, 0, 1)
+    rel[v, 2] *= np.where(como[v] == 2, 1, np.clip((np.abs(olhar(R[v])[:, 2]) - 0.2) / 0.5, 0, 1))
     R[v] = corpo[v] @ _exp(rel[v])
     t = np.arange(F)
     for c in range(3):
         rel[:, c] = np.interp(t, t[v], rel[v, c])
     R = np.where(v[:, None, None], R, corpo @ _exp(rel))
     return R, como, {"escala_px_m": round(float(escala), 1), "sobra_cm": round(float(100 * np.median(sobra) / escala), 1),
-                     "medida": round(float(como.mean()), 2), "fora_do_quadro": round(float((w.sum(1) < 5).mean()), 2)}
+                     "medida": round(float((como > 0).mean()), 2), "pela_rede": round(float((como == 2).mean()), 2), "fora_do_quadro": round(float((w.sum(1) < 5).mean()), 2),
+                     "escondida": round(float((np.abs(np.degrees(_virar_erguer(R)[0])) > 115).mean()), 2), "tem_reto": bool((como == 2).sum() >= 8)}
 
 
 def pontos(R, px, pesos, escala, forma=None):

@@ -1114,3 +1114,19 @@ aprovação e fazer O-1 a O-3; nas mãos, usar o detector de palma no lugar da b
 - `acabar` ganhou `preparo`, `pouso` e `pairar`. Nos pulos dele: pé a até 0,2 cm/s, sem afundar, queda de 9,2 a 10,2 m/s². Com `pairar`, 5,5 a 6,4.
 - Defeito corrigido: em animação sem passo, o próprio escorregão virava "esteira" e o pé preso derivava 3 cm/s.
 - Não feitos: mão presa em objeto (falta objeto na cena), transição com inércia e boneco de pano (são do motor do jogo).
+
+## Roadmap, etapa 1: cabeça (02/01/2027)
+
+- A prova anterior usava cabeça careca de 45 px; nos vídeos do Nyck ela tem uns 200. `prova_de_cabeca.py` usa o tamanho real e cabelo.
+- WHENet sozinha: 6 a 8° até 60°, 25° de perfil, 50° de costas. Os pontos: 11 a 16° até 60°, 11 a 17° de perfil. Juntas, em 5 vistas fora do ajuste:
+
+| Cabeça | Antes | Agora |
+|---|---|---|
+| até 60° | 11,5° | 5,8° |
+| 60 a 100° | 15,3° | 11,7° |
+| mais de 100° | 26,0° | 26,3° |
+
+- Meta de 10°: atingida até 60°, **não atingida de perfil** (11,7°). Num ensaio sem a referência do "reto" dava 9,1°, mas nos vídeos reais isso
+  apontava o rosto baixo demais, então não foi usado. Preferi o que acerta na pessoa de verdade.
+- O "reto" do Nyck fica uns 11° abaixo do que os pontos dizem; visto a olho, a correção acerta a linha do olhar no vídeo 1 (1 s de rosto à vista).
+- No vídeo 2 a rede não teve nenhum quadro confiável: ficou só pelas orelhas, com aviso.
