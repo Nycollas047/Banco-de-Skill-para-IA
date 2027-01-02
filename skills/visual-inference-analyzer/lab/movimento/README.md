@@ -1,6 +1,7 @@
 # VIA Movimento
 
 Extrai movimento de vídeo e transforma em **animação e comportamento para bonecos 3D** de jogos e projetos animados.
+**Funciona em parte e está aberto a quem quiser melhorar: [CONTRIBUIR.md](CONTRIBUIR.md) · [English](CONTRIBUTING.en.md).**
 Laboratório da VIA, experimental: o código fica aqui, fora do pacote que se instala.
 
 ```

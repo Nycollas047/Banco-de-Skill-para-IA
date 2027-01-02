@@ -1,5 +1,7 @@
 # Roadmap
 
+Aberto a contribuições: [CONTRIBUIR.md](CONTRIBUIR.md).
+
 Objetivo: extrair movimento de vídeo para animar e dar comportamento a bonecos 3D de jogos e projetos animados.
 
 | Etapa | Situação |
