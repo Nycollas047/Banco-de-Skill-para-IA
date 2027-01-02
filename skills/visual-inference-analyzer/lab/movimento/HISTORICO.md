@@ -1144,3 +1144,14 @@ aprovação e fazer O-1 a O-3; nas mãos, usar o detector de palma no lugar da b
 - Meta (até 5° pior que o manequim liso, ou aviso): cumprida. Casaco comprido no escuro passa de 5° no joelho, e o aviso aparece.
 - Achado, fora da meta: os BRAÇOS erram 8 a 14° em qualquer condição, até na boa. Nunca tinham sido medidos.
 - Limite: tecido de geometria simples, sem simulação; pessoa sem textura; só o andar foi medido. Vídeo real com roupa larga ainda falta.
+
+## Braços (02/01/2027, ideia do Nyck: ragdoll para calibrar o corpo)
+
+- Diagnóstico: de lado, o balanço visto na imagem estava certo (acordo 0,91); a abertura do braço, que é profundidade, saía 23° em quem não abria.
+- Do ragdoll serve o corpo (osso fixo, limite, peso, inércia), resolvido no clipe inteiro. A queda não serve: ragdoll não tem intenção.
+- A primeira versão parecia ótima só no andar (17 → 5°) e PIORAVA com os braços abrindo (11 → 48°): o peso puxava demais. Agora o puxão cede
+  longe do repouso. Por isso a prova passou a ter erguer, socar, abrir e um movimento solto.
+- O tamanho do braço é lido de cada pessoa. No Nyck, braço 0,56 a 0,63 e antebraço 0,46 a 0,55 do tronco.
+- Resultado, braços à vista: andar 15,2 → 5,6°; Mixamo 17,5 → 13,1°; gestos 24,5 → 20,8°. O número do andar é otimista: esse movimento é do
+  próprio banco, e o balanço comum usado de frente se parece com ele. O do Mixamo é o mais honesto.
+- Pioram: abrir de frente (18 → 27° num braço) e na diagonal (17 → 22°). Abrir e avançar o braço se parecem na imagem.

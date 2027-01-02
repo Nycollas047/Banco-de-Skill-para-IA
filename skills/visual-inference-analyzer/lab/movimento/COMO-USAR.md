@@ -109,6 +109,20 @@ A rede só entra nos quadros em que seis recortes dela concordam; esses quadros 
 **Grave começando com 1 s de rosto virado para a câmera**: sem isso o subir e descer da cabeça sai menor que o real, e o programa avisa.
 De perfil, a inclinação para o ombro não aparece na imagem e fica reta. `prova_de_cabeca.py` refaz a medição.
 
+### Braços
+
+`bracos.py` trata o braço como o do ragdoll: dois ossos que não esticam, limites de junta, peso e inércia. Quem move é o vídeo, não a queda.
+Assim a profundidade sai do braço que faria menos força, e não do chute do modelo de pontos.
+
+| Movimento (erro médio da direção, braços à vista) | Antes | Agora |
+|---|---|---|
+| andar, com e sem roupa larga e luz ruim | 15° | 6° |
+| andar de dois personagens do Mixamo, fora do ajuste | 18° | 13° |
+| erguer, socar, abrir, movimento solto | 25° | 21° |
+
+Andando, o braço tapado pelo corpo faz o do outro, meia passada depois; de frente o vaivém é o comum de quem anda. Os dois saem com aviso.
+Fora do andar, braço tapado não é medido. Abrir os braços de frente para a câmera ainda pode sair pior que antes.
+
 ### Roupa larga e luz ruim
 
 Medido num personagem vestido e filmado no escuro, sempre de movimento conhecido (andar, de lado, erro em graus):

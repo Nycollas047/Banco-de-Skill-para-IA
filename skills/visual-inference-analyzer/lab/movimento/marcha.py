@@ -340,6 +340,38 @@ def aplicar(v, m, fps, andar=None):
     return v, avisos
 
 
+BALANCO, DOBRA_BRACO = (-3.0, 16.0), (18.0, 7.0)          # graus, meio e meia volta: ombro e cotovelo de quem anda à vontade (valores comuns)
+
+
+def balancar(v, conf, m, fps):
+    """Completa, no lugar, o braço de quem ANDA onde a imagem não o mostra. Devolve os avisos.
+
+    Tapado pelo corpo (de lado): faz o do outro braço, meia passada depois. De frente ou de costas: o vaivém é profundidade, e a imagem não
+    o mostra; entra o balanço comum, ao contrário da perna do mesmo lado. Braço erguido, dobrado ou parado junto ao corpo por outro motivo
+    fica como o vídeo mostrou."""
+    t, avisos = np.arange(len(v)) / fps, []
+    col = lambda l: [cl.COLUNA[f"braco_{l}", a] for a in ("frente", "abre", "gira")] + [cl.COLUNA[f"cotovelo_{l}", "dobra"]]
+    for l, o in ("de", "ed"):
+        if conf.get(f"braco_{l}", 0) < 0.3 and conf.get(f"braco_{o}", 0) > 0.5:
+            T = m["periodo_s"]
+            onde = t + T / 2
+            onde = np.where(onde > t[-1], onde - T * np.ceil((onde - t[-1]) / T), onde)
+            for a, b in zip(col(l), col(o)):
+                v[:, a] = np.interp(onde, t, v[:, b])
+            avisos.append(f"braço {'direito' if l == 'd' else 'esquerdo'}: tapado pelo corpo; completado com o outro braço, meia passada depois")
+    if m["vista"] in ("de frente", "de costas"):
+        for l, meia in (("d", 0.0), ("e", 0.5)):
+            c = col(l)
+            if np.median(np.abs(v[:, c[1]])) > 30 or np.median(v[:, c[3]]) > 55 or np.percentile(np.abs(v[:, c[0]]), 90) > 50:
+                continue
+            onda = -np.cos(2 * np.pi * (m["fase0"] + t / m["periodo_s"] + meia))                 # perna à frente, braço atrás
+            v[:, c[0]] = BALANCO[0] + BALANCO[1] * onda
+            v[:, c[3]] = DOBRA_BRACO[0] + DOBRA_BRACO[1] * onda
+            v[:, c[2]] = np.median(v[:, c[2]])
+            avisos.append(f"braço {'direito' if l == 'd' else 'esquerdo'}: o vaivém não aparece {m['vista']}; completado com o balanço comum de quem anda")
+    return avisos
+
+
 def deste_video(px, fps, tamanho):
     """De lado não precisa completar nada: cada perna é lida do próprio vídeo."""
     perto, longe = (medir_andar(px, fps, tamanho, longe=x) for x in (False, True))

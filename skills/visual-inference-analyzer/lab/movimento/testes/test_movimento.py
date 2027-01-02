@@ -3765,3 +3765,83 @@ def test_clipe_avisa_quando_as_pernas_vieram_trocadas(tmp_path):
         np.savez(tmp_path / "c.npz", **base, pesos=np.ones((F, 33)), fps=30.0, pernas_trocadas=np.arange(F) < quanto * F)
         k = cl.de_captura(np.load(tmp_path / "c.npz"), "x", "x", ["x"], desviar=False)[0]
         assert any("lado trocado" in a for a in k.get("avisos", [])) == tem
+
+
+# ---------------------------------------------------------------- braços com corpo (bracos.py)
+
+def _bracos_filmados(curvas, virado, ruido=0.01, fundo=0.25):
+    """(px, pesos, peito, 3D do modelo): braços conhecidos projetados, e um 3D cuja profundidade é quase só chute."""
+    import bracos
+    import minecraft as mc
+    r, F = np.random.default_rng(3), len(curvas["d"])
+    peito = np.repeat(mc.de_euler((0, virado, 0))[None], F, 0)
+    m = np.zeros((F, 33, 3))                                                                  # eixo do boneco: y para cima
+    m[:, 11], m[:, 12], m[:, 23], m[:, 24] = (-0.35, 1, 0), (0.35, 1, 0), (-0.2, 0, 0), (0.2, 0, 0)
+    m = np.einsum("fij,fkj->fki", peito, m)
+    for l, i, lado in (("e", 0, -1), ("d", 1, 1)):
+        u, v = bracos._direcoes(curvas[l], lado)
+        m[:, 13 + i] = m[:, 11 + i] + np.einsum("fij,fj->fi", peito, u) * bracos.COMUM[0]
+        m[:, 15 + i] = m[:, 13 + i] + np.einsum("fij,fj->fi", peito, v) * bracos.COMUM[1]
+    camera = m * (-1, -1, 1)
+    px = camera[:, :, :2] * 200 + 400 + r.normal(0, ruido * 200, (F, 33, 2))
+    modelo = camera.copy()
+    modelo[:, 13:17, 2] += fundo * np.sin(np.arange(F) / 3)[:, None] + r.normal(0, 0.05, (F, 4))
+    return px, np.ones((F, 33)), peito, modelo
+
+
+def _erro_do_braco(a, b, lado):
+    import bracos
+    u, v = bracos._direcoes(a, lado), bracos._direcoes(b, lado)
+    return np.mean([np.degrees(np.arccos(np.clip((x * y).sum(-1), -1, 1))).mean() for x, y in zip(u, v)])
+
+
+@pytest.mark.parametrize("virado,teto", [(90, 7), (45, 9)])
+def test_braco_com_corpo_ignora_a_profundidade_inventada(virado, teto):
+    import bracos
+    t = np.arange(60) / 30
+    c = {l: np.column_stack((22 * np.sin(2 * np.pi * t + f), 7 + 0 * t, 0 * t, 20 + 6 * np.sin(2 * np.pi * t + f))) for l, f in (("d", 0), ("e", np.pi))}
+    px, w, peito, m = _bracos_filmados(c, virado)
+    x, _, ossos = bracos.medir(px, w, peito, m, 30.0)
+    assert _erro_do_braco(x["d"], c["d"], 1) < teto and _erro_do_braco(x["e"], c["e"], -1) < teto
+    assert ossos == pytest.approx(bracos.COMUM, rel=0.08)
+
+
+def test_braco_erguido_nao_e_puxado_para_baixo():
+    import bracos
+    t = np.arange(60) / 30
+    alto = np.column_stack((90 + 50 * np.sin(2 * np.pi * t), 8 + 0 * t, 0 * t, 25 + 0 * t))
+    px, w, peito, m = _bracos_filmados({"d": alto, "e": alto}, 90)
+    x = bracos.medir(px, w, peito, m, 30.0)[0]["d"]
+    assert _erro_do_braco(x, alto, 1) < 10 and x[:, 0].max() > 125
+    assert (x >= bracos.LIMITE[:, 0] - 4).all() and (x <= bracos.LIMITE[:, 1] + 4).all()
+
+
+def test_direcoes_do_braco_sao_as_do_clipe():
+    import bracos
+    import minecraft as mc
+    x = np.array([35.0, 20, -15, 50])
+    for l, lado in (("d", 1), ("e", -1)):
+        v = np.zeros(len(cl.CURVAS))
+        for a, y in zip(("frente", "abre", "gira"), x):
+            v[cl.COLUNA[f"braco_{l}", a]] = y
+        v[cl.COLUNA[f"cotovelo_{l}", "dobra"]] = x[3]
+        r = cl.para_rotacoes(v)[0]
+        u, w = bracos._direcoes(x, lado)
+        assert np.allclose(u, r[f"braco_{l}"] @ (0, -1, 0)) and np.allclose(w, r[f"antebraco_{l}"] @ (0, -1, 0))
+
+
+def test_balanco_completa_so_o_que_nao_se_ve():
+    import marcha
+    t = np.arange(90) / 30
+    m = {"periodo_s": 1.0, "fase0": 0.0, "vista": "de lado"}
+    i = lambda l: cl.COLUNA[f"braco_{l}", "frente"]
+    v = np.zeros((90, len(cl.CURVAS)))
+    v[:, i("d")] = 20 * np.sin(2 * np.pi * t)
+    avisos = marcha.balancar(v, {"braco_d": 1.0, "braco_e": 0.0}, m, 30.0)
+    assert len(avisos) == 1 and "tapado" in avisos[0] and np.abs(v[:, i("e")] + v[:, i("d")]).max() < 1.5        # o contrário do outro
+    v[:] = 0
+    v[:, cl.COLUNA["cotovelo_e", "dobra"]] = 90                                               # segurando o celular
+    avisos = marcha.balancar(v, {"braco_d": 1.0, "braco_e": 1.0}, {**m, "vista": "de frente"}, 30.0)
+    assert len(avisos) == 1 and "direito" in avisos[0] and np.ptp(v[:, i("d")]) > 28 and not v[:, i("e")].any()
+    perna = marcha.curva(marcha.QUADRIL, t)
+    assert np.corrcoef(perna, v[:, i("d")])[0, 1] < -0.8                                      # braço ao contrário da perna do mesmo lado

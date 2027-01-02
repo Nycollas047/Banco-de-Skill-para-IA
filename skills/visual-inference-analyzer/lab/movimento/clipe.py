@@ -413,6 +413,14 @@ def de_captura(npz, nome, descricao, serve_para, ciclo=False, forca=1.0, fonte="
                              np.stack([npz[f"rosto_{n}"] for n in ("virar", "erguer", "tombar")], 1))
         mundo = np.diag((-1.0, -1.0, 1.0)) @ nivel @ np.diag((-1.0, -1.0, 1.0))       # a mesma conta nos eixos do boneco
         rot = [{**r, **{n: mundo @ q[n] for n in ("cabeca", "mandibula", "olho_d", "olho_e")}} for r, q in zip(rot, rosto)]
+    pendulo = None
+    if "pontos_px" in npz.files:                              # braços com corpo: osso que não estica, limite, peso e inércia (bracos.py)
+        import bracos
+        crus = mc.rotacoes(npz["pontos33"]) if inclinacao or tombo else rot
+        antes = de_rotacoes(crus)
+        do_braco = {l: [COLUNA[f"braco_{l}", a] for a in ("frente", "abre", "gira")] + [COLUNA[f"cotovelo_{l}", "dobra"]] for l in "de"}
+        pendulo = bracos.medir(npz["pontos_px"], npz["pesos"], np.stack([r["corpo"] for r in crus]), npz["pontos33"], fps,
+                               {l: antes[:, c] for l, c in do_braco.items()})
     giro_camera = 0.0
     if virar_para_frente:                                     # o clipe olha para a frente do boneco, não para a câmera
         import malha
@@ -429,6 +437,9 @@ def de_captura(npz, nome, descricao, serve_para, ciclo=False, forca=1.0, fonte="
         pesos["cabeca"] = (firme[1] > 0).astype(float)
     lisas = limpar_rotacoes(rot, pesos, fps, forca)
     v = de_rotacoes(lisas)
+    if pendulo is not None:
+        for l, c in do_braco.items():
+            v[:, c] = pendulo[0][l]
     v[:, COLUNA["boca", "abre"]], pesos["boca"] = np.nan_to_num(boca), np.isfinite(boca).astype(float)
     if "rosto_palpebra_e" in npz.files:
         olho = (npz["rosto_palpebra_e"] + npz["rosto_palpebra_d"]) / 2
@@ -482,7 +493,8 @@ def de_captura(npz, nome, descricao, serve_para, ciclo=False, forca=1.0, fonte="
         limpo, novos = mr.aplicar(limpo, ritmo, fps, andar)
         if not (andar and "d" in andar):
             conf.update({f"{j}_{l}": 0.0 for j in ("perna", "joelho") for l in "de"})      # foram completadas: nada aqui é medida
-        avisos += novos
+        avisos = [a for a in avisos if not a.startswith("braco_") and not a.startswith("cotovelo_")] if (completos := mr.balancar(limpo, conf, ritmo, fps)) else avisos
+        avisos += novos + completos
     if ciclo:
         limpo, inicio = fechar_ciclo(limpo, fps, quadros=int(round(ritmo["periodo_s"] * fps)) if ritmo else None)
         for (j, a), i in COLUNA.items():
