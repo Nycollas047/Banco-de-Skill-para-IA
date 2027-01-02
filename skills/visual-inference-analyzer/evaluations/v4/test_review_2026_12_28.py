@@ -9,6 +9,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -86,3 +87,28 @@ def test_probe_only_refuses_hdr_options(extra: list[str]) -> None:
         [sys.executable, str(ROOT / "scripts" / "analyze_visual_inference.py"), "--video", "any.mp4", "--probe-only", *extra],
         capture_output=True, text=True, timeout=60)
     assert done.returncode == 1 and json.loads(done.stdout)["error"]["code"] == "video_exclusive"
+
+
+def test_shading_finds_flat_areas_and_keeps_fine_detail(tmp_path):
+    """Left half flat, right half one-pixel noise: only the left can be shaded more coarsely."""
+    from via.scene_tools import shading
+
+    rng = np.random.default_rng(0)
+    picture = np.full((128, 256, 3), 120, np.uint8)
+    picture[:, 128:] = rng.integers(0, 255, (128, 128, 1))
+    result = shading(picture, "strict", None, str(tmp_path / "p.png"))
+    assert result["tiles_pct"]["1x1"] == 50.0 and result["tiles_pct"]["2x2"] == 50.0
+    assert result["pixel_shading_not_needed_pct"] == 37.5
+    assert all(cell["x_pct"] < 50 for cell in result["spare_work_at"])
+    assert "milliseconds or FPS" in result["cannot_say"]
+    preview = np.asarray(Image.open(tmp_path / "p.png").convert("RGB"))
+    assert np.abs(preview[:, :128].astype(int) - 120).max() <= 1 and np.array_equal(preview[:, 128:], picture[:, 128:])
+
+
+def test_shading_reads_the_direction_of_stripes():
+    from via.scene_tools import shading
+
+    picture = np.full((128, 128, 3), 60, np.uint8)
+    picture[:, ::2] = 200
+    assert shading(picture, "strict", None, None)["tiles_pct"]["1x2"] == 100.0
+    assert shading(picture.transpose(1, 0, 2), "strict", None, None)["tiles_pct"]["2x1"] == 100.0

@@ -26,6 +26,7 @@ A wrong reading makes the agent program the wrong thing. So:
 | `contact`, `depth`, `match` | dark patch joined to the feet, really touching the ground, finish close to the surroundings |
 | `ground` | faint shadows, from a still-camera clip (needs ffmpeg) |
 | `detail`, `flip` | where fine detail was lost (light cancelled out), where a person would notice the change |
+| `shading` | where each shade could cover 2 or 4 pixels without showing (experimental; an upper bound, never FPS) |
 | `lod`, `shadow`, `ao`, `rays`, `budget` | arithmetic on numbers you supply: triangle size, shadow texel, occlusion radius, ray count, frame time |
 
 For a scene that looks wrong as a whole, draw over it with `python3 scripts/perspective.py IMAGE MARKS.json --svg o.svg --png o.png --plan floor.png`. You mark straight edges by looking (three or more per direction, in percent); the tool moves each mark onto the real edge and gives vanishing points, horizon, camera, floor squares and boxes. Look at the drawing before trusting it: a line on the wrong object spoils the result. See "Perspectiva" in the decisions guide.

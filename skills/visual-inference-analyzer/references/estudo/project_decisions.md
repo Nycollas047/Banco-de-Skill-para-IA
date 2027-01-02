@@ -52,6 +52,7 @@ Para perda de detalhe use `--verify detail_loss` ou `scene_tools.py detail`: os 
 | O acabamento combina com o entorno? | `match` | contorno do personagem |
 | Onde sumiu detalhe? | `detail` | duas capturas iguais |
 | Onde a mudança aparece ao olho? | `flip` | duas capturas; `pip install flip-evaluator` |
+| Onde pago sombreamento que ninguém vê? | `shading` (experimental) | captura do jogo sem compressão; `--map` e `--preview` para olhar |
 | A malha é pesada nesta distância? | `lod` | `.obj`, ou triângulos e área |
 | O mapa de sombra tem resolução? | `shadow` | tamanho e cobertura |
 | O raio de oclusão aparece? | `ao` | raio em unidades do jogo |

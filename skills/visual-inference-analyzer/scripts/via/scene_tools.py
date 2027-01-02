@@ -45,6 +45,62 @@ def _positive(**values: float) -> None:
             raise ValidationError("bad_value", f"{name} must be above zero, got {value}.")
 
 
+# -- where the picture does not use the shading it pays for ----------------------------------------
+
+_RATES = (("2x2", 2, 2), ("2x1", 1, 2), ("1x2", 2, 1))                     # name, rows and columns that share one shade
+_TOLERANCE = {"strict": 0.05, "balanced": 0.10}
+
+
+def shading(rgb: np.ndarray, level: str, out: str | None, preview: str | None, tile: int = 16) -> dict[str, Any]:
+    """Which 16x16 tiles would look the same if each shade covered 2 or 4 pixels.
+
+    The idea is the published one behind content adaptive shading (Yang et al., I3D 2019; Intel VALAR): compare the loss
+    with the brightness around it. Here the coarse version is simulated on the finished picture and the loss is measured.
+    """
+    height, width = (n // tile * tile for n in rgb.shape[:2])
+    if height < tile * 4 or width < tile * 4:
+        raise ValidationError("too_small", "--image must be at least 64 px on each side.")
+    code = rgb[:height, :width].astype(np.float32) / 255
+    light = np.where(code <= 0.04045, code / 12.92, ((code + 0.055) / 1.055) ** 2.4)
+    weights = np.array((0.2126, 0.7152, 0.0722), np.float32)
+
+    def tiles(a: np.ndarray) -> np.ndarray:
+        return a.reshape(height // tile, tile, width // tile, tile).mean((1, 3))
+
+    around = tiles(light @ weights) + 0.02                                 # 0.02: light of the room and eye on a dark area
+    rate = np.zeros(around.shape, int)
+    coarse = {}
+    for index, (_, rows, cols) in enumerate(_RATES, 1):
+        small = light.reshape(height // rows, rows, width // cols, cols, 3).mean((1, 3))
+        coarse[index] = small.repeat(rows, 0).repeat(cols, 1)
+        loss = np.sqrt(tiles(((coarse[index] - light) ** 2) @ weights)) / around
+        rate[(rate == 0) & (loss < _TOLERANCE[level])] = index
+    share = {name: round(float((rate == i).mean() * 100), 1) for i, (name, *_rest) in enumerate(_RATES, 1)}
+    work = np.array([1.0, *(1 / (r * c) for _n, r, c in _RATES)])[rate]
+    full = rate.repeat(tile, 0).repeat(tile, 1)
+    if out:
+        colors = np.array(((200, 60, 50), (60, 110, 220), (90, 190, 120), (90, 190, 120)), np.float32)
+        grey = (code @ weights)[..., None] * 255
+        _save(np.clip(grey * 0.55 + colors[full] * 0.45, 0, 255).astype(np.uint8), out)
+    if preview:
+        mixed = light.copy()
+        for index, image in coarse.items():
+            mixed[full == index] = image[full == index]
+        back = np.where(mixed <= 0.0031308, mixed * 12.92, 1.055 * mixed ** (1 / 2.4) - 0.055)
+        _save(np.clip(back * 255 + 0.5, 0, 255).astype(np.uint8), preview)
+    return {
+        "kind": MEASURED, "state": "measured", "level": level, "tiles_pct": {"1x1": round(float((rate == 0).mean() * 100), 1), **share},
+        "pixel_shading_not_needed_pct": round(float((1 - work.mean()) * 100), 1),
+        "spare_work_at": _grid_top(1 - work), "map": out, "preview": preview,
+        "map_colors": "red: keep full rate; green: half; blue: a quarter",
+        "reads_as": "Upper bound of pixel shading that this picture does not show. It is not a frame time: geometry, shadows, "
+                    "ray tracing, CPU and passes that already run at low resolution gain nothing.",
+        "cannot_say": ["milliseconds or FPS", "what each pass costs", "how it looks in motion",
+                       "the real detail of a compressed, upscaled or motion-blurred capture, which looks cheaper than the game is"],
+        "next": "Look at --preview against the original at full size, then measure the pass with GPU timestamps before and after.",
+    }
+
+
 # -- contact shadow ---------------------------------------------------------------------------------
 
 
@@ -502,6 +558,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--near", type=float, required=True); p.add_argument("--far", type=float, required=True)
     p.add_argument("--layout", choices=("standard", "reversed", "linear"), required=True, help="standard: 0 near 1 far; reversed: 1 near 0 far; linear: already linear")
     p = add("pixels", "Pixel art: one grid, mixed pixel sizes, or none"); p.add_argument("image")
+    p = add("shading", "Where the picture does not show the pixel shading it pays for"); p.add_argument("image")
+    p.add_argument("--level", choices=tuple(_TOLERANCE), default="strict"); p.add_argument("--map"); p.add_argument("--preview", help="picture with the coarse shading applied, to judge by eye")
     p = add("lod", "Triangle size on screen by distance")
     p.add_argument("--obj"); p.add_argument("--triangles", type=int); p.add_argument("--area", type=float, help="surface area, squared scene units"); p.add_argument("--target", type=float, default=16.0, help="wanted px per triangle"); camera(p)
     p = add("shadow", "Shadow map texel size on screen")
@@ -525,6 +583,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         from via.analyzers.pixel_grid import analyze_pixel_grid
 
         return {"kind": "measured", **analyze_pixel_grid(_rgb(args.image))}
+    if tool == "shading":
+        return shading(_rgb(args.image), args.level, args.map, args.preview)
     if tool == "match":
         return match(_rgb(args.image), _numbers(args.polygon))
     if tool == "detail":

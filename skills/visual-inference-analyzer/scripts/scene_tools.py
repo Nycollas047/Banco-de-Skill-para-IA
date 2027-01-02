@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Entry point: python3 scripts/scene_tools.py contact|ground|match|detail|flip|depth|lod|shadow|ao|rays|budget ..."""
+"""Entry point: python3 scripts/scene_tools.py contact|ground|match|detail|flip|depth|shading|lod|shadow|ao|rays|budget ..."""
 
 import sys
 from pathlib import Path
