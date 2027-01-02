@@ -398,7 +398,16 @@ def de_captura(npz, nome, descricao, serve_para, ciclo=False, forca=1.0, fonte="
     rot = mc.rotacoes(npz["pontos33"] @ nivel.T)
     F = len(rot)
     boca = npz["rosto_boca"] if "rosto_boca" in npz.files else np.full(F, np.nan)
-    if "rosto_virar" in npz.files:
+    firme = None
+    if "pontos_px" in npz.files and "tamanho" in npz.files:    # cabeça rígida pelas orelhas; sem isso, a malha do rosto, que só vale de frente
+        import cabeca as cb
+        vira = np.diag((-1.0, -1.0, 1.0))                     # eixos da câmera ↔ do boneco
+        firme = cb.pelo_video(npz["pontos_px"], npz["tamanho"], np.stack([vira @ r["corpo"] @ vira for r in
+                              (mc.rotacoes(npz["pontos33"]) if inclinacao or tombo else rot)]), npz["pesos"][:, 0] > 0)
+    if firme is not None:
+        giros = vira @ nivel @ firme[0] @ vira
+        rot = mc.por_rosto([{**r, "cabeca": g} for r, g in zip(rot, giros)], np.zeros(F))
+    elif "rosto_virar" in npz.files:
         rosto = mc.por_rosto(mc.rotacoes(npz["pontos33"]) if inclinacao or tombo else rot, np.zeros(F),
                              np.stack([npz[f"rosto_{n}"] for n in ("virar", "erguer", "tombar")], 1))
         mundo = np.diag((-1.0, -1.0, 1.0)) @ nivel @ np.diag((-1.0, -1.0, 1.0))       # a mesma conta nos eixos do boneco
@@ -415,6 +424,8 @@ def de_captura(npz, nome, descricao, serve_para, ciclo=False, forca=1.0, fonte="
                 r["raiz"] = np.eye(3)
     w = npz["pesos"]
     pesos = {j: w[:, list(p)].min(1) for j, p in PONTOS.items()}
+    if firme is not None:
+        pesos["cabeca"] = firme[1].astype(float)
     lisas = limpar_rotacoes(rot, pesos, fps, forca)
     v = de_rotacoes(lisas)
     v[:, COLUNA["boca", "abre"]], pesos["boca"] = np.nan_to_num(boca), np.isfinite(boca).astype(float)
@@ -434,6 +445,8 @@ def de_captura(npz, nome, descricao, serve_para, ciclo=False, forca=1.0, fonte="
         pesos.update(maos[1])
     limpo, conf, avisos = limpar(v, pesos, fps, forca)
     avisos += maos[2] if maos else []
+    if firme is not None and firme[2]["medida"] < 0.95:
+        avisos.append(f"cabeça fora do quadro em {1 - firme[2]['medida']:.0%} do tempo: ali o giro dela é completado, não medido")
     inicio, ritmo = 0, None
     if perfil:
         import marcha as mr

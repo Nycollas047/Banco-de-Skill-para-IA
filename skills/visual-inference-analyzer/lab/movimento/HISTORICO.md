@@ -1100,4 +1100,17 @@ aprovação e fazer O-1 a O-3; nas mãos, usar o detector de palma no lugar da b
 - Defeito achado no caminho: `acabar` não reconhecia apoio de pé que patina, justo o caso a corrigir. Com chão parado o limite agora é mais folgado.
 - Outro: `gabarito.py` novo escondia um `legado/gabarito.py` de mesmo nome e quebrou dois testes depois da última rodada. Renomeado para
   `prova_de_captura.py`, e um teste impede nomes repetidos.
-- Limite: nos pulos altos a cabeça sai do quadro; o giro dela nesses instantes é chute do rastreador.
+- Correção: escrevi que a cabeça saía do quadro nos pulos altos. Era falso: quem cortou foi o recorte do vídeo de comparação.
+
+## Cabeça rígida e técnicas de pulo (02/01/2027, ideias do Nyck: usar a orelha; aplicar as técnicas agora que há palco)
+
+- Princípio do rastreio de objeto do VFX: forma conhecida, poucos pontos 2D dão giro e lugar. A forma foi aprendida em 4 vistas de um manequim de
+  giro conhecido; 8 vistas de 4 s com a cabeça girando até 62°, as outras 4 só para conferir.
+- Erro de para onde o nariz aponta (mediana), antes → agora: de perfil 46 → 25°, 56 → 24°, 51 → 23°; a 60° 17 → 13°; de costas 22 → 14°; de
+  frente 18 → 14° e 14 → 15°. Melhor, mas longe dos 5 a 10° que queremos. O modelo de pontos puxa a cabeça para a pose comum.
+- Tentado e descartado: segundo recorte fechado na cabeça (piorou), corrigir o encolhimento com um ganho (não generaliza).
+- De perfil, tombar a cabeça para o ombro saía ao contrário do real. Agora fica reto em vez de inventar.
+- Nos vídeos do Nyck, conferido a olho em 8 quadros: a linha do nariz bate e as duas orelhas caem perto da orelha visível. Sem número.
+- `acabar` ganhou `preparo`, `pouso` e `pairar`. Nos pulos dele: pé a até 0,2 cm/s, sem afundar, queda de 9,2 a 10,2 m/s². Com `pairar`, 5,5 a 6,4.
+- Defeito corrigido: em animação sem passo, o próprio escorregão virava "esteira" e o pé preso derivava 3 cm/s.
+- Não feitos: mão presa em objeto (falta objeto na cena), transição com inércia e boneco de pano (são do motor do jogo).

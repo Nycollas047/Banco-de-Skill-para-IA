@@ -9,8 +9,11 @@ A animação original continua no arquivo. Malha, textura e os ossos que não mu
     atraso    antebraço, mão e cabeça chegam um pouco depois (overlapping action)
     antecipa  recuo antes e sobra depois do gesto (anticipation, follow-through)
     inclina   tronco inclinado para a frente, somado ao que existe (additive lean)
+    preparo   agacha um pouco mais antes de sair do chão (anticipation com o corpo todo); só em pulo
+    pouso     absorve a queda como mola amortecida, na medida da velocidade com que chega ao chão (landing recovery); só em pulo
+    pairar    fica mais tempo no alto do pulo (hang time). Quebra a gravidade de propósito
 
-Estilo não é erro: `contra`, `atraso`, `antecipa` e `inclina` são gosto, e alguém tem de olhar. Só `pe` corrige um defeito medido.
+Estilo não é erro: tudo menos `pe` é gosto, e alguém tem de olhar. Só `pe` corrige um defeito medido.
 """
 import json
 import re
@@ -22,7 +25,7 @@ import numpy as np
 import glb
 
 FPS = 30
-EFEITOS = {"contra": 5.0, "inclina": 4.0, "atraso": 1.0, "antecipa": 1.0, "pe": 1.0}     # ordem de aplicação e quanto é "1×"
+EFEITOS = {"contra": 5.0, "inclina": 4.0, "atraso": 1.0, "antecipa": 1.0, "preparo": 1.0, "pouso": 1.0, "pe": 1.0, "pairar": 1.0}     # ordem de aplicação e quanto é "1×"
 ATRASOS = {"antebraco": 0.035, "mao": 0.07, "cabeca": 0.03}                              # s
 ENTRA = 0.10                                                                             # s para o pé ser levado ao lugar e solto dele
 _L = {"e": ("left", "l"), "d": ("right", "r")}
@@ -125,7 +128,7 @@ class Animacao:
                 v = np.column_stack([np.interp(self.tempo, x, y[:, k]) for k in range(y.shape[1])])
             {"translation": self.t, "rotation": self.q, "scale": self.s}[campo][:, no] = v
         self.q /= np.linalg.norm(self.q, axis=-1, keepdims=True)
-        self.original = self.q.copy()
+        self.original, self.t_original, self.relogio = self.q.copy(), self.t.copy(), None
         self._papeis()
         # repete? a última pose é a primeira (o lugar do quadril não conta: pode andar)
         dif = 2 * np.degrees(np.arccos(np.clip(np.abs((self.q[0] * self.q[-1]).sum(-1)), 0, 1)))
@@ -164,6 +167,14 @@ class Animacao:
         pai = R[:, self.pai[no]] if self.pai[no] >= 0 else np.tile((0, 0, 0, 1.0), (len(self.q), 1))
         self.q[:, no] = _vezes(_volta(pai), _vezes(giro, R[:, no]))
 
+    def mover(self, no, d):
+        """Desloca o osso `no` (e o que pende dele) por `d` (F, 3), no mundo."""
+        R, escala, p = self.mundo()[0], np.ones((len(self.q), 3)), self.pai[no]
+        k = p
+        while k >= 0:
+            escala, k = escala * self.s[:, k], self.pai[k]
+        self.t[:, no] += d / escala if p < 0 else (_rot(_volta(R[:, p])) @ d[..., None])[..., 0] / escala
+
     def frente(self, P):
         """(frente, esquerda) do personagem no chão, média da animação. glTF: Y é para cima."""
         lado = (P[:, self.osso["coxa_e"]] - P[:, self.osso["coxa_d"]]).mean(0) * (1, 0, 1)
@@ -191,6 +202,8 @@ def apoios(a, P):
         for _ in range(10):                                              # a velocidade mais comum entre os pés baixos
             d = np.linalg.norm(juntos - chao, axis=1)
             chao = np.median(juntos[d <= max(np.percentile(d, 60), 1e-6)], 0)
+    if not a.ciclo and np.linalg.norm(chao) <= 0.25 * perna:
+        chao = np.zeros(2)                                                 # não é esteira: era a média do próprio escorregão
     if np.linalg.norm(chao) <= 0.25 * perna:                               # parado, a junta da ponta fica mais alta ou mais baixa conforme o pé inclina
         perto = {l: sola[l][:, 1] - baixo < 0.10 * perna for l in "de"}
     toca = {}
@@ -388,6 +401,70 @@ def antecipa(a, quanto):
     return "recuo antes e sobra depois, em braços e tronco"
 
 
+# ---------------------------------------------------------------- pulo: precisa saber onde está o chão
+
+def voos(a, P):
+    """[(quadro em que sai, quadro em que chega)] dos pulos inteiros. Chão = a altura mais baixa em que os pés ficam."""
+    baixo = np.min([P[:, a.osso[x]][:, 1] - np.percentile(P[:, a.osso[x]][:, 1], 10) for l in "de" for x in (f"ponta_{l}", f"pe_{l}") if x in a.osso], 0)
+    return [(k[0] - 1, k[-1] + 1) for k in trechos(baixo > 0.03 * a.perna(P), False, 4) if k[0] > 0 and k[-1] < len(baixo) - 1]
+
+
+def _baixar(a, quanto):
+    """O quadril desce `quanto` (F,) e os pés ficam onde estavam: quem dobra são os joelhos."""
+    d = np.zeros((len(quanto), 3))
+    d[:, 1] = -quanto
+    a.mover(a.osso["quadril"], d)
+    for l in "de":
+        _levar(a, l, -d)
+
+
+def _agachar(a, soma):
+    """Baixa sem passar de 35% da perna nem chegar perto de encostar a coxa na canela."""
+    P = a.mundo()[1]
+    alto = np.min([np.linalg.norm(P[:, a.osso[f"coxa_{l}"]] - P[:, a.osso[f"pe_{l}"]], axis=1) for l in "de"], 0)
+    _baixar(a, np.minimum(soma, np.clip(alto - 0.55 * a.perna(P), 0, 0.35 * a.perna(P))))
+
+
+def preparo(a, quanto):
+    P = a.mundo()[1]
+    v, soma = voos(a, P), np.zeros(len(a.tempo))
+    for sai, _ in v:
+        ini = max(0, sai - int(0.9 * FPS))
+        if sai - ini > 6:                                                # aprofunda o agachamento que já existe; sem nenhum, cria um no meio
+            q = P[ini:sai + 1, a.osso["quadril"], 1]
+            fundo = ini + int(q.argmin()) if 2 < q.argmin() < len(q) - 3 else (ini + sai) // 2
+            x = np.interp(np.arange(ini, sai + 1), (max(ini, fundo - int(0.35 * FPS)), fundo, min(sai, fundo + int(0.35 * FPS))), (0, 0.5, 1))
+            soma[ini:sai + 1] += 0.07 * quanto * a.perna(P) * np.sin(np.pi * x) ** 2
+    _agachar(a, soma)
+    return f"agacha mais antes de {len(v)} pulo(s)" if v else "nenhum pulo: nada mudou"
+
+
+def pouso(a, quanto):
+    """Mola com amortecimento crítico: quem chega a `v` afunda v·t·e^(−t/τ). Queda maior, joelho mais dobrado."""
+    P = a.mundo()[1]
+    v, soma, tau, m = voos(a, P), np.zeros(len(a.tempo)), 0.11, a.perna(P) / 0.85
+    for i, (_, chega) in enumerate(v):
+        fim = v[i + 1][0] if i + 1 < len(v) else len(a.tempo) - 1
+        q = P[:, a.osso["quadril"], 1]
+        cai = np.clip((q[max(chega - 3, 0)] - q[chega]) / (min(3, chega) * a.tempo[1]), 0, 6 * m)
+        s = np.arange(fim - chega + 1) * a.tempo[1]
+        x = cai * s * np.exp(-s / tau) * quanto
+        soma[chega:fim + 1] += x * np.clip((s[-1] - s) / 0.1, 0, 1)
+    _agachar(a, soma)
+    return f"absorve a queda de {len(v)} pulo(s)" if v else "nenhum pulo: nada mudou"
+
+
+def pairar(a, quanto):
+    """Estica o tempo no alto do pulo: as poses são as mesmas, mostradas mais devagar no meio do voo."""
+    v, ritmo = voos(a, a.mundo()[1]), np.ones(len(a.tempo))
+    for sai, chega in v:
+        ritmo[sai:chega + 1] += 0.5 * quanto * np.sin(np.pi * np.linspace(0, 1, chega - sai + 1)) ** 2
+    if not v:
+        return "nenhum pulo: nada mudou"
+    a.relogio = np.concatenate(([0.0], np.cumsum((ritmo[1:] + ritmo[:-1]) / 2 * a.tempo[1])))
+    return f"{a.relogio[-1] - a.dura:.2f} s a mais no ar em {len(v)} pulo(s); a queda deixa de ser a da gravidade, de propósito"
+
+
 # ---------------------------------------------------------------- tudo junto
 
 def ler_efeitos(texto, ciclo):
@@ -417,11 +494,14 @@ def acabar(caminho, nome=None, efeitos=""):
     contato = apoios(a, P)
     recibo["escorrega_cm_por_apoio"] = {"antes": _escorrega(a, P, *contato)}
     for e in EFEITOS:
-        if e in pedido and e != "pe":
-            recibo["efeitos"][e] = {"contra": contra, "inclina": inclina, "atraso": atraso, "antecipa": antecipa}[e](a, pedido[e])
+        if e in pedido and e not in ("pe", "pairar"):
+            recibo["efeitos"][e] = {"contra": contra, "inclina": inclina, "atraso": atraso, "antecipa": antecipa,
+                                      "preparo": preparo, "pouso": pouso}[e](a, pedido[e])
     if pedido.get("pe"):
         n = prender(a, min(pedido["pe"], 1.0))
         recibo["efeitos"]["pe"] = f"{n} apoio(s) presos" if n else "nenhum apoio claro no chão; pernas não mudaram"
+    if "pairar" in pedido:
+        recibo["efeitos"]["pairar"] = pairar(a, pedido["pairar"])
     P = a.mundo()[1]
     sola = {l: P[:, a.osso.get(f"ponta_{l}", a.osso[f"pe_{l}"])] for l in "de"}
     recibo["escorrega_cm_por_apoio"]["depois"] = _escorrega(a, P, contato[0], sola, contato[2])      # nos mesmos quadros de antes
@@ -439,7 +519,9 @@ def gravar(a, destino):
     velha = g["animations"][a.indice]
     amostras, canais = list(velha["samplers"]), []
     mudou = [i for i in range(len(g["nodes"])) if np.abs(np.abs((a.q[:, i] * a.original[:, i]).sum(-1)) - 1).max() > 1e-7]
-    tempo = P.por(a.tempo + a.inicio, "SCALAR", 5126, None, True)
+    relogio = a.tempo if a.relogio is None else a.relogio
+    tempo = P.por(relogio + a.inicio, "SCALAR", 5126, None, True)
+    andou = [i for i in range(len(g["nodes"])) if np.abs(a.t[:, i] - a.t_original[:, i]).max() > 1e-9]
     for i in mudou:
         q = a.q[:, i].copy()
         for k in range(1, len(q)):
@@ -447,7 +529,17 @@ def gravar(a, destino):
                 q[k] *= -1
         amostras.append({"input": tempo, "output": P.por(q, "VEC4"), "interpolation": "LINEAR"})
         canais.append({"sampler": len(amostras) - 1, "target": {"node": i, "path": "rotation"}})
-    canais += [c for c in velha["channels"] if not (c["target"]["path"] == "rotation" and c["target"].get("node") in mudou)]
+    for i in andou:
+        amostras.append({"input": tempo, "output": P.por(a.t[:, i], "VEC3"), "interpolation": "LINEAR"})
+        canais.append({"sampler": len(amostras) - 1, "target": {"node": i, "path": "translation"}})
+    novos = {(c["target"]["node"], c["target"]["path"]) for c in canais}
+    fica = [c for c in velha["channels"] if (c["target"].get("node"), c["target"]["path"]) not in novos]
+    if a.relogio is not None:                                            # o que não mudou de pose também segue o relógio novo
+        ler = glb.ler(a.caminho)[1]
+        for j in sorted({c["sampler"] for c in fica}):
+            x = np.interp(ler(velha["samplers"][j]["input"]).ravel() - a.inicio, a.tempo, relogio) + a.inicio
+            amostras[j] = {**amostras[j], "input": P.por(x, "SCALAR", 5126, None, True)}
+    canais += fica
     usadas = sorted({c["sampler"] for c in canais})
     nomes, novo = {x.get("name") for x in g["animations"]}, f"{a.nome}_acabada"
     while novo in nomes:

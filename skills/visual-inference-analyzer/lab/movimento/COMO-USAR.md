@@ -95,6 +95,11 @@ Erro médio em graus, com resposta exata (`prova_de_captura.py`: 3 andares, 9 vi
 Pulo, agachar, dar um passo e parar. Câmera parada, pessoa de perfil. Pernas e altura do pulo saem medidas quadro a quadro, e o aviso diz se o
 tempo no ar combina com a gravidade (vídeo gerado por IA costuma não combinar).
 
+### Cabeça
+
+Sai de orelhas, olhos, nariz e boca tratados como um objeto rígido (`cabeca.py`), então vale também de perfil. De perfil, a inclinação da cabeça
+para o ombro não aparece na imagem e fica reta. Fora do quadro o giro é completado pelos vizinhos, com aviso.
+
 ### Palco: chão, parede com régua e gravidade
 
 `python via_mov.py palco NOME --saida S` põe o clipe num chão a 0 m, com grade de 50 cm e parede com metros, e confere:
@@ -123,6 +128,9 @@ Funciona em `.glb` com esqueleto do Mixamo, do Unreal ou nosso, sem vídeo. Sai 
 | `contra` | peito gira contra as pernas; só completa o que falta |
 | `atraso` | antebraço, mão e cabeça chegam depois |
 | `antecipa` | recuo antes do gesto e sobra depois |
+| `preparo` | só em pulo: agacha um pouco mais antes de sair do chão |
+| `pouso` | só em pulo: absorve a queda como mola, na medida da velocidade em que chega |
+| `pairar` | só em pulo: mais tempo no alto. Quebra a gravidade de propósito, e o `palco` vai acusar |
 | `inclina` | tronco para a frente |
 
 Os quatro últimos são gosto: mostre o antes e o depois. Mão que segura objeto não combina com `atraso`.

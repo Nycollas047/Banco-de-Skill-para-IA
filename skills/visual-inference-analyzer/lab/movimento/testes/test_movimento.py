@@ -3562,3 +3562,66 @@ def test_nenhum_modulo_do_laboratorio_esconde_outro():
     """Dois arquivos com o mesmo nome em pastas diferentes: o Python abre um e o outro some calado."""
     nomes = [f.stem for d in (AQUI, AQUI / "legado") for f in d.glob("*.py")]
     assert sorted(nomes) == sorted(set(nomes))
+
+
+# ---------------------------------------------------------------- cabeça rígida e técnicas de pulo
+
+def _cabeca_filmada(virar, erguer, tombar, ruido=1.0, escala=400.0):
+    import cabeca as cb
+    R = cb.girar(virar, erguer, tombar)
+    px = np.zeros((len(R), 33, 2))
+    px[:, :11] = escala * np.einsum("nij,kj->nki", R[:, :2], cb.FORMA) + (640, 300)
+    return R, px + np.random.default_rng(0).normal(0, ruido, px.shape)
+
+
+def test_cabeca_de_perfil_sai_pelas_orelhas():
+    import cabeca as cb
+    t = np.linspace(0, 1, 30)
+    R, px = _cabeca_filmada(60 + 60 * t, 20 * np.sin(6 * t), 0 * t)                      # passa do perfil até ver a nuca
+    k, tem, escala, _ = cb.encaixar(px[:, :11], np.ones((30, 11)))
+    erro = np.degrees(np.arccos(np.clip((cb.olhar(R)[k] * cb.olhar(tem)).sum(1), -1, 1)))
+    assert len(k) == 30 and np.median(erro) < 6 and erro.max() < 20 and escala == pytest.approx(400, rel=0.15)
+    w = np.ones((30, 11))
+    w[:, 8] = 0                                                                          # a orelha direita escondida
+    escondida = cb.pontos(tem, px, w, escala)[:, 8]
+    certa = 400 * np.einsum("nij,j->ni", R[:, :2], cb.FORMA[8]) + (640, 300)
+    assert np.median(np.linalg.norm(escondida - certa, axis=1)) < 0.02 * 400              # 2 cm
+
+
+def test_cabeca_fora_do_quadro_e_dita_e_nao_medida():
+    import cabeca as cb
+    t = np.linspace(0, 1, 30)
+    _, px = _cabeca_filmada(80 + 10 * t, 0 * t, 0 * t)
+    px[10:20, :, 1] -= 2000
+    R, como, rel = cb.pelo_video(px, (1280, 720), np.repeat(cb.girar(90, 0, 0)[None], 30, 0))
+    assert not como[10:20].any() and como[:10].all() and como[20:].all() and rel["fora_do_quadro"] == pytest.approx(1 / 3, abs=0.01)
+    meio = np.degrees(np.arccos(np.clip((cb.olhar(R)[9:20] * cb.olhar(R)[10:21]).sum(1), -1, 1)))
+    assert meio.max() < 8 and np.isfinite(R).all()                                        # sem salto no trecho completado
+    px[:, :, 1] -= 5000
+    assert cb.pelo_video(px, (1280, 720), np.repeat(np.eye(3)[None], 30, 0)) is None
+
+
+def test_tecnicas_de_pulo_dobram_o_joelho_sem_afundar_nem_soltar_o_pe(corpo3, tmp_path):
+    import acabamento as ac
+    import corpo3d as c3
+    import palco
+    k, voo = _pulo()
+    f = c3.gravar_glb(corpo3, tmp_path / "p.glb", clipes={"corpo": k}, fps=60)
+    def faz(efeitos):
+        a, recibo = ac.acabar(f, None, efeitos)
+        _, nome = ac.gravar(a, tmp_path / "s.glb")
+        cena = palco.de_glb(corpo3, tmp_path / "s.glb", nome)
+        return cena, cena.fisica(), recibo["efeitos"]
+    antes, fa, _ = faz("pe")
+    cena, f2, feito = faz("preparo,pouso,pe")
+    q = lambda c: c.T[:, c3.N["pelvis"], 1]
+    sai = fa["voos"][0]["de_s"]
+    n = int(sai * cena.fps)
+    assert "1 pulo" in feito["pouso"] and q(cena)[:n].min() < q(antes)[:n].min() - 0.02
+    assert q(cena)[n + int(voo * cena.fps):].min() < q(antes)[n + int(voo * cena.fps):].min() - 0.02
+    assert f2["problemas"] == [] and f2["afunda_cm"] < 1 and f2["pe_apoiado_desliza_cm_s"] < 1.5
+    cena, f3, feito = faz("pairar,pe")
+    assert f3["voos"][0]["dura_s"] > fa["voos"][0]["dura_s"] + 0.05 and "de propósito" in feito["pairar"] and "flutua" in f3["voos"][0]["parece"]
+    parado = {**k, "duracao_s": 1.0, "poses": [{"t": 0}, {"t": 0.5, "braco_d": {"frente": 60}}]}
+    f = c3.gravar_glb(corpo3, tmp_path / "p.glb", clipes={"corpo": parado}, fps=60)
+    assert "nenhum pulo" in faz("pouso")[2]["pouso"]
