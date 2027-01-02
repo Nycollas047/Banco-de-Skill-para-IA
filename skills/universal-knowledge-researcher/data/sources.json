@@ -1,0 +1,678 @@
+{
+ "checked": "2027-01-02",
+ "domains": {
+  "game-development": "game physics, animation, rendering, graphics APIs, engines, AI, networking, optimization, modding, audio, software architecture",
+  "health-sciences": "anatomy, physiology, biomechanics, kinesiology, neuroscience, rehabilitation, medicine, evidence-based healthcare",
+  "engineering": "mechanical, electrical, materials science, electronics, thermodynamics, industrial systems",
+  "computer-science": "algorithms, operating systems, architecture, networks, programming languages, databases, software engineering",
+  "artificial-intelligence": "machine learning, computer vision, robotics, multimodal AI, neural networks, model evaluation, computational methods",
+  "mathematics": "calculus, statistics, optimization, mathematical modeling",
+  "physics": "mechanics, electromagnetism, thermodynamics, mathematical modeling",
+  "chemistry-natural-sciences": "chemistry, biology, genetics, ecology, material properties",
+  "history-general": "history, general knowledge, primary documents"
+ },
+ "sources": [
+  {
+   "id": "pcgamingwiki",
+   "name": "PCGamingWiki",
+   "url": "https://www.pcgamingwiki.com/wiki/Home",
+   "domains": [
+    "game-development"
+   ],
+   "type": "specialized-wiki",
+   "level": "C",
+   "access": "open",
+   "check": {
+    "date": "2027-01-02",
+    "result": "ok"
+   },
+   "note": ""
+  },
+  {
+   "id": "valve-dev-community",
+   "name": "Valve Developer Community",
+   "url": "https://developer.valvesoftware.com/wiki/Main_Page",
+   "domains": [
+    "game-development"
+   ],
+   "type": "specialized-wiki",
+   "level": "C",
+   "access": "open",
+   "check": {
+    "date": "2027-01-02",
+    "result": "ok"
+   },
+   "note": "Wiki about GoldSrc, Source and Source 2."
+  },
+  {
+   "id": "godot-docs",
+   "name": "Godot Documentation",
+   "url": "https://docs.godotengine.org/en/stable/",
+   "domains": [
+    "game-development"
+   ],
+   "type": "official-documentation",
+   "level": "A",
+   "access": "open",
+   "check": {
+    "date": "2027-01-02",
+    "result": "ok"
+   },
+   "note": "Check the version in the URL."
+  },
+  {
+   "id": "unreal-docs",
+   "name": "Unreal Engine Documentation",
+   "url": "https://dev.epicgames.com/documentation/en-us/unreal-engine",
+   "domains": [
+    "game-development"
+   ],
+   "type": "official-documentation",
+   "level": "A",
+   "access": "open",
+   "check": {
+    "date": "2027-01-02",
+    "result": "ok"
+   },
+   "note": "Versioned."
+  },
+  {
+   "id": "game-programming-patterns",
+   "name": "Game Programming Patterns",
+   "url": "https://gameprogrammingpatterns.com/",
+   "domains": [
+    "game-development",
+    "computer-science"
+   ],
+   "type": "book",
+   "level": "B",
+   "access": "open",
+   "check": {
+    "date": "2027-01-02",
+    "result": "ok"
+   },
+   "note": ""
+  },
+  {
+   "id": "gamedev-net",
+   "name": "GameDev.net",
+   "url": "https://www.gamedev.net/",
+   "domains": [
+    "game-development"
+   ],
+   "type": "community",
+   "level": "C",
+   "access": "open",
+   "check": {
+    "date": "2027-01-02",
+    "result": "ok"
+   },
+   "note": ""
+  },
+  {
+   "id": "vulkan-docs",
+   "name": "Vulkan Documentation (Khronos)",
+   "url": "https://docs.vulkan.org/",
+   "domains": [
+    "game-development",
+    "computer-science"
+   ],
+   "type": "official-documentation",
+   "level": "A",
+   "access": "open",
+   "check": {
+    "date": "2027-01-02",
+    "result": "redirect"
+   },
+   "note": "Root redirects to the specification."
+  },
+  {
+   "id": "gpuopen",
+   "name": "AMD GPUOpen",
+   "url": "https://gpuopen.com/",
+   "domains": [
+    "game-development"
+   ],
+   "type": "official-documentation",
+   "level": "A",
+   "access": "open",
+   "check": {
+    "date": "2027-01-02",
+    "result": "ok"
+   },
+   "note": "Vendor source: independent measurement still needed for performance claims."
+  },
+  {
+   "id": "msd-manuals",
+   "name": "MSD Manuals",
+   "url": "https://www.msdmanuals.com/",
+   "domains": [
+    "health-sciences"
+   ],
+   "type": "institutional-encyclopedia",
+   "level": "B",
+   "access": "open",
+   "check": {
+    "date": "2027-01-02",
+    "result": "ok"
+   },
+   "note": ""
+  },
+  {
+   "id": "ncbi-bookshelf",
+   "name": "NCBI Bookshelf",
+   "url": "https://www.ncbi.nlm.nih.gov/books/",
+   "domains": [
+    "health-sciences",
+    "chemistry-natural-sciences"
+   ],
+   "type": "book",
+   "level": "B",
+   "access": "open",
+   "check": {
+    "date": "2027-01-02",
+    "result": "captcha"
+   },
+   "note": "Asked for a CAPTCHA to the fetch tool. Do not bypass."
+  },
+  {
+   "id": "pubmed",
+   "name": "PubMed",
+   "url": "https://pubmed.ncbi.nlm.nih.gov/",
+   "domains": [
+    "health-sciences",
+    "chemistry-natural-sciences"
+   ],
+   "type": "discovery-index",
+   "level": "varies",
+   "access": "mixed",
+   "check": {
+    "date": "2027-01-02",
+    "result": "ok"
+   },
+   "note": "Index: assess each article."
+  },
+  {
+   "id": "medlineplus",
+   "name": "MedlinePlus",
+   "url": "https://medlineplus.gov/",
+   "domains": [
+    "health-sciences"
+   ],
+   "type": "institutional-encyclopedia",
+   "level": "B",
+   "access": "open",
+   "check": {
+    "date": "2027-01-02",
+    "result": "ok"
+   },
+   "note": "Written for the general public."
+  },
+  {
+   "id": "physiopedia",
+   "name": "Physiopedia",
+   "url": "https://www.physio-pedia.com/",
+   "domains": [
+    "health-sciences"
+   ],
+   "type": "specialized-wiki",
+   "level": "C",
+   "access": "unknown",
+   "check": {
+    "date": "2027-01-02",
+    "result": "error"
+   },
+   "note": "The fetch tool got a client error."
+  },
+  {
+   "id": "cochrane-library",
+   "name": "Cochrane Library",
+   "url": "https://www.cochranelibrary.com/",
+   "domains": [
+    "health-sciences"
+   ],
+   "type": "systematic-review",
+   "level": "B",
+   "access": "unknown",
+   "check": {
+    "date": "2027-01-02",
+    "result": "error"
+   },
+   "note": "The fetch tool got a client error."
+  },
+  {
+   "id": "wikidoc",
+   "name": "WikiDoc",
+   "url": "https://www.wikidoc.org/",
+   "domains": [
+    "health-sciences"
+   ],
+   "type": "collaborative-wiki",
+   "level": "C",
+   "access": "open",
+   "check": {
+    "date": "2027-01-02",
+    "result": "ok"
+   },
+   "note": "Main page last edited 2020-09-23: check currency."
+  },
+  {
+   "id": "nist",
+   "name": "NIST",
+   "url": "https://www.nist.gov/",
+   "domains": [
+    "engineering",
+    "mathematics",
+    "physics"
+   ],
+   "type": "standard",
+   "level": "A",
+   "access": "open",
+   "check": {
+    "date": "2027-01-02",
+    "result": "ok"
+   },
+   "note": ""
+  },
+  {
+   "id": "engineering-toolbox",
+   "name": "The Engineering ToolBox",
+   "url": "https://www.engineeringtoolbox.com/",
+   "domains": [
+    "engineering"
+   ],
+   "type": "reference-database",
+   "level": "C",
+   "access": "open",
+   "check": {
+    "date": "2027-01-02",
+    "result": "ok"
+   },
+   "note": "Home page shows no sources for its data: check values against a standard."
+  },
+  {
+   "id": "nasa-ntrs",
+   "name": "NASA Technical Reports Server",
+   "url": "https://ntrs.nasa.gov/",
+   "domains": [
+    "engineering",
+    "physics"
+   ],
+   "type": "repository",
+   "level": "A",
+   "access": "open",
+   "check": {
+    "date": "2027-01-02",
+    "result": "ok"
+   },
+   "note": ""
+  },
+  {
+   "id": "mdn",
+   "name": "MDN Web Docs",
+   "url": "https://developer.mozilla.org/",
+   "domains": [
+    "computer-science"
+   ],
+   "type": "official-documentation",
+   "level": "A",
+   "access": "open",
+   "check": {
+    "date": "2027-01-02",
+    "result": "ok"
+   },
+   "note": ""
+  },
+  {
+   "id": "microsoft-learn",
+   "name": "Microsoft Learn",
+   "url": "https://learn.microsoft.com/",
+   "domains": [
+    "computer-science"
+   ],
+   "type": "official-documentation",
+   "level": "A",
+   "access": "open",
+   "check": {
+    "date": "2027-01-02",
+    "result": "ok"
+   },
+   "note": ""
+  },
+  {
+   "id": "linux-kernel-docs",
+   "name": "Linux Kernel Documentation",
+   "url": "https://docs.kernel.org/",
+   "domains": [
+    "computer-science"
+   ],
+   "type": "official-documentation",
+   "level": "A",
+   "access": "open",
+   "check": {
+    "date": "2027-01-02",
+    "result": "ok"
+   },
+   "note": ""
+  },
+  {
+   "id": "python-docs",
+   "name": "Python Documentation",
+   "url": "https://docs.python.org/3/",
+   "domains": [
+    "computer-science"
+   ],
+   "type": "official-documentation",
+   "level": "A",
+   "access": "open",
+   "check": {
+    "date": "2027-01-02",
+    "result": "ok"
+   },
+   "note": ""
+  },
+  {
+   "id": "rfc-editor",
+   "name": "RFC Editor",
+   "url": "https://www.rfc-editor.org/",
+   "domains": [
+    "computer-science"
+   ],
+   "type": "standard",
+   "level": "A",
+   "access": "open",
+   "check": {
+    "date": "2027-01-02",
+    "result": "ok"
+   },
+   "note": ""
+  },
+  {
+   "id": "w3c-tr",
+   "name": "W3C Standards and Drafts",
+   "url": "https://www.w3.org/TR/",
+   "domains": [
+    "computer-science"
+   ],
+   "type": "standard",
+   "level": "A",
+   "access": "open",
+   "check": {
+    "date": "2027-01-02",
+    "result": "ok"
+   },
+   "note": "Drafts and standards are listed together: check the status."
+  },
+  {
+   "id": "arxiv",
+   "name": "arXiv",
+   "url": "https://arxiv.org/",
+   "domains": [
+    "artificial-intelligence",
+    "mathematics",
+    "physics",
+    "computer-science"
+   ],
+   "type": "preprint-repository",
+   "level": "varies",
+   "access": "open",
+   "check": {
+    "date": "2027-01-02",
+    "result": "ok"
+   },
+   "note": "The site says it does not peer review."
+  },
+  {
+   "id": "paperswithcode",
+   "name": "Papers with Code",
+   "url": "https://paperswithcode.com/",
+   "domains": [
+    "artificial-intelligence"
+   ],
+   "type": "discovery-index",
+   "level": "varies",
+   "access": "unknown",
+   "check": {
+    "date": "2027-01-02",
+    "result": "unclear"
+   },
+   "note": "Several reports say Meta retired it in July 2025; a revival is also mentioned. Do not rely on it without checking."
+  },
+  {
+   "id": "pytorch-docs",
+   "name": "PyTorch Documentation",
+   "url": "https://docs.pytorch.org/docs/stable/index.html",
+   "domains": [
+    "artificial-intelligence"
+   ],
+   "type": "official-documentation",
+   "level": "A",
+   "access": "open",
+   "check": {
+    "date": "2027-01-02",
+    "result": "redirect"
+   },
+   "note": ""
+  },
+  {
+   "id": "mathworld",
+   "name": "Wolfram MathWorld",
+   "url": "https://mathworld.wolfram.com/",
+   "domains": [
+    "mathematics"
+   ],
+   "type": "institutional-encyclopedia",
+   "level": "B",
+   "access": "open",
+   "check": {
+    "date": "2027-01-02",
+    "result": "ok"
+   },
+   "note": ""
+  },
+  {
+   "id": "nist-dlmf",
+   "name": "NIST Digital Library of Mathematical Functions",
+   "url": "https://dlmf.nist.gov/",
+   "domains": [
+    "mathematics",
+    "physics"
+   ],
+   "type": "reference-database",
+   "level": "A",
+   "access": "open",
+   "check": {
+    "date": "2027-01-02",
+    "result": "ok"
+   },
+   "note": ""
+  },
+  {
+   "id": "openstax",
+   "name": "OpenStax",
+   "url": "https://openstax.org/",
+   "domains": [
+    "mathematics",
+    "physics",
+    "chemistry-natural-sciences"
+   ],
+   "type": "book",
+   "level": "B",
+   "access": "open",
+   "check": {
+    "date": "2027-01-02",
+    "result": "needs-js"
+   },
+   "note": ""
+  },
+  {
+   "id": "pubchem",
+   "name": "PubChem",
+   "url": "https://pubchem.ncbi.nlm.nih.gov/",
+   "domains": [
+    "chemistry-natural-sciences"
+   ],
+   "type": "dataset",
+   "level": "A",
+   "access": "open",
+   "check": {
+    "date": "2027-01-02",
+    "result": "needs-js"
+   },
+   "note": ""
+  },
+  {
+   "id": "nist-webbook",
+   "name": "NIST Chemistry WebBook",
+   "url": "https://webbook.nist.gov/chemistry/",
+   "domains": [
+    "chemistry-natural-sciences",
+    "physics"
+   ],
+   "type": "dataset",
+   "level": "A",
+   "access": "open",
+   "check": {
+    "date": "2027-01-02",
+    "result": "ok"
+   },
+   "note": ""
+  },
+  {
+   "id": "ncbi",
+   "name": "NCBI",
+   "url": "https://www.ncbi.nlm.nih.gov/",
+   "domains": [
+    "chemistry-natural-sciences",
+    "health-sciences"
+   ],
+   "type": "repository",
+   "level": "varies",
+   "access": "open",
+   "check": {
+    "date": "2027-01-02",
+    "result": "ok"
+   },
+   "note": ""
+  },
+  {
+   "id": "britannica",
+   "name": "Encyclopaedia Britannica",
+   "url": "https://www.britannica.com/",
+   "domains": [
+    "history-general"
+   ],
+   "type": "institutional-encyclopedia",
+   "level": "B",
+   "access": "unknown",
+   "check": {
+    "date": "2027-01-02",
+    "result": "blocked"
+   },
+   "note": "Blocked for the fetch tool. Do not use mirrors."
+  },
+  {
+   "id": "wikipedia",
+   "name": "Wikipedia",
+   "url": "https://www.wikipedia.org/",
+   "domains": [
+    "history-general"
+   ],
+   "type": "collaborative-wiki",
+   "level": "C",
+   "access": "open",
+   "check": {
+    "date": "2027-01-02",
+    "result": "ok"
+   },
+   "note": "Follow the references; the article is a map, not the proof."
+  },
+  {
+   "id": "library-of-congress",
+   "name": "Library of Congress",
+   "url": "https://www.loc.gov/",
+   "domains": [
+    "history-general"
+   ],
+   "type": "repository",
+   "level": "A",
+   "access": "open",
+   "check": {
+    "date": "2027-01-02",
+    "result": "ok"
+   },
+   "note": ""
+  },
+  {
+   "id": "scielo-brazil",
+   "name": "SciELO Brasil",
+   "url": "https://www.scielo.br/",
+   "domains": [
+    "history-general",
+    "health-sciences"
+   ],
+   "type": "repository",
+   "level": "varies",
+   "access": "open",
+   "check": {
+    "date": "2027-01-02",
+    "result": "ok"
+   },
+   "note": "Open access journals, much of it in Portuguese."
+  },
+  {
+   "id": "crossref",
+   "name": "Crossref Metadata Search",
+   "url": "https://search.crossref.org/",
+   "domains": [
+    "history-general",
+    "computer-science",
+    "health-sciences",
+    "engineering"
+   ],
+   "type": "discovery-index",
+   "level": "varies",
+   "access": "open",
+   "check": {
+    "date": "2027-01-02",
+    "result": "ok"
+   },
+   "note": "Confirms that a publication exists, not that it is right."
+  },
+  {
+   "id": "doi-org",
+   "name": "DOI Foundation",
+   "url": "https://www.doi.org/",
+   "domains": [
+    "history-general",
+    "computer-science",
+    "health-sciences",
+    "engineering"
+   ],
+   "type": "discovery-index",
+   "level": "varies",
+   "access": "open",
+   "check": {
+    "date": "2027-01-02",
+    "result": "ok"
+   },
+   "note": ""
+  },
+  {
+   "id": "grokipedia",
+   "name": "Grokipedia",
+   "url": "https://grokipedia.com/",
+   "domains": [
+    "history-general"
+   ],
+   "type": "ai-generated-encyclopedia",
+   "level": "C",
+   "access": "open",
+   "check": {
+    "date": "2027-01-02",
+    "result": "ok"
+   },
+   "note": "The site says Grok writes and fact-checks it; footer credits SpaceXAI. That names the publisher, not an adoption or a guarantee."
+  }
+ ]
+}

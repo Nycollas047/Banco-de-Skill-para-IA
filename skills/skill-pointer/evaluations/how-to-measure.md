@@ -14,7 +14,7 @@ Quem escreveu os cenários não serve como avaliado: já conhece o gabarito. Uma
 
 ## Resultados
 
-Medidos na versão 1.0 da instrução, com os 24 pedidos e as seis skills de então. A versão 1.1, mais curta, e os pedidos c25 a c30 ainda não foram medidos.
+Medidos na versão 1.0 da instrução, com os 24 pedidos e as seis skills de então. A versão 1.1, mais curta, e os pedidos c25 a c32 ainda não foram medidos.
 
 ### 30/12/2026, Claude Sonnet 5.6, três rodadas por condição
 

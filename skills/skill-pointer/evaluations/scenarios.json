@@ -8,7 +8,8 @@
   "skill-pointer",
   "multi-screen-design",
   "polyglot-ideation",
-  "realtime-3d-pipeline"
+  "realtime-3d-pipeline",
+  "universal-knowledge-researcher"
  ],
  "cases": [
   {
@@ -300,6 +301,26 @@
    ],
    "optional": [],
    "why": "Fala de 3D, mas o pedido é comparar imagens."
+  },
+  {
+   "id": "c31",
+   "kind": "direto",
+   "request": "Pesquise se alongar antes do treino evita lesão e me mostre as fontes, inclusive onde os estudos discordam.",
+   "expected": [
+    "universal-knowledge-researcher"
+   ],
+   "optional": [],
+   "why": "Investigação com fontes, divergências e lacunas."
+  },
+  {
+   "id": "c32",
+   "kind": "armadilha",
+   "request": "Pesquise uma biblioteca leve em Rust para redimensionar imagens.",
+   "expected": [
+    "universal-development-resource-scout"
+   ],
+   "optional": [],
+   "why": "Diz 'pesquise', mas é procura de biblioteca."
   }
  ]
 }

@@ -1,0 +1,565 @@
+{
+ "language": "pt",
+ "question": "Por que jogos em Vulkan engasgam ao compilar shaders, e o que um desenvolvedor pode fazer?",
+ "date": "2027-01-02",
+ "constraints": [
+  "Pesquisa em fontes públicas, sem medição própria"
+ ],
+ "disciplines": [
+  "programação gráfica",
+  "motores de jogo",
+  "plataforma de distribuição",
+  "engenharia de software empírica"
+ ],
+ "methodology": "Busca na web, leitura das páginas e dos repositórios originais, navegação pelas referências de um artigo da Wikipédia e conferência de um número repassado contra o artigo científico. Também segui uma página da PCGamingWiki até o README do projeto DXVK.",
+ "queries": [
+  "Khronos Vulkan shader compilation stutter pipeline cache",
+  "Godot pipeline compilations ubershaders",
+  "Steamworks Steam Shader Pre-Caching Fossilize",
+  "arXiv empirical study stuttering video game bug reports",
+  "PCGamingWiki Vulkan shader compilation stutter glossary"
+ ],
+ "summary": "O engasgo vem de criar o pipeline no driver na hora de desenhar. As saídas documentadas são guardar o cache de pipelines, compilar antes (no carregamento) e, em engines, usar a precompilação delas. Nenhuma das fontes lidas mede quanto o engasgo cai num jogo.",
+ "questions": [
+  {
+   "id": "q1",
+   "discipline": "programação gráfica",
+   "text": "Qual é o mecanismo do engasgo?"
+  },
+  {
+   "id": "q2",
+   "discipline": "motores de jogo",
+   "text": "O que a API e as engines oferecem ao desenvolvedor?"
+  },
+  {
+   "id": "q3",
+   "discipline": "plataforma de distribuição",
+   "text": "O que a Steam faz do lado dela?"
+  },
+  {
+   "id": "q4",
+   "discipline": "engenharia de software empírica",
+   "text": "Qual o tamanho do problema?"
+  }
+ ],
+ "sources": [
+  {
+   "id": "s1",
+   "title": "Reducing stutter from shader (pipeline) compilations",
+   "url": "https://docs.godotengine.org/en/stable/tutorials/performance/pipeline_compilations.html",
+   "publisher": "Godot Engine",
+   "authors": null,
+   "published": null,
+   "accessed": "2027-01-02",
+   "doi": null,
+   "level": "A",
+   "type": "official-documentation",
+   "read": "partial",
+   "note": "Passagens lidas no repositório godot-docs, commit 4b5219c.",
+   "scores": {
+    "authority": 5,
+    "evidence": 4,
+    "editorial": 3,
+    "recency": 5,
+    "independence": 4,
+    "reproducibility": 3
+   }
+  },
+  {
+   "id": "s2",
+   "title": "Pipeline Management (Vulkan Samples)",
+   "url": "https://docs.vulkan.org/samples/latest/samples/performance/pipeline_cache/README.html",
+   "publisher": "Khronos",
+   "authors": null,
+   "published": null,
+   "accessed": "2027-01-02",
+   "doi": null,
+   "level": "A",
+   "type": "official-documentation",
+   "read": "partial",
+   "note": "",
+   "scores": {
+    "authority": 5,
+    "evidence": 3,
+    "editorial": 3,
+    "recency": null,
+    "independence": 4,
+    "reproducibility": 4
+   }
+  },
+  {
+   "id": "s3",
+   "title": "Graphics pipeline libraries (Vulkan Samples)",
+   "url": "https://docs.vulkan.org/samples/latest/samples/extensions/graphics_pipeline_library/README.html",
+   "publisher": "Khronos",
+   "authors": null,
+   "published": null,
+   "accessed": "2027-01-02",
+   "doi": null,
+   "level": "A",
+   "type": "official-documentation",
+   "read": "partial",
+   "note": "",
+   "scores": {
+    "authority": 5,
+    "evidence": 2,
+    "editorial": 3,
+    "recency": null,
+    "independence": 4,
+    "reproducibility": 4
+   }
+  },
+  {
+   "id": "s4",
+   "title": "Game engines and shader stuttering: Unreal Engine's solution to the problem",
+   "url": "https://www.unrealengine.com/en-US/tech-blog/game-engines-and-shader-stuttering-unreal-engines-solution-to-the-problem",
+   "publisher": "Epic Games",
+   "authors": [
+    "Kenzo ter Elst",
+    "Daniele Vettorel",
+    "Allan Bentham",
+    "Mihnea Balta"
+   ],
+   "published": "2025",
+   "accessed": "2027-01-02",
+   "doi": null,
+   "level": "A",
+   "type": "official-documentation",
+   "read": "partial",
+   "note": "O ano vem da referência na Wikipédia; a página não mostra.",
+   "scores": {
+    "authority": 5,
+    "evidence": 3,
+    "editorial": 2,
+    "recency": 4,
+    "independence": 2,
+    "reproducibility": 2
+   }
+  },
+  {
+   "id": "s5",
+   "title": "Micro stuttering",
+   "url": "https://en.wikipedia.org/wiki/Micro_stuttering",
+   "publisher": "Wikipedia",
+   "authors": null,
+   "published": null,
+   "accessed": "2027-01-02",
+   "doi": null,
+   "level": "C",
+   "type": "collaborative-wiki",
+   "read": "partial",
+   "note": "O trecho sobre shaders cita a Epic, entre outros. Histórico de revisões não acessível.",
+   "derived_from": [
+    "s4"
+   ],
+   "scores": {
+    "authority": 2,
+    "evidence": 2,
+    "editorial": 2,
+    "recency": 4,
+    "independence": 3,
+    "reproducibility": 1
+   }
+  },
+  {
+   "id": "s6",
+   "title": "Fossilize README",
+   "url": "https://github.com/ValveSoftware/Fossilize",
+   "publisher": "Valve",
+   "authors": null,
+   "published": null,
+   "accessed": "2027-01-02",
+   "doi": null,
+   "level": "A",
+   "type": "official-documentation",
+   "read": "partial",
+   "note": "Commit 556da9f.",
+   "scores": {
+    "authority": 5,
+    "evidence": 3,
+    "editorial": 2,
+    "recency": 4,
+    "independence": 3,
+    "reproducibility": 5
+   }
+  },
+  {
+   "id": "s7",
+   "title": "Steam Shader Pre-Caching (notícia)",
+   "url": "https://www.phoronix.com/news/Steam-Shader-Pre-Caching",
+   "publisher": "Phoronix",
+   "authors": null,
+   "published": "2017-12-14",
+   "accessed": "2027-01-02",
+   "doi": null,
+   "level": "C",
+   "type": "news",
+   "read": "partial",
+   "note": "",
+   "scores": {
+    "authority": 3,
+    "evidence": 2,
+    "editorial": 2,
+    "recency": 1,
+    "independence": 3,
+    "reproducibility": 2
+   }
+  },
+  {
+   "id": "s8",
+   "title": "Latest Steam Client Beta Introduces Shader Pre-Caching for Games",
+   "url": "https://www.techpowerup.com/239687/latest-steam-client-beta-introduces-shader-pre-caching-for-games",
+   "publisher": "TechPowerUp",
+   "authors": null,
+   "published": "2017-12-14",
+   "accessed": "2027-01-02",
+   "doi": null,
+   "level": "C",
+   "type": "news",
+   "read": "partial",
+   "note": "",
+   "scores": {
+    "authority": 2,
+    "evidence": 2,
+    "editorial": 2,
+    "recency": 1,
+    "independence": 3,
+    "reproducibility": 1
+   }
+  },
+  {
+   "id": "s9",
+   "title": "Steam shader cache",
+   "url": "https://grokipedia.com/page/Steam_shader_cache",
+   "publisher": "Grokipedia",
+   "authors": null,
+   "published": null,
+   "accessed": "2027-01-02",
+   "doi": null,
+   "level": "C",
+   "type": "ai-generated-encyclopedia",
+   "read": "partial",
+   "note": "A própria página dá duas datas (agosto e dezembro de 2017).",
+   "scores": {
+    "authority": 1,
+    "evidence": 1,
+    "editorial": 1,
+    "recency": null,
+    "independence": 2,
+    "reproducibility": 1
+   }
+  },
+  {
+   "id": "s10",
+   "title": "Automatic Identification of Game Stuttering via Gameplay Videos Analysis",
+   "url": "https://doi.org/10.1145/3695992",
+   "publisher": "ACM TOSEM",
+   "authors": [
+    "Emanuela Guglielmi",
+    "Gabriele Bavota",
+    "Rocco Oliveto",
+    "Simone Scalabrino"
+   ],
+   "published": "2025",
+   "accessed": "2027-01-02",
+   "doi": "10.1145/3695992",
+   "level": "A",
+   "type": "primary-research",
+   "read": "partial",
+   "note": "Passagens do artigo (método da pesquisa e resultado) obtidas pela busca; o site recusou a leitura direta.",
+   "scores": {
+    "authority": 4,
+    "evidence": 3,
+    "editorial": 5,
+    "recency": 4,
+    "independence": 4,
+    "reproducibility": 3
+   }
+  },
+  {
+   "id": "s11",
+   "title": "How to Fix Stuttering in Games: A Step-by-Step Diagnosis",
+   "url": "https://www.neoteo.com/en/how-to-fix-stuttering-in-games",
+   "publisher": "NeoTeo",
+   "authors": null,
+   "published": null,
+   "accessed": "2027-01-02",
+   "doi": null,
+   "level": "C",
+   "type": "blog",
+   "read": "partial",
+   "note": "Apresenta a estimativa de uma pesquisa de opinião como medição de relatos.",
+   "derived_from": [
+    "s10"
+   ]
+  },
+  {
+   "id": "s12",
+   "title": "DXVK (página da wiki)",
+   "url": "https://www.pcgamingwiki.com/wiki/DXVK",
+   "publisher": "PCGamingWiki",
+   "authors": null,
+   "published": null,
+   "accessed": "2027-01-02",
+   "doi": null,
+   "level": "C",
+   "type": "specialized-wiki",
+   "read": "partial",
+   "note": "Referência citada só pelo título (dxvk-async, issue 55).",
+   "scores": {
+    "authority": 3,
+    "evidence": 2,
+    "editorial": 2,
+    "recency": 3,
+    "independence": 4,
+    "reproducibility": 2
+   }
+  },
+  {
+   "id": "s13",
+   "title": "DXVK README",
+   "url": "https://github.com/doitsujin/dxvk",
+   "publisher": "DXVK (doitsujin)",
+   "authors": null,
+   "published": null,
+   "accessed": "2027-01-02",
+   "doi": null,
+   "level": "A",
+   "type": "official-documentation",
+   "read": "partial",
+   "note": "Cópia armazenada pela ferramenta em 2026-12-04.",
+   "scores": {
+    "authority": 5,
+    "evidence": 3,
+    "editorial": 3,
+    "recency": 4,
+    "independence": 3,
+    "reproducibility": 4
+   }
+  }
+ ],
+ "claims": [
+  {
+   "id": "c1",
+   "question": "q1",
+   "type": "fact",
+   "text": "A etapa cara é o driver montar o pipeline; quando isso acontece na hora de desenhar, o quadro atrasa e vira engasgo.",
+   "evidence": [
+    {
+     "source": "s1",
+     "stance": "supports"
+    },
+    {
+     "source": "s4",
+     "stance": "supports"
+    },
+    {
+     "source": "s5",
+     "stance": "supports"
+    }
+   ]
+  },
+  {
+   "id": "c2",
+   "question": "q1",
+   "type": "fact",
+   "text": "O resultado depende da GPU e do driver, e atualizar o driver costuma esvaziar o cache.",
+   "evidence": [
+    {
+     "source": "s1",
+     "stance": "supports"
+    },
+    {
+     "source": "s4",
+     "stance": "supports"
+    }
+   ]
+  },
+  {
+   "id": "c3",
+   "question": "q2",
+   "type": "fact",
+   "text": "O VkPipelineCache permite reaproveitar pipelines; para valer entre execuções o programa precisa salvar e recarregar os dados.",
+   "evidence": [
+    {
+     "source": "s2",
+     "stance": "supports"
+    }
+   ]
+  },
+  {
+   "id": "c4",
+   "question": "q2",
+   "type": "fact",
+   "text": "No exemplo da Khronos, recriar os pipelines levou 24,4 ms com cache e 50,4 ms sem, num celular com GPU Mali G76.",
+   "evidence": [
+    {
+     "source": "s2",
+     "stance": "supports"
+    }
+   ]
+  },
+  {
+   "id": "c5",
+   "question": "q2",
+   "type": "fact",
+   "text": "VK_EXT_graphics_pipeline_library compila partes do pipeline separadamente; a página fala em reduzir engasgos, sem quantificar.",
+   "evidence": [
+    {
+     "source": "s3",
+     "stance": "supports"
+    }
+   ]
+  },
+  {
+   "id": "c6",
+   "question": "q2",
+   "type": "fact",
+   "text": "No Godot, a partir da 4.4 há ubershaders e precompilação, nos renderizadores Forward+ e Mobile, não no Compatibility.",
+   "evidence": [
+    {
+     "source": "s1",
+     "stance": "supports"
+    }
+   ]
+  },
+  {
+   "id": "c7",
+   "question": "q2",
+   "type": "fact",
+   "text": "O PSO precaching do Unreal não cobre todos os casos; ainda pode haver engasgo.",
+   "evidence": [
+    {
+     "source": "s4",
+     "stance": "supports"
+    }
+   ]
+  },
+  {
+   "id": "c8",
+   "question": "q3",
+   "type": "fact",
+   "text": "O Fossilize, da Valve, grava o estado de pipelines Vulkan para reproduzi-lo depois e montar o cache sem rodar o programa.",
+   "evidence": [
+    {
+     "source": "s6",
+     "stance": "supports"
+    }
+   ]
+  },
+  {
+   "id": "c9",
+   "question": "q3",
+   "type": "fact",
+   "text": "O pré-cache de shaders chegou ao cliente estável da Steam em dezembro de 2017.",
+   "evidence": [
+    {
+     "source": "s7",
+     "stance": "supports"
+    },
+    {
+     "source": "s8",
+     "stance": "contradicts"
+    }
+   ]
+  },
+  {
+   "id": "c10",
+   "question": "q3",
+   "type": "fact",
+   "text": "O pré-cache de shaders da Steam foi introduzido em 29 de agosto de 2017.",
+   "evidence": [
+    {
+     "source": "s9",
+     "stance": "supports"
+    }
+   ]
+  },
+  {
+   "id": "c11",
+   "question": "q4",
+   "type": "fact",
+   "text": "Numa pesquisa com 26 profissionais, a estimativa média de quantos relatos de bug são sobre stuttering foi de cerca de 15% (mediana 10%). É percepção, não contagem.",
+   "evidence": [
+    {
+     "source": "s10",
+     "stance": "supports"
+    },
+    {
+     "source": "s11",
+     "stance": "supports"
+    }
+   ]
+  },
+  {
+   "id": "c12",
+   "question": "q4",
+   "type": "fact",
+   "text": "Um estudo contou que 15% dos relatórios de bug de jogos são sobre stuttering.",
+   "evidence": [
+    {
+     "source": "s11",
+     "stance": "supports"
+    },
+    {
+     "source": "s10",
+     "stance": "contradicts"
+    }
+   ]
+  },
+  {
+   "id": "h1",
+   "question": "q2",
+   "type": "hypothesis",
+   "text": "Manter todos os pipelines pré-carregados pode pesar em máquinas com pouca memória (a Epic cita mais de 1 GB no caso dela).",
+   "evidence": [
+    {
+     "source": "s4",
+     "stance": "supports"
+    }
+   ]
+  },
+  {
+   "id": "c13",
+   "question": "q2",
+   "type": "fact",
+   "text": "O DXVK, camada usada pelo Proton, usa a VK_EXT_graphics_pipeline_library para compilar no carregamento em vez de no desenho; o projeto diz que isso reduz ou elimina o engasgo em muitos jogos, não em todos.",
+   "evidence": [
+    {
+     "source": "s13",
+     "stance": "supports"
+    }
+   ]
+  },
+  {
+   "id": "c14",
+   "question": "q2",
+   "type": "fact",
+   "text": "O fork dxvk-async deixou de ser mantido por ter sido substituído pelo suporte a graphics pipeline libraries.",
+   "evidence": [
+    {
+     "source": "s12",
+     "stance": "supports"
+    }
+   ]
+  }
+ ],
+ "gaps": [
+  "Nenhuma medição própria de frame time.",
+  "O histórico de revisões e a discussão do artigo da Wikipédia não foram lidos.",
+  "O registro de mudanças da Valve não foi lido; a data exata e o canal (estável ou beta) seguem em aberto.",
+  "Não há, nas fontes lidas, número de quanto a graphics pipeline library reduz o engasgo num jogo.",
+  "A ligação entre o Fossilize e o pré-cache da Steam só apareceu em comentários de terceiros; nenhuma fonte da Valve lida aqui a confirma."
+ ],
+ "cross_domain": "A mesma causa aparece em três camadas: a API dá o cache, a engine decide quando compilar e a plataforma distribui o estado já gravado. Resolver numa camada não dispensa as outras.",
+ "limitations": [
+  "Uma só pessoa (o próprio modelo) pesquisou e avaliou as notas.",
+  "Fontes de fabricantes descrevem os próprios produtos."
+ ],
+ "recommendations": [
+  "Salvar o VkPipelineCache em disco e recarregar na próxima execução (c3).",
+  "Criar os pipelines no carregamento, não no primeiro desenho (c1, c5, c13).",
+  "Em Godot, usar 4.4 ou mais novo com Forward+ ou Mobile e acompanhar os monitores de compilação (c6)."
+ ],
+ "validation": "Comparar o p99 de frame time da primeira execução, com o cache do driver limpo, com o da segunda, no mesmo percurso."
+}
