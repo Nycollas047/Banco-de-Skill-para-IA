@@ -30,8 +30,9 @@ _MIN_RUN = 3
 _FLASH_WIDTH = 96
 _FLASH_STEP = 0.10  # relative luminance
 _FLASH_DARK_BELOW = 0.80
-_RED_STEP = 20.0  # on max(0, R - G - B) * 320
+_RED_STEP = 0.2  # distance in the CIE 1976 u'v' diagram
 _RED_SATURATED = 0.8
+_VEIL = 0.002  # neutral light added before reading color: black has no hue, and noise in the dark must not get one
 _FLASH_AREA = 0.25  # of a window a third of the picture wide and high
 _FLASHES_PER_SECOND = 3
 _LINEAR = np.array([v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in np.arange(256) / 255.0],
@@ -61,12 +62,57 @@ class _Swings:
         return up.astype(np.int8) - down.astype(np.int8)
 
 
+class _RedSwings:
+    """Per pixel: did the color just go to (+1) or leave (-1) a saturated red, more than ``_RED_STEP`` away?
+
+    WCAG 2.x working definition: one state has R/(R+G+B) >= 0.8 and the two states are more than 0.2 apart in
+    u'v'. Two saturated reds are never that far apart, so a pulse from bright to dark red is not a red flash.
+    """
+
+    _PURE = np.array([0.4507, 0.5229], dtype=np.float32)  # u'v' of the sRGB red primary
+
+    def __init__(self, linear: np.ndarray) -> None:
+        uv, red = self._read(linear)
+        self.far, self.near = uv.copy(), uv.copy()
+        self.was_red = red.copy()
+        self.way = np.zeros(red.shape, dtype=np.int8)
+
+    @staticmethod
+    def _read(linear: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        rgb = linear + _VEIL
+        r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+        x = 0.4124 * r + 0.3576 * g + 0.1805 * b
+        y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+        z = 0.0193 * r + 0.1192 * g + 0.9505 * b
+        below = x + 15.0 * y + 3.0 * z
+        return np.stack([4.0 * x / below, 9.0 * y / below], axis=-1), r >= _RED_SATURATED * (r + g + b)
+
+    def add(self, linear: np.ndarray) -> np.ndarray:
+        uv, red = self._read(linear)
+
+        def apart(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+            return np.linalg.norm(a - b, axis=-1)
+
+        up = (self.way <= 0) & red & (apart(uv, self.far) > _RED_STEP)
+        down = (self.way >= 0) & self.was_red & (apart(uv, self.near) > _RED_STEP) & ~up
+        # ``far`` is the least red state and ``near`` the reddest one since the last swing.
+        from_red = apart(uv, self._PURE)
+        less = from_red > apart(self.far, self._PURE)
+        more = red & (~self.was_red | (from_red < apart(self.near, self._PURE)))
+        self.far[less | up] = uv[less | up]
+        self.near[more] = uv[more]
+        self.was_red = (self.was_red | red) & ~down
+        self.far[down] = uv[down]
+        self.way[up], self.way[down] = 1, -1
+        return up.astype(np.int8) - down.astype(np.int8)
+
+
 class FlashMeter:
     """Fed once per RGB frame; ``result`` says whether any one second holds more than three flashes."""
 
     def __init__(self) -> None:
         self._light: _Swings | None = None
-        self._red: _Swings | None = None
+        self._red: _RedSwings | None = None
         self._events: dict[str, list[list[tuple[int, int]]]] = {}
         self.count = 0
 
@@ -74,25 +120,22 @@ class FlashMeter:
         k = max(1, rgb.shape[1] // _FLASH_WIDTH)
         h, w = rgb.shape[0] // k, rgb.shape[1] // k
         linear = _LINEAR[rgb[: h * k, : w * k]].reshape(h, k, w, k, 3).mean(axis=(1, 3))
-        r, g, b = linear[..., 0], linear[..., 1], linear[..., 2]
-        light = 0.2126 * r + 0.7152 * g + 0.0722 * b
-        saturated = r >= _RED_SATURATED * np.maximum(r + g + b, 1e-6)
-        red = np.where(saturated, np.maximum(r - g - b, 0.0) * 320.0, 0.0).astype(np.float32)
-        return light.astype(np.float32), red
+        light = 0.2126 * linear[..., 0] + 0.7152 * linear[..., 1] + 0.0722 * linear[..., 2]
+        return light.astype(np.float32), linear.astype(np.float32)
 
     def add(self, rgb: np.ndarray) -> None:
-        light, red = self._measure(rgb)
+        light, linear = self._measure(rgb)
         index, self.count = self.count, self.count + 1
         if self._light is None:
             self._light = _Swings(light, _FLASH_STEP, _FLASH_DARK_BELOW)
-            self._red = _Swings(red, _RED_STEP, None)
+            self._red = _RedSwings(linear)
             return
         assert self._red is not None
         height, width = light.shape
         wh, ww = max(1, height // 3), max(1, width // 3)
         tops = sorted({round(i * (height - wh) / 4) for i in range(5)})
         lefts = sorted({round(i * (width - ww) / 4) for i in range(5)})
-        for kind, moved in (("general", self._light.add(light)), ("red", self._red.add(red))):
+        for kind, moved in (("general", self._light.add(light)), ("red", self._red.add(linear))):
             if not moved.any():
                 continue
             windows = self._events.setdefault(kind, [[] for _ in range(len(tops) * len(lefts))])

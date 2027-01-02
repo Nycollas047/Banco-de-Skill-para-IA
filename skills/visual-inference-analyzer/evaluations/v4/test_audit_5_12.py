@@ -161,6 +161,35 @@ def test_flash_screening_counts_rate_and_area(hz, rows, cols, status):
     assert _meter(_blink(hz, rows, cols))["status"] == status
 
 
+def _swap(first, second, seconds: float = 2.0):
+    """Two flat colors changing places five times a second (60 fps)."""
+    for i in range(int(seconds * 60)):
+        yield np.full((180, 320, 3), first if (i // 6) % 2 == 0 else second, np.uint8)
+
+
+@pytest.mark.parametrize(
+    "first, second, flashes",
+    [
+        ((255, 0, 0), (200, 0, 0), False),  # same hue and purity: not a red flash in the current definition
+        ((255, 0, 0), (255, 100, 0), False),  # u'v' distance 0.09
+        ((70, 0, 0), (30, 30, 30), True),  # 0.26, with no change of luminance
+        ((255, 0, 0), (0, 0, 255), True),
+        ((120, 0, 0), (0, 0, 0), True),  # black counts as neutral
+        ((6, 0, 0), (0, 0, 0), False),  # noise in the dark has no color
+        ((0, 200, 0), (0, 0, 200), False),  # no red on either side
+    ],
+)
+def test_red_flashes_follow_the_chromaticity_rule(first, second, flashes):
+    assert (_meter(_swap(first, second))["max_red_flashes_in_1s"] > 3) is flashes
+
+
+def test_a_gradual_swing_to_red_counts_once_each_way():
+    """Ten steps from gray to red and back, four times a second: no single step is large."""
+    ramp = [*range(0, 10), *range(10, 0, -1)]
+    frames = (np.full((90, 160, 3), (128 + 12 * s, 128 - 12 * s, 128 - 12 * s), np.uint8) for s in ramp * 12)
+    assert _meter(frames, fps=80.0)["max_red_flashes_in_1s"] == 4
+
+
 def test_a_slow_fade_has_no_flashes():
     frames = (np.full((180, 320, 3), int(255 * abs((i / 120) % 2 - 1)), np.uint8) for i in range(360))
     assert _meter(frames)["status"] == "within_three_per_second"

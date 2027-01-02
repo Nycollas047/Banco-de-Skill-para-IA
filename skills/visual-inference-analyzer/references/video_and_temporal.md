@@ -202,6 +202,9 @@ contador de FPS, legenda ou partículas que não são o assunto.
 
 Sai em `--motion` e `--scan`. Segue o critério do [WCAG 2.3.1](https://www.w3.org/WAI/WCAG22/Understanding/three-flashes-or-below-threshold.html):
 mais de 3 clarões (ida e volta de luminância relativa) ou de clarões de vermelho saturado em 1 s, numa área grande.
+Clarão de vermelho: um dos dois estados tem R/(R+G+B) ≥ 0,8 e a cor muda mais de 0,2 no diagrama CIE 1976 u'v'
+(definição de trabalho atual do WCAG). Vermelho vivo que só escurece não conta como clarão de vermelho; se a
+luminância variar o bastante, conta como clarão comum. Preto é tratado como neutro: escolha da VIA, a norma não diz.
 Aqui "área grande" é 25% de uma janela de 1/3 × 1/3 do quadro, um equivalente aproximado.
 
 | `status` | Significa |
