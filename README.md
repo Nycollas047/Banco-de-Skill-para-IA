@@ -26,6 +26,7 @@ Depois siga o guia [**Instalar e usar**](docs/instalacao.md).
 | [`skill-pointer`](skills/skill-pointer/SKILL.md) | Saber qual skill usar em cada fase e quando parar | "Quais skills uso neste projeto?" | Inventário com testes. Em 24 cenários, dois modelos escolheram certo com e sem ela ([medição](skills/skill-pointer/evaluations/how-to-measure.md)) |
 | [`multi-screen-design`](skills/multi-screen-design/README.md) | Desenvolver para portáteis, TV, ultrawide, telas redondas e painéis diferentes | "Meu HUD feito em 1080p fica legível no Steam Deck?" | 11 testes das contas e dos dados. Sem teste em aparelho real |
 | [`polyglot-ideation`](skills/polyglot-ideation/README.md) | Ter ideias para um projeto pensando em vários idiomas, e escolher quais aplicar | "Pense em outros idiomas: como testar este shader?" | 4 testes do registro de ideias. Ganho de qualidade não medido |
+| [`realtime-3d-pipeline`](skills/realtime-3d-pipeline/SKILL.md) | Planejar e otimizar 3D em tempo real com orçamento de hardware: 34 técnicas em ordem | "Meu jogo engasga numa GPU de 4 GB. O que faço primeiro?" | Só o formato. Não aplicada nem medida em projeto real |
 
 ```
 skill-pointer (escolhe)
@@ -35,7 +36,8 @@ skill-pointer (escolhe)
  ├─▶ intelligent-file-architect             arquivos e pastas
  ├─▶ universal-development-resource-scout   bibliotecas e recursos
  ├─▶ multi-screen-design                    telas, escala e layout
- └─▶ polyglot-ideation                      ideias em vários idiomas
+ ├─▶ polyglot-ideation                      ideias em vários idiomas
+ └─▶ realtime-3d-pipeline                   3D em tempo real
 ```
 
 ## Aberto para contribuir: extrator de movimento
