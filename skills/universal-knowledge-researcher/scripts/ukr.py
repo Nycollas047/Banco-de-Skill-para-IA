@@ -19,6 +19,8 @@ READ = ("full", "partial", "snippet")
 CLAIM_TYPES = ("fact", "hypothesis", "proposal")
 AI_TYPES = ("ai-generated-encyclopedia", "ai-generated")
 DOI = re.compile(r"10\.\d{4,9}/\S+")
+URL_DOI = re.compile(r"(?:doi\.org/|/doi/(?:abs/|full/|pdf/|epdf/)?)(10\.\d{4,9}/[^?#]+)", re.I)
+URL_ARXIV = re.compile(r"arxiv\.org/(?:abs|pdf|html)/([a-z.-]*/?\d{4}\.?\d{3,5})(?:v\d+)?", re.I)
 
 
 def load(path):
@@ -30,6 +32,21 @@ def normalize_url(url):
     query = urlencode([(k, v) for k, v in parse_qsl(parts.query) if not k.lower().startswith("utm_")])
     host = parts.netloc.lower().removeprefix("www.")
     return urlunsplit(("https", host, parts.path.rstrip("/"), query, ""))
+
+
+def publication_keys(source):
+    """Tudo o que identifica a publicação, mesmo publicada em endereços diferentes."""
+    url = source.get("url") or ""
+    keys = [("url", normalize_url(url))]
+    doi, arxiv = URL_DOI.search(url), URL_ARXIV.search(url)
+    for found in (source.get("doi"), doi and doi[1]):
+        if found:
+            keys.append(("doi", found.lower().rstrip("/").removesuffix(".pdf")))
+    if arxiv:
+        keys.append(("arxiv", arxiv[1].lower()))
+    if source.get("origin"):
+        keys.append(("origin", source["origin"]))
+    return keys
 
 
 def score(source):
@@ -55,12 +72,7 @@ def groups(sources):
 
     seen = {}
     for s in sources:
-        keys = [("url", normalize_url(s.get("url") or ""))]
-        if s.get("doi"):
-            keys.append(("doi", s["doi"].lower()))
-        if s.get("origin"):
-            keys.append(("origin", s["origin"]))
-        for key in keys:
+        for key in publication_keys(s):
             if key in seen:
                 parent[find(s["id"])] = find(seen[key])
             seen.setdefault(key, s["id"])
@@ -88,12 +100,16 @@ def claim_status(claim, by_id, group):
         if source:
             per_group.setdefault(group[source["id"]], []).append((source, item.get("stance")))
     supporting = contradicting = 0
+    backers = []
     for items in per_group.values():
         # quem só repassa não vence o original: se o original se pronuncia, vale o original
         originals = [x for x in items if not x[0].get("derived_from")]
         usable = [(s, stance) for s, stance in (originals or items)
                   if not from_ai(s, by_id) and s.get("read") != "snippet"]
-        supporting += any(stance == "supports" for _, stance in usable)
+        supports = [s for s, stance in usable if stance == "supports"]
+        supporting += bool(supports)
+        if supports:
+            backers.append(supports)
         contradicting += any(stance == "contradicts" for _, stance in usable)
     if supporting and contradicting:
         status = "disputed"
@@ -101,11 +117,57 @@ def claim_status(claim, by_id, group):
         status = "contradicted"
     else:
         status = ("unverified", "single-source", "corroborated")[min(supporting, 2)]
-    return dict(status=status, supporting=supporting, contradicting=contradicting)
+    return dict(status=status, supporting=supporting, contradicting=contradicting,
+                by=[[s["id"] for s in group_] for group_ in backers])
+
+
+def shared_authors(status, by_id):
+    """Publicações diferentes da mesma equipe confirmam menos do que parece."""
+    found = []
+    for ident, value in status.items():
+        teams = [{" ".join(a.replace(".", " ").split()).casefold() for i in ids for a in by_id[i].get("authors") or []}
+                 for ids in value.get("by", [])]
+        common = {a for n, team in enumerate(teams) for other in teams[n + 1:] for a in team & other}
+        if common:
+            found.append(dict(claim=ident, authors=sorted(common)))
+    return found
+
+
+def shape_errors(ledger):
+    """Um registro preenchido por um modelo pode vir com o tipo errado: dizer onde, sem quebrar."""
+    if not isinstance(ledger, dict):
+        return ["o registro deve ser um objeto JSON"]
+    errors = []
+    for key in ("questions", "sources", "claims"):
+        value = ledger.get(key, [])
+        if not isinstance(value, list) or not all(isinstance(x, dict) for x in value):
+            errors.append(f"{key} deve ser uma lista de objetos")
+    for key in ("constraints", "disciplines", "queries", "limitations", "recommendations", "gaps", "flags"):
+        if not isinstance(ledger.get(key, []), list):
+            errors.append(f"{key} deve ser uma lista")
+    if errors:
+        return errors
+    for s in ledger.get("sources", []):
+        if not isinstance(s.get("scores") or {}, dict):
+            errors.append(f"{s.get('id')}: scores deve ser um objeto")
+        for key in ("derived_from", "authors"):
+            if not isinstance(s.get(key) or [], list):
+                errors.append(f"{s.get('id')}: {key} deve ser uma lista")
+        for key in ("url", "doi", "origin"):
+            if not isinstance(s.get(key) or "", str):
+                errors.append(f"{s.get('id')}: {key} deve ser texto")
+    for c in ledger.get("claims", []):
+        evidence = c.get("evidence") or []
+        if not isinstance(evidence, list) or not all(isinstance(x, dict) for x in evidence):
+            errors.append(f"{c.get('id')}: evidence deve ser uma lista de objetos")
+    return errors
 
 
 def check(ledger, stale_years=5):
-    errors, warnings, gaps = [], [], []
+    warnings, gaps = [], []
+    errors = shape_errors(ledger)
+    if errors:
+        return dict(errors=errors, warnings=warnings, gaps=gaps, claims={}, scores={}, duplicates=[], shared=[], weak_medical=[])
     sources = ledger.get("sources", [])
     claims = ledger.get("claims", [])
     questions = ledger.get("questions", [])
@@ -114,7 +176,7 @@ def check(ledger, stale_years=5):
         if None in ids or len(ids) != len(set(ids)):
             errors.append(f"{kind}: id ausente ou repetido")
     if errors:
-        return dict(errors=errors, warnings=warnings, gaps=gaps, claims={}, scores={}, duplicates=[])
+        return dict(errors=errors, warnings=warnings, gaps=gaps, claims={}, scores={}, duplicates=[], shared=[], weak_medical=[])
     if not str(ledger.get("question") or "").strip():
         errors.append("falta a pergunta da pesquisa")
     if not questions:
@@ -163,14 +225,18 @@ def check(ledger, stale_years=5):
                 errors.append(f"{ident}: stance deve ser supports ou contradicts")
             used.add(item.get("source"))
     if errors:
-        return dict(errors=errors, warnings=warnings, gaps=gaps, claims={}, scores={}, duplicates=[])
+        return dict(errors=errors, warnings=warnings, gaps=gaps, claims={}, scores={}, duplicates=[], shared=[], weak_medical=[])
     group = groups(sources)
     status = {c["id"]: claim_status(c, by_id, group) for c in claims}
+    shared = shared_authors(status, by_id)
+    warnings += [f"{x['claim']}: fontes de apoio com autores em comum ({len(x['authors'])})" for x in shared]
     warnings += [f"{i}: fonte consultada e não usada em nenhuma afirmação" for i in by_id if i not in used]
+    weak = []
     if "medical" in ledger.get("flags", []):
         for c in claims:
             levels = {by_id[e["source"]]["level"] for e in c.get("evidence", []) if e["stance"] == "supports"}
             if c.get("type", "fact") == "fact" and levels and levels <= {"C"}:
+                weak.append(c["id"])
                 warnings.append(f"{c['id']}: afirmação médica só com fontes nível C; não apresente como recomendação")
     for q in questions:
         facts = [status[c["id"]]["status"] for c in claims if c["question"] == q["id"] and c.get("type", "fact") == "fact"]
@@ -182,7 +248,7 @@ def check(ledger, stale_years=5):
     members = {}
     for ident, root in group.items():
         members.setdefault(root, []).append(ident)
-    return dict(errors=errors, warnings=warnings, gaps=gaps + list(ledger.get("gaps", [])), claims=status,
+    return dict(errors=errors, warnings=warnings, gaps=gaps + list(ledger.get("gaps", [])), claims=status, shared=shared, weak_medical=weak,
                 scores={s["id"]: score(s) for s in sources},
                 duplicates=[sorted(m) for m in members.values() if len(m) > 1])
 
@@ -194,7 +260,8 @@ TEXT = {
             "Evidence Assessment", "Cross-Domain Analysis", "Contradictions and Limitations", "Knowledge Gaps",
             "Technical Recommendations", "Validation Strategy", "References"],
         table="| id | Source | Published | Level | Read | Score (coverage) |", note="Scores only order reading priority.",
-        dup="Counted as one publication", proposals="Proposals, not established facts:", accessed="accessed",
+        dup="Counted as one publication", team="supporting sources share authors, so they are less independent",
+        weak="medical claim backed only by level C sources; not a recommendation", proposals="Proposals, not established facts:", accessed="accessed",
         status={}),
     "pt": dict(
         title="Relatório de pesquisa", none="não informado", heads=[
@@ -202,7 +269,8 @@ TEXT = {
             "Avaliação das evidências", "Análise entre áreas", "Contradições e limitações", "Lacunas de conhecimento",
             "Recomendações técnicas", "Como validar", "Referências"],
         table="| id | Fonte | Publicação | Nível | Leitura | Nota (cobertura) |", note="As notas só ordenam a prioridade de leitura.",
-        dup="Contadas como uma só publicação", proposals="São propostas, não fatos estabelecidos:", accessed="acesso em",
+        dup="Contadas como uma só publicação", team="as fontes de apoio têm autores em comum, então são menos independentes",
+        weak="afirmação médica apoiada só em fonte de nível C; não vale como recomendação", proposals="São propostas, não fatos estabelecidos:", accessed="acesso em",
         status={"corroborated": "confirmado por fontes independentes", "single-source": "uma fonte",
                 "unverified": "não verificado", "disputed": "há divergência", "contradicted": "contrariado",
                 "hypothesis": "hipótese", "proposal": "proposta"}),
@@ -253,7 +321,9 @@ def report(ledger, result):
     for value in result["claims"].values():
         name = t["status"].get(value["status"], value["status"])
         counts[name] = counts.get(name, 0) + 1
-    items([f"{name}: {n}" for name, n in counts.items()] + [f"{t['dup']}: {', '.join(m)}" for m in result["duplicates"]])
+    items([f"{name}: {n}" for name, n in counts.items()] + [f"{t['dup']}: {', '.join(m)}" for m in result["duplicates"]]
+          + [f"{x['claim']}: {t['team']} ({', '.join(a.title() for a in x['authors'])})" for x in result["shared"]]
+          + [f"{i}: {t['weak']}" for i in result["weak_medical"]])
     head(7); para("cross_domain")
     head(8)
     items([f"{c['id']}: {c['text']}" for c in ledger.get("claims", []) if result["claims"][c["id"]]["status"] in ("disputed", "contradicted")]
@@ -281,12 +351,19 @@ def main(argv=None):
         p = sub.add_parser(name)
         p.add_argument("ledger")
         p.add_argument("--stale-years", type=int, default=5)
+        p.add_argument("--out", help="grava em arquivo UTF-8 (no PowerShell antigo, prefira isto a '>')")
     args = parser.parse_args(argv)
+    # o console e o '>' do Windows usam cp1252, que não tem os símbolos do relatório
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
     if args.cmd == "sources":
         found = [s for s in load(REGISTRY)["sources"]
                  if (not args.domain or args.domain in s["domains"]) and (not args.type or args.type == s["type"])]
         for s in found:
             print(f"{s['id']:26} {s['level']:6} {s['check']['result']:9} {s['url']}  {s['note']}".rstrip())
+            if s.get("fallback"):
+                print(f"{'':26} alternativa: {s['fallback']}")
         if not found:
             print("Nada no catálogo. Pesquise fontes novas: o catálogo é só o ponto de partida.")
         return 0
@@ -296,14 +373,15 @@ def main(argv=None):
         print(f"Não foi possível ler o registro: {error}", file=sys.stderr)
         return 2
     result = check(ledger, args.stale_years)
-    if args.cmd == "check":
-        print(json.dumps(result, ensure_ascii=False, indent=2))
-        return 1 if result["errors"] else 0
-    if result["errors"]:
+    if args.cmd == "report" and result["errors"]:
         print("Corrija antes de gerar o relatório:\n- " + "\n- ".join(result["errors"]), file=sys.stderr)
         return 1
-    sys.stdout.write(report(ledger, result))
-    return 0
+    text = report(ledger, result) if args.cmd == "report" else json.dumps(result, ensure_ascii=False, indent=2) + "\n"
+    if args.out:
+        Path(args.out).write_text(text, encoding="utf-8")
+    else:
+        sys.stdout.write(text)
+    return 1 if result["errors"] else 0
 
 
 if __name__ == "__main__":

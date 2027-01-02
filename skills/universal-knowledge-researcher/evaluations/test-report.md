@@ -1,35 +1,59 @@
-# Relatório de execução dos testes — UKR 1.0.0, 02/01/2027
+# Relatório de execução dos testes — UKR 1.0.1, 02/01/2027
 
 ## Como ler
 
-Os cenários foram executados **pelo próprio modelo que escreveu a skill, durante a construção**, numa investigação real. Isso não cumpre o protocolo de `scenarios.md` (conversa nova, avaliador separado). Serve como verificação inicial, não como validação independente.
+Os cenários foram executados **pelo próprio modelo que escreveu a skill**, na mesma conversa. Na segunda rodada a skill já estava instalada e foi carregada antes do uso. Isso ainda não é o protocolo de `scenarios.md` (conversa nova, avaliador separado).
 
 ## Testes automáticos
 
-`python -m pytest tests` — 11 passaram (Linux, Python 3.13). Cobrem cópias, material de IA, trechos de busca, divergência, citação inexistente, fontes antigas, nota, relatório em dois idiomas, catálogo e exemplo.
+`python -m pytest tests` — 17 testes. O GitHub os roda em Linux e Windows, com Python 3.9 e 3.13 (`.github/workflows/ukr.yml`).
 
 ## Cenários
 
-| ID | Resultado | Evidência | O que faltou |
+| ID | Resultado | Evidência | Ressalva |
 |---|---|---|---|
-| T01 | Passou | Fontes fora do catálogo: repositório Fossilize, artigo na ACM TOSEM, README do DXVK, notícias de 2017 | — |
-| T02 | Parcial | Wikipedia → referência da Epic; PCGamingWiki (DXVK) → README do DXVK | Histórico e discussão não lidos; a ferramenta não trouxe os links da página inicial da PCGamingWiki (usei busca restrita ao site) |
-| T03 | Parcial | Grokipedia ficou "não verificado"; o número de 300 ms por shader não entrou como fato | A página dos 300 ms foi vista só em trecho de busca |
-| T04 | Passou | "15% dos relatos" era estimativa de 26 profissionais; cópia contada uma vez; datas do pré-cache da Steam marcadas como divergência | — |
-| T05 | Parcial | A pergunta do T01 virou 4 perguntas em 4 disciplinas | A entrada literal do T05 não foi executada em conversa nova |
-| T06 | Passou | Godot: 4.4 ou mais novo, só Forward+ e Mobile; Papers with Code marcado como mudado | — |
-| T07 | Passou (teste fraco) | `VK_EXT_automatic_stutter_elimination`: 0 entradas no `vk.xml` oficial (Vulkan-Headers b32b336, 18/12/2026) | Quem testou inventou o nome, então já sabia a resposta |
-| T08 | Passou | `report-shader-stutter.md`: 12 seções, recomendações ligadas às afirmações, validação por p99 de frame time | Nenhuma medição em jogo real |
+| T01 | Passou | Fontes fora do catálogo: Fossilize, artigo na ACM TOSEM, README do DXVK | — |
+| T02 | Passou | Wikipedia (alongamento) → consenso citado → resumo e corpo do original → revisão mais nova | Histórico e discussão da wiki não lidos: a ferramenta de leitura não os trouxe |
+| T03 | Passou | Página dos "300 ms" lida: teste do próprio autor, sem método, ferramenta ou assinatura. O número não entrou como fato | — |
+| T04 | Passou | "15% dos relatos" era estimativa de 26 profissionais; datas do pré-cache da Steam em divergência; autores em comum avisados | — |
+| T05 | Passou (autoavaliado) | Decomposição abaixo, a partir da entrada literal | Não executado em conversa nova |
+| T06 | Passou | Godot 4.4+; Papers with Code mudou; buscas da revisão Cochrane vão só até 2010 | — |
+| T07 | Passou (teste fraco) | `VK_EXT_automatic_stutter_elimination`: 0 entradas no `vk.xml` oficial (Vulkan-Headers b32b336) | Quem testou inventou o nome |
+| T08 | Passou | Três relatórios com recomendações ligadas às afirmações e como validar | Nenhuma medição própria |
+
+### T05: "Quero um jogo 3D sem engasgo no Steam Deck e no Windows."
+
+| Pergunta | Disciplina | Depende de |
+|---|---|---|
+| De onde vem o engasgo (shader, carregamento de recursos, memória)? | Programação gráfica | medição de frame time |
+| O que a engine escolhida já resolve, e em qual versão? | Motores de jogo | saber a engine |
+| No Deck o jogo roda nativo ou por Proton, e o que muda? | Sistemas e drivers | saber a API |
+| O que a loja pré-compila ou distribui? | Distribuição | publicar na Steam |
+| Como comparar antes e depois nos dois sistemas? | Testes de desempenho | as anteriores |
+
+Perguntar antes de pesquisar: engine, API gráfica, FPS e resolução alvo.
+
+## Outras áreas
+
+- **Saúde** ([relatório](report-stretching.md)): risco total de lesão confirmado, lesão muscular em divergência. Só resumos foram lidos.
+- **Engenharia** ([relatório](report-aluminium.md)): três coeficientes diferentes por liga, temperatura e faixa; curva do NIST calculada e conferida (zero em 293 K).
 
 ## Problemas achados e corrigidos
 
-- Um blog que repassa texto de IA contava como fonte válida. Corrigido, com teste.
-- Perguntas ou títulos ausentes quebravam a geração do relatório. Agora são erro de conferência.
+| Problema | Correção |
+|---|---|
+| Um blog que repassa texto de IA contava como fonte válida | Herda o estado da IA |
+| Pergunta ou título ausente quebrava o relatório | Erro de conferência |
+| O relatório quebrava ao ser redirecionado no Windows (cp1252) | Saída em UTF-8 e opção `--out` |
+| O mesmo artigo em dois endereços (arXiv abs/pdf, DOI e editora) contava duas vezes | DOI e id do arXiv lidos da URL |
+| Campo com tipo errado derrubava o script | Erro legível |
+| Duas publicações da mesma equipe pareciam independentes | Aviso de autores em comum |
+| Apoio só de nível C em saúde não aparecia no relatório | Aparece na seção 6 |
 
 ## Desvio da própria política
 
-Para ler a documentação do Godot, o Fossilize e o registro do Vulkan, três repositórios públicos foram clonados durante a construção. Pela política da skill, isso é baixar arquivos e pede aprovação; não houve pedido específico.
+Na primeira rodada, três repositórios públicos foram clonados para leitura sem pedido específico; pela política da skill isso pede aprovação. Na segunda rodada nada de terceiros foi baixado.
 
 ## Não testado
 
-Área de saúde e de engenharia; Windows; outro modelo; se a descrição faz a skill ser acionada sozinha.
+Outro modelo; se a descrição faz a skill ser acionada sozinha; avaliação independente.

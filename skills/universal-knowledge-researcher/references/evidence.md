@@ -37,7 +37,13 @@ Weigh author qualifications inside `authority` and bibliographic transparency in
 | disputed | independent sources on both sides |
 | contradicted | only against |
 
-Independence: same DOI, same URL, same `origin` or `derived_from` collapse into one. When the original and a copy disagree, the original's stance counts. The tool cannot see undeclared copying: look for identical wording, identical numbers and shared references, and declare it.
+Independence: same DOI or arXiv id (also when written inside the URL), same URL, same `origin` or `derived_from` collapse into one. When the original and a copy disagree, the original's stance counts. The tool cannot see undeclared copying: look for identical wording, identical numbers and shared references, and declare it.
+
+**Read depth.** `full`: the whole document. `partial`: passages of the document itself that include both what was found and how. `snippet`: a short preview, or a conclusion without its method.
+
+**Same team.** Fill `authors` as "Name Surname", spelled the same way across sources: the tool warns when confirming publications share authors. Expert consensus is opinion, not new data.
+
+**Hedges.** Copy the strength of the original ("might" is not "has been shown"). Check the abstract and the body: they can differ. Before saying a secondary source distorted something, read the passage it relies on.
 
 Consensus is more than a count: look for a review, a standard or several independent groups before calling something settled.
 

@@ -3,7 +3,7 @@ name: universal-knowledge-researcher
 description: Evidence-based multidisciplinary research (game dev, health, engineering, computer science, AI, math, physics, natural sciences, history). Decomposes a problem, navigates wikis and official docs, follows references to originals, cross-checks independent sources, flags contradictions and gaps, and writes a traceable report. Use when the user asks to research, investigate, verify a claim, compare sources, or solve a technical problem that needs sourced evidence; also when another skill (such as VIA) needs external knowledge. Não use para pergunta simples de resposta estável. Gatilhos em português - pesquise, investigue, confira se é verdade, quais as fontes, estudo aprofundado.
 ---
 
-# Universal Knowledge Researcher (UKR) 1.0.0
+# Universal Knowledge Researcher (UKR) 1.0.1
 
 **Research to understand, verify, connect, and solve — not merely to collect information.**
 
@@ -79,6 +79,8 @@ Reading a page with the fetch tool is research. Saving its files (cloning a repo
 | No web access | Say research is not possible. Any answer is labeled as unverified model memory, with no citations. |
 | No code execution | Keep the ledger as a table and apply `references/evidence.md` by hand. |
 | Blocked site, CAPTCHA, paywall | Record it, find another legitimate source. Do not bypass or use mirrors. |
+| Publisher or index page fails | Official summary, index record or authors' open copy (see `fallback` in the registry). If only search passages remain, say so and grade them (`references/evidence.md`). |
+| Rate limit | Do something else, retry once, then use another source and say which page was not read. |
 | Fetch strips links | Search restricted to that site; see `references/wiki-navigation.md`. |
 
 The skill depends on no particular model or search provider.
@@ -87,9 +89,11 @@ The skill depends on no particular model or search provider.
 
 Answer in the user's language. Lead with the conclusion, then how strong the evidence is, contradictions, gaps and next check. Cite next to each claim.
 
+Run from this skill's folder (`python` on Windows, usually `python3` on Linux; Python 3.9+, no installs):
+
 ```
-python scripts/ukr.py check ledger.json    # errors, claim status, duplicates, gaps
-python scripts/ukr.py report ledger.json   # 12-section report ("language": "pt" or "en")
+python scripts/ukr.py check ledger.json                       # errors, claim status, duplicates, gaps
+python scripts/ukr.py report ledger.json --out report.md      # 12-section report ("language": "pt" or "en")
 ```
 
 Exemplos: "Pesquise por que meu jogo em Vulkan engasga e o que resolve." · "Isso que li sobre alongamento antes do treino é verdade? Quero as fontes." · "Compare o que a documentação e a comunidade dizem sobre VRR no Proton."

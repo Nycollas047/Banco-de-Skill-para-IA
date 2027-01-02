@@ -173,7 +173,8 @@
     "date": "2027-01-02",
     "result": "captcha"
    },
-   "note": "Asked for a CAPTCHA to the fetch tool. Do not bypass."
+   "note": "Asked for a CAPTCHA to the fetch tool. Do not bypass.",
+   "fallback": "The publisher's or institution's own page for the same work."
   },
   {
    "id": "pubmed",
@@ -190,7 +191,8 @@
     "date": "2027-01-02",
     "result": "ok"
    },
-   "note": "Index: assess each article."
+   "note": "Index: assess each article.",
+   "fallback": "Some records fail or are rate limited: retry once later, then the journal or an open copy (PMC)."
   },
   {
    "id": "medlineplus",
@@ -222,7 +224,8 @@
     "date": "2027-01-02",
     "result": "error"
    },
-   "note": "The fetch tool got a client error."
+   "note": "The fetch tool got a client error.",
+   "fallback": "Search restricted to the site; passages seen that way are snippets."
   },
   {
    "id": "cochrane-library",
@@ -238,7 +241,24 @@
     "date": "2027-01-02",
     "result": "error"
    },
-   "note": "The fetch tool got a client error."
+   "note": "The fetch tool got a client error.",
+   "fallback": "Summaries on cochrane.org and the review's PubMed record loaded on 2027-01-02."
+  },
+  {
+   "id": "cochrane-summaries",
+   "name": "Cochrane (evidence summaries)",
+   "url": "https://www.cochrane.org/",
+   "domains": [
+    "health-sciences"
+   ],
+   "type": "systematic-review",
+   "level": "B",
+   "access": "open",
+   "check": {
+    "date": "2027-01-02",
+    "result": "ok"
+   },
+   "note": "Plain-language summaries of Cochrane reviews: check the search date."
   },
   {
    "id": "wikidoc",
@@ -569,7 +589,8 @@
     "date": "2027-01-02",
     "result": "blocked"
    },
-   "note": "Blocked for the fetch tool. Do not use mirrors."
+   "note": "Blocked for the fetch tool. Do not use mirrors.",
+   "fallback": "Another institutional or academic encyclopedia. No mirrors."
   },
   {
    "id": "wikipedia",

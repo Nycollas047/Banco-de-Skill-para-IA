@@ -1,0 +1,313 @@
+{
+ "language": "pt",
+ "flags": [
+  "medical"
+ ],
+ "question": "Alongar antes do treino evita lesão?",
+ "date": "2027-01-02",
+ "constraints": [
+  "Pesquisa em revisões publicadas; não é orientação clínica individual"
+ ],
+ "disciplines": [
+  "medicina do esporte"
+ ],
+ "methodology": "Busca de revisões sistemáticas, leitura de resumos e de um consenso, e navegação do artigo da Wikipédia até a referência original.",
+ "queries": [
+  "Cochrane systematic review stretching before exercise injury prevention PubMed",
+  "Afonso 2026 stretching injury prevention meta-analysis"
+ ],
+ "summary": "As revisões lidas não mostram que alongar reduza o risco total de lesão. Sobre lesão muscular há divergência. A revisão de 2026 diz que nenhum estudo avaliou o efeito imediato de uma sessão.",
+ "questions": [
+  {
+   "id": "q1",
+   "discipline": "medicina do esporte",
+   "text": "O alongamento reduz o risco de lesão?"
+  },
+  {
+   "id": "q2",
+   "discipline": "medicina do esporte",
+   "text": "E a dor muscular depois do treino?"
+  }
+ ],
+ "sources": [
+  {
+   "id": "s1",
+   "title": "The impact of stretching on sports injury risk: a systematic review of the literature",
+   "url": "https://pubmed.ncbi.nlm.nih.gov/15076777/",
+   "publisher": "Medicine & Science in Sports & Exercise",
+   "authors": [
+    "Stephen B Thacker"
+   ],
+   "published": "2004",
+   "accessed": "2027-01-02",
+   "doi": "10.1249/01.mss.0000117134.83018.f7",
+   "level": "B",
+   "type": "systematic-review",
+   "read": "partial",
+   "note": "Resumo.",
+   "scores": {
+    "authority": 5,
+    "evidence": 4,
+    "editorial": 5,
+    "recency": 1,
+    "independence": 5,
+    "reproducibility": 3
+   }
+  },
+  {
+   "id": "s2",
+   "title": "How Effective is Stretching for Injury Prevention? A Large-Scale Systematic Review with Meta-analysis",
+   "url": "https://link.springer.com/article/10.1007/s40279-026-02559-5",
+   "publisher": "Sports Medicine",
+   "authors": [
+    "José Afonso",
+    "Ricardo Martins",
+    "Rohit K Thapa",
+    "Lars Hubertus Lohmann",
+    "Renato Andrade",
+    "David George Behm",
+    "Markus Tilp",
+    "Anthony J Blazevich",
+    "Konstantin Warneke"
+   ],
+   "published": "2026-11-21",
+   "accessed": "2027-01-02",
+   "doi": "10.1007/s40279-026-02559-5",
+   "level": "B",
+   "type": "systematic-review",
+   "read": "partial",
+   "note": "Passagens do resumo (método, resultado e conclusão) obtidas pela busca; as páginas da revista e do PubMed deram erro. Lista de autores possivelmente incompleta.",
+   "scores": {
+    "authority": 5,
+    "evidence": 4,
+    "editorial": 5,
+    "recency": 5,
+    "independence": 3,
+    "reproducibility": 4
+   }
+  },
+  {
+   "id": "s3",
+   "title": "Practical recommendations on stretching exercise: A Delphi consensus statement of international research experts",
+   "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12305623/",
+   "publisher": "Journal of Sport and Health Science",
+   "authors": [
+    "Konstantin Warneke",
+    "Ewan Thomas",
+    "Anthony J. Blazevich",
+    "José Afonso",
+    "David G. Behm"
+   ],
+   "published": "2025",
+   "accessed": "2027-01-02",
+   "doi": "10.1016/j.jshs.2025.101067",
+   "level": "B",
+   "type": "expert-opinion",
+   "read": "partial",
+   "note": "Consenso de especialistas, não dado novo. Autores: só os primeiros.",
+   "scores": {
+    "authority": 5,
+    "evidence": 3,
+    "editorial": 4,
+    "recency": 5,
+    "independence": 3,
+    "reproducibility": 2
+   }
+  },
+  {
+   "id": "s4",
+   "title": "Stretching",
+   "url": "https://en.wikipedia.org/wiki/Stretching",
+   "publisher": "Wikipedia",
+   "authors": null,
+   "published": null,
+   "accessed": "2027-01-02",
+   "doi": null,
+   "level": "C",
+   "type": "collaborative-wiki",
+   "read": "partial",
+   "note": "A frase sobre lesão muscular cita o consenso.",
+   "derived_from": [
+    "s3"
+   ],
+   "scores": {
+    "authority": 2,
+    "evidence": 2,
+    "editorial": 2,
+    "recency": 4,
+    "independence": 3,
+    "reproducibility": 1
+   }
+  },
+  {
+   "id": "s5",
+   "title": "Stretching to prevent or reduce muscle soreness after exercise",
+   "url": "https://www.cochrane.org/evidence/CD004577_stretching-prevent-or-reduce-muscle-soreness-after-exercise",
+   "publisher": "Cochrane",
+   "authors": [
+    "Robert D Herbert",
+    "Marcos de Noronha",
+    "Steven J Kamper"
+   ],
+   "published": "2011",
+   "accessed": "2027-01-02",
+   "doi": "10.1002/14651858.CD004577.pub3",
+   "level": "B",
+   "type": "systematic-review",
+   "read": "partial",
+   "note": "Buscas até o começo de 2010.",
+   "scores": {
+    "authority": 5,
+    "evidence": 4,
+    "editorial": 5,
+    "recency": 1,
+    "independence": 5,
+    "reproducibility": 5
+   }
+  },
+  {
+   "id": "s6",
+   "title": "A systematic review into the efficacy of static stretching as part of a warm-up for the prevention of exercise-related injury",
+   "url": "https://pubmed.ncbi.nlm.nih.gov/18785063/",
+   "publisher": "Research in Sports Medicine",
+   "authors": [
+    "Katie Small",
+    "Lars Mc Naughton",
+    "Martyn Matthews"
+   ],
+   "published": "2008",
+   "accessed": "2027-01-02",
+   "doi": "10.1080/15438620802310784",
+   "level": "B",
+   "type": "systematic-review",
+   "read": "partial",
+   "note": "Resumo.",
+   "scores": {
+    "authority": 4,
+    "evidence": 3,
+    "editorial": 4,
+    "recency": 1,
+    "independence": 5,
+    "reproducibility": 3
+   }
+  },
+  {
+   "id": "s7",
+   "title": "Effects of stretching before and after exercising on muscle soreness and risk of injury: systematic review",
+   "url": "https://pubmed.ncbi.nlm.nih.gov/12202327/",
+   "publisher": "BMJ",
+   "authors": [
+    "Rob D Herbert"
+   ],
+   "published": "2002",
+   "accessed": "2027-01-02",
+   "doi": "10.1136/bmj.325.7362.468",
+   "level": "B",
+   "type": "systematic-review",
+   "read": "snippet",
+   "note": "Só o trecho da busca: a ferramenta de leitura atingiu o limite de acessos ao PubMed."
+  }
+ ],
+ "claims": [
+  {
+   "id": "c1",
+   "question": "q1",
+   "type": "fact",
+   "text": "Alongar não mostrou redução clara do risco total de lesão.",
+   "evidence": [
+    {
+     "source": "s1",
+     "stance": "supports"
+    },
+    {
+     "source": "s2",
+     "stance": "supports"
+    },
+    {
+     "source": "s3",
+     "stance": "supports"
+    },
+    {
+     "source": "s6",
+     "stance": "supports"
+    },
+    {
+     "source": "s7",
+     "stance": "supports"
+    }
+   ]
+  },
+  {
+   "id": "c2",
+   "question": "q1",
+   "type": "fact",
+   "text": "Está demonstrado que o alongamento estático reduz lesão muscular.",
+   "evidence": [
+    {
+     "source": "s4",
+     "stance": "supports"
+    },
+    {
+     "source": "s2",
+     "stance": "contradicts"
+    }
+   ]
+  },
+  {
+   "id": "h1",
+   "question": "q1",
+   "type": "hypothesis",
+   "text": "Pode haver efeito contra lesão muscular, talvez com mais lesão óssea e articular: o resumo do consenso diz 'might' e o corpo limita o achado aos estudos de uma revisão.",
+   "evidence": [
+    {
+     "source": "s3",
+     "stance": "supports"
+    }
+   ]
+  },
+  {
+   "id": "c3",
+   "question": "q1",
+   "type": "fact",
+   "text": "A revisão de 2026 não encontrou estudo sobre o efeito imediato de alongar em uma única sessão.",
+   "evidence": [
+    {
+     "source": "s2",
+     "stance": "supports"
+    }
+   ]
+  },
+  {
+   "id": "c4",
+   "question": "q2",
+   "type": "fact",
+   "text": "Alongar antes ou depois não reduz de forma clinicamente relevante a dor muscular tardia.",
+   "evidence": [
+    {
+     "source": "s5",
+     "stance": "supports"
+    },
+    {
+     "source": "s7",
+     "stance": "supports"
+    }
+   ]
+  }
+ ],
+ "gaps": [
+  "A revisão de Takeuchi e colegas, que o consenso usa sobre lesão muscular, não foi lida.",
+  "A afirmação da Wikipédia sobre alongamento dinâmico (Sople e Wilcox, 2025) não foi conferida.",
+  "Nenhum texto completo das revisões sistemáticas foi lido, só resumos."
+ ],
+ "cross_domain": "Uma só disciplina.",
+ "limitations": [
+  "A revisão de 2026 declara certeza muito baixa a baixa.",
+  "Os estudos reunidos nela são mais de 80% com homens, de 14 a 59 anos (passagem do resumo).",
+  "A revisão de 2008 trata do alongamento estático no aquecimento ao longo de um período; isso não é o mesmo que o efeito imediato de uma sessão."
+ ],
+ "recommendations": [
+  "Não contar com o alongamento como proteção contra lesão (c1).",
+  "Em caso de dor ou lesão, procurar um profissional de saúde."
+ ],
+ "validation": "Conferir o texto completo da revisão de 2026 e a de Takeuchi; para uma equipe, registrar lesões por hora de treino."
+}

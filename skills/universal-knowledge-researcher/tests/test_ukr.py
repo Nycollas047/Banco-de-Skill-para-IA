@@ -1,4 +1,5 @@
-import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -70,6 +71,8 @@ def test_gaps_old_sources_and_medical_warning():
     assert any("2015" in w for w in result["warnings"])
     assert any("médica" in w for w in result["warnings"])
     assert any("outra" in g for g in result["gaps"])
+    assert result["weak_medical"] == ["c1"]
+    assert "not a recommendation" in ukr.report(data, result)
 
 
 def test_score_renormalizes_and_reports_coverage():
@@ -100,10 +103,63 @@ def test_registry_is_well_formed():
     assert any(s["type"] == "ai-generated-encyclopedia" for s in data["sources"])
 
 
-def test_example_ledger_and_report_are_in_sync():
-    data = ukr.load(ROOT / "evaluations" / "ledger-shader-stutter.json")
-    result = ukr.check(data)
-    assert not result["errors"]
-    saved = (ROOT / "evaluations" / "report-shader-stutter.md").read_text(encoding="utf-8")
-    assert saved == ukr.report(data, result)
+def test_example_ledgers_and_reports_are_in_sync():
+    for name in ("shader-stutter", "stretching", "aluminium"):
+        data = ukr.load(ROOT / "evaluations" / f"ledger-{name}.json")
+        result = ukr.check(data)
+        assert not result["errors"], name
+        saved = (ROOT / "evaluations" / f"report-{name}.md").read_text(encoding="utf-8")
+        assert saved == ukr.report(data, result), name
     ukr.load(ROOT / "templates" / "ledger.json")
+
+
+def test_same_paper_at_two_addresses_counts_once():
+    for first, second in (("https://arxiv.org/abs/2508.04895", "https://arxiv.org/pdf/2508.04895v1"),
+                          ("https://doi.org/10.1145/3695992", "https://dl.acm.org/doi/pdf/10.1145/3695992")):
+        sources = [source("a", url=first), source("b", url=second)]
+        assert status(sources, [("a", "supports"), ("b", "supports")]) == "single-source"
+    sources = [source("a", doi="10.1145/3695992"), source("b", url="https://doi.org/10.1145/3695992")]
+    assert status(sources, [("a", "supports"), ("b", "supports")]) == "single-source"
+
+
+def test_different_papers_stay_independent():
+    sources = [source("a", url="https://arxiv.org/abs/2508.04895"), source("b", url="https://arxiv.org/abs/2504.19010")]
+    assert status(sources, [("a", "supports"), ("b", "supports")]) == "corroborated"
+
+
+def test_wrong_types_are_reported_instead_of_crashing():
+    for bad in ([], dict(sources={}), dict(claims=["x"]), dict(sources=[source("a", scores=[1])]),
+                dict(sources=[source("a", derived_from="b")]), dict(claims=[dict(id="c1", evidence="a")]),
+                dict(gaps="x")):
+        assert ukr.check(bad)["errors"], bad
+
+
+def test_shared_authors_are_flagged():
+    team = [source("a", authors=["José Afonso", "A. B. Silva"]), source("b", authors=["josé afonso"])]
+    data = ledger(team, [("a", "supports"), ("b", "supports")])
+    result = ukr.check(data)
+    assert result["claims"]["c1"]["status"] == "corroborated"
+    assert result["shared"] == [dict(claim="c1", authors=["josé afonso"])]
+    assert "autores em comum" in ukr.report({**data, "language": "pt"}, result)
+    assert not ukr.check(ledger([source("a", authors=["X"]), source("b")], [("a", "supports"), ("b", "supports")]))["shared"]
+
+
+def run(args, **env):
+    return subprocess.run([sys.executable, str(ROOT / "scripts" / "ukr.py"), *args], capture_output=True,
+                          env={**os.environ, **env})
+
+
+def test_report_survives_a_cp1252_console():
+    done = run(["report", str(ROOT / "evaluations" / "ledger-shader-stutter.json")], PYTHONIOENCODING="cp1252")
+    assert done.returncode == 0, done.stderr
+    assert "✗" in done.stdout.decode("utf-8")
+
+
+def test_out_writes_utf8_and_bad_ledger_exits_cleanly(tmp_path):
+    target = tmp_path / "relatório.md"
+    assert run(["report", str(ROOT / "evaluations" / "ledger-shader-stutter.json"), "--out", str(target)]).returncode == 0
+    assert "Relatório de pesquisa" in target.read_text(encoding="utf-8")
+    broken = tmp_path / "ruim.json"
+    broken.write_text('{"claims": "x"}', encoding="utf-8")
+    done = run(["report", str(broken)])
+    assert done.returncode == 1 and b"Traceback" not in done.stderr
