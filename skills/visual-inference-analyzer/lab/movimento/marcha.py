@@ -17,6 +17,7 @@ import clipe as cl
 # % do ciclo (0 = calcanhar toca o chão): graus. Quadril > 0 = coxa à frente
 QUADRIL = ((0, 30), (10, 25), (30, 3), (50, -10), (60, 0), (70, 17), (85, 32))
 JOELHO = ((0, 5), (15, 18), (40, 5), (50, 13), (60, 36), (72, 60), (87, 24), (96, 4))
+PE = ((0, 20), (8, 0), (35, 0), (50, -25), (61, -62), (73, -40), (86, 0), (96, 20))     # sola contra o chão: > 0 ponta para cima
 PASSOS_MIN, PASSO_M = 113.0, 0.73         # cadência e passo que as curvas acima representam
 RAZAO = PASSO_M / PASSOS_MIN              # metros por (passo/min): quase constante na mesma pessoa andando à vontade
 TRONCO_M, LENTE = 0.49, 0.72              # ombro ao quadril em quem tem 1,70 m; distância focal ÷ lado maior do vídeo (26 mm equivalentes)
@@ -43,6 +44,12 @@ def na_frente(px):
 
 
 CAMERA_M = 1.3                             # altura da câmera suposta, quando a vista é de frente ou de costas
+
+
+def pe_sozinho(quadril, joelho):
+    """Inclinação da sola quando ninguém mexe no tornozelo: a mesma regra de corpo3d.tornozelo."""
+    canela = np.asarray(quadril) - joelho
+    return canela - np.clip(canela, -20.0, 45.0)
 
 
 def _modelo(fase, vista="de lado", camera=0.35):
@@ -128,7 +135,11 @@ def medir_andar(px, fps, tamanho, longe=False):
     fase = (m["fase0"] + np.arange(len(px)) / fps / m["periodo_s"] + (0 if perto == "d" else 0.5)) % 1
     f, sai, ruido = np.arange(0, 1, 0.05), {}, {}
     ondas = lambda x, n: np.column_stack([np.ones_like(x)] + [g(2 * np.pi * k * x) for k in range(1, n + 1) for g in (np.cos, np.sin)])
-    for nome, y in (("quadril", coxa), ("joelho", coxa - canela)):
+    # a sola vai do calcanhar à ponta; o zero é ela mesma no meio do apoio, quando está toda no chão
+    sola = np.degrees(np.arctan2(px[:, 29 + i, 1] - px[:, 31 + i, 1], rumo * (px[:, 31 + i, 0] - px[:, 29 + i, 0])))
+    plano = (fase > 0.12) & (fase < 0.35)
+    sola = sola - np.median(sola[plano]) if plano.sum() >= 3 else None
+    for nome, y in (("quadril", coxa), ("joelho", coxa - canela), *((("pe", sola),) if sola is not None else ())):
         A, peso = ondas(fase, 5), np.ones(len(y))
         for _ in range(6):                                                   # quadro em que o ponto pulou perde peso
             x = np.linalg.solve(A.T @ (peso[:, None] * A) + 1e-3 * len(y) * np.diag([0] + [k ** 2 / 100 for k in range(1, 6) for _ in "cs"]), A.T @ (peso * y))
@@ -147,7 +158,7 @@ def juntar_andar(medidas):
     if len({m["formato"] for m in medidas}) != 1:
         raise SystemExit("andar: arquivos de formatos diferentes")
     sai = dict(medidas[0])
-    for nome in ("quadril", "joelho"):
+    for nome in ("quadril", "joelho", *(("pe",) if all("pe" in m for m in medidas) else ())):
         y = np.array([[v for _, v in m[nome]] for m in medidas])
         sai[nome] = [[p, round(float(v), 1)] for (p, _), v in zip(medidas[0][nome], y.mean(0))]
     sai["passo_m"] = round(float(np.mean([m["passo_m"] for m in medidas])), 2)
@@ -172,6 +183,9 @@ def aplicar(v, m, fps, andar=None):
         meio = float(np.mean(curva(quadril, np.arange(100) / 100)))
         v[:, cl.COLUNA[f"perna_{l}", "frente"]] = meio * k + k * (curva(quadril, f) - meio)
         v[:, cl.COLUNA[f"joelho_{l}", "dobra"]] = np.maximum(curva(joelho, f), 0) * (0.5 + 0.5 * k)
+        sola = dela[l].get("pe", PE) if andar else PE
+        h, j = (v[:, cl.COLUNA[c]] for c in ((f"perna_{l}", "frente"), (f"joelho_{l}", "dobra")))
+        v[:, cl.COLUNA[f"pe_{l}", "ponta"]] = np.clip((0.4 + 0.6 * k) * curva(sola, f) - pe_sozinho(h, j), *cl.LIMITES["pe"]["ponta"])
         for a in ("abre", "gira"):                                            # de frente isto se vê; fica o do vídeo, sem os extremos
             i = cl.COLUNA[f"perna_{l}", a]
             v[:, i] = np.clip(0.5 * (v[:, i] - np.median(v[:, i])), -4, 4) + np.clip(np.median(v[:, i]), -4, 8 if a == "abre" else 4)

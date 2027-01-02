@@ -74,6 +74,8 @@ python via_mov.py andar ida.json volta.json --saida pessoa.json           # junt
 
 - Câmera parada na altura do quadril, corpo inteiro no quadro, passada e meia ou mais, nada na frente das pernas.
 - Não use para mancar, arrastar, correr ou zumbi: apagaria o jeito próprio. Sem ritmo de andar, o comando recusa.
+- O tornozelo entra junto (`pe_d`, `pe_e`: `ponta` > 0 ergue a ponta, < 0 ergue o calcanhar). Só aparece no manequim humano. O rastreio
+  enxerga menos calcanhar do que há: no empurrão, a olho, o pé real ergue uns 20° a mais.
 - O braço que o corpo tapa é completado com o outro, meia passada depois. Os avisos do clipe dizem tudo o que não veio do vídeo.
 
 ### Acabamento de uma animação pronta: `acabar`
@@ -108,7 +110,7 @@ Saem `inteiro.glb`, `corpo.glb`, `rosto.glb`, `maos.glb` e `previa.mp4`.
 - Em `inteiro.glb` as três partes continuam sendo objetos separados. O rosto leva 16 formas (shape keys), uma por expressão.
 - Trocar só a mão ou só o rosto: rode de novo com outro clipe naquela parte.
 - O gesto mais comprido manda na duração; o andar dá voltas inteiras até ele acabar.
-- O programa completa o que o vídeo não deu: tornozelo, clavícula, e mão sem clipe fica relaxada. Não diga que veio do vídeo.
+- O programa completa o que o vídeo não deu: clavícula, tornozelo (menos em clipe feito com `--marcha`), e mão sem clipe fica relaxada. Não diga que veio do vídeo.
 - Precisa de `obter_modelos.py`. Conferido no validador oficial do glTF e no Blender 5.3.
 
 ### Sem escrever ângulo nenhum: `pedir` e `mudar`

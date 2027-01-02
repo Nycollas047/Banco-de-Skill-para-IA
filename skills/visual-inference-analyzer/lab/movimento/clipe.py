@@ -32,6 +32,7 @@ LIMITES = {
     "braco": {"frente": (-65, 185), "abre": (-45, 175), "gira": (-100, 100)},
     "perna": {"frente": (-45, 120), "abre": (-25, 60), "gira": (-45, 50)},
     "cotovelo": {"dobra": (0, 150)}, "joelho": {"dobra": (0, 145)},
+    "pe": {"ponta": (-80, 45)},                # graus somados à sola nivelada: > 0 ponta para cima, < 0 calcanhar para cima. Só no manequim humano
     "boca": {"abre": (0, 1), "sorri": (-1, 1), "bico": (0, 1), "estica": (0, 1), "dentes": (0, 1)},
     "olhos": {"fecha": (0, 1), "arregala": (0, 1), "lado": (-1, 1), "alto": (-1, 1)}, "olho": {"fecha": (0, 1)},
     "sobrancelha": {"sobe": (-1, 1), "dentro": (0, 1)}, "nariz": {"franze": (0, 1)},
@@ -40,7 +41,7 @@ LIMITES = {
     "quadril": {"sobe": (-0.1, 2.0), "lado": (-1.5, 1.5), "frente": (-1.5, 1.5)}}
 JUNTAS = ("quadril", "coluna", "cabeca", "braco_d", "cotovelo_d", "braco_e", "cotovelo_e", "perna_d", "joelho_d",
           "perna_e", "joelho_e", "boca", "olhos", "olho_d", "olho_e", "sobrancelha_d", "sobrancelha_e", "nariz",
-          "punho_d", "mao_d", "punho_e", "mao_e")
+          "punho_d", "mao_d", "punho_e", "mao_e", "pe_d", "pe_e")
 ROSTO = {"boca", "olhos", "olho", "sobrancelha", "nariz"}
 MAOS = {"mao", "punho"}
 SEM_GRAUS = ROSTO | {"quadril", "mao"}                                  # de 0 a 1 (ou -1 a 1), não em graus
@@ -111,7 +112,7 @@ def de_rotacoes(rot):
 # ---------------------------------------------------------------- limpeza
 
 CORTE_HZ = {"coluna": 3.0, "cabeca": 3.0, "braco": 5.0, "cotovelo": 5.0, "perna": 4.0, "joelho": 4.5, "boca": 8.0,
-            "olhos": 10.0, "olho": 10.0, "sobrancelha": 6.0, "nariz": 6.0, "quadril": 3.0, "mao": 6.0, "punho": 5.0}
+            "olhos": 10.0, "olho": 10.0, "sobrancelha": 6.0, "nariz": 6.0, "quadril": 3.0, "mao": 6.0, "punho": 5.0, "pe": 6.0}
 
 
 def alisar_rotacoes(R, peso, corte_hz, fps):

@@ -1073,3 +1073,10 @@ aprovação e fazer O-1 a O-3; nas mãos, usar o detector de palma no lugar da b
 - De lado o 3D inventava giro do peito de 26 a 35°; agora tem teto de 8°, avisado.
 - `acabar`: andar do Mixamo (Xbot) 5,4 → 0 cm e soldado 3,2 → 0. Só `pe` corrige; o resto é estilo e ninguém avaliou ainda.
 - De costas a fase pode errar até 10% do ciclo. Falta: tornozelo; correr; mancar; animação com deslocamento dentro dela (root motion) só tem teste indireto.
+
+## Tornozelo (01/01/2027, medido nos mesmos dois vídeos)
+
+- Junta nova `pe`: inclinação da sola somada à regra automática. Entra com `--marcha` e `andar`; os dedos dobram quando a ponta empurra.
+- Medido no Nyck: ponta uns 14 a 18° erguida no toque; calcanhar até 32 a 47° ao sair. A olho, quadro a quadro, o real passa disso (uns 65 a 70°):
+  o modelo de pontos encolhe o giro do pé. Falta o vídeo dos pés de perto.
+- Um teste antigo passava por sorte do sorteio e caiu quando o clipe ganhou a junta; agora usa a mediana de 11 ruídos.

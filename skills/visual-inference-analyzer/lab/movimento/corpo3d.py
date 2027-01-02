@@ -190,7 +190,11 @@ class Corpo3D:
                     R[f"{nome}_0{i + 1}_{s}"] = mao @ E @ dedos[1 + 3 * d + i] @ E.T
             for n, o in (("thigh", "coxa"), ("calf", "canela")):
                 R[f"{n}_{s}"] = bloco[f"{o}_{l}"] @ self.A[f"{n}_{s}"]
-            R[f"foot_{s}"] = R[f"ball_{s}"] = tornozelo(bloco[f"canela_{l}"])
+            R[f"foot_{s}"] = tornozelo(bloco[f"canela_{l}"]) @ malha.girar_em((1.0, 0, 0), -np.radians(curvas[cl.COLUNA[f"pe_{l}", "ponta"]]))
+            z = R[f"foot_{s}"] @ (0, 0, 1.0)                              # calcanhar no alto com a ponta empurrando o chão: os dedos dobram e ficam planos
+            sobe = -np.degrees(np.arctan2(z[1], np.hypot(z[0], z[2])))
+            empurra = np.clip((65 - curvas[cl.COLUNA[f"joelho_{l}", "dobra"]]) / 20, 0, 1) if curvas[cl.COLUNA[f"pe_{l}", "ponta"]] < -2 else 0
+            R[f"ball_{s}"] = R[f"foot_{s}"] @ malha.girar_em((1.0, 0, 0), -np.radians(np.clip(sobe, 0, 50) * empurra))
         return np.array([R[n] for n in OSSOS])
 
     def posar(self, curvas):

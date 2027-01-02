@@ -25,4 +25,4 @@
 ## Curvas de andar (`marcha.py`)
 
 Valores médios arredondados por nós a partir de descrições públicas de marcha normal (quadril de cerca de +30° a -10°; joelho com 15 a 20° no apoio e
-60° no balanço; apoio em 60% do ciclo): PMC555760, tabela 3, e os resumos de marcha normal da Universidade do Missouri. São números, não gráficos copiados.
+60° no balanço; apoio em 60% do ciclo; sola uns 20° erguida no toque e uns 60° com o calcanhar no alto ao sair): PMC555760, tabela 3, e os resumos de marcha normal da Universidade do Missouri. São números, não gráficos copiados.
