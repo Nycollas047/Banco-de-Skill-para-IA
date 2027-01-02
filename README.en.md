@@ -26,6 +26,7 @@ Then follow [**Install and use**](docs/installation.en.md).
 | [`skill-pointer`](skills/skill-pointer/SKILL.md) | Know which skill to use in each phase and when to stop | "Which skills should I use for this project?" | Tested inventory. On 24 scenarios two models chose correctly with and without it ([results](skills/skill-pointer/evaluations/how-to-measure.md)) |
 | [`multi-screen-design`](skills/multi-screen-design/README.md) | Build for handhelds, TV, ultrawide, round screens and different panels | "Is my 1080p HUD readable on Steam Deck?" | 11 tests of the math and data. Not tested on real devices |
 | [`polyglot-ideation`](skills/polyglot-ideation/README.md) | Brainstorm a project in several languages and pick what to apply | "Think in other languages: how should I test this shader?" | 4 tests of the idea ledger. Quality gain not measured |
+| [`realtime-3d-pipeline`](skills/realtime-3d-pipeline/SKILL.md) (Portuguese) | Plan and optimize real-time 3D within a hardware budget: 34 techniques in order | "My game stutters on a 4 GB GPU. What do I do first?" | Format only. Not applied or measured on a real project |
 
 ```
 skill-pointer (chooses)
@@ -35,7 +36,8 @@ skill-pointer (chooses)
  ├─▶ intelligent-file-architect             files and folders
  ├─▶ universal-development-resource-scout   libraries and resources
  ├─▶ multi-screen-design                    screens, scaling and layout
- └─▶ polyglot-ideation                      ideas across languages
+ ├─▶ polyglot-ideation                      ideas across languages
+ └─▶ realtime-3d-pipeline                   real-time 3D
 ```
 
 ## Open for contributions: motion extractor

@@ -7,7 +7,8 @@
   "lexical-text-decomposer",
   "skill-pointer",
   "multi-screen-design",
-  "polyglot-ideation"
+  "polyglot-ideation",
+  "realtime-3d-pipeline"
  ],
  "cases": [
   {
@@ -277,6 +278,28 @@
    ],
    "optional": [],
    "why": "Cita telas, mas o pedido é comparar imagens."
+  },
+  {
+   "id": "c29",
+   "kind": "direto",
+   "request": "Meu jogo 3D em Vulkan engasga numa GPU de 4 GB quando ando pelo mapa. Que técnicas aplico e em que ordem?",
+   "expected": [
+    "realtime-3d-pipeline"
+   ],
+   "optional": [
+    "eco-code-ai"
+   ],
+   "why": "Arquitetura e ordem de otimização de 3D em tempo real."
+  },
+  {
+   "id": "c30",
+   "kind": "armadilha",
+   "request": "Compare estas duas capturas do meu jogo 3D e diga se a sombra piorou.",
+   "expected": [
+    "visual-inference-analyzer"
+   ],
+   "optional": [],
+   "why": "Fala de 3D, mas o pedido é comparar imagens."
   }
  ]
 }
