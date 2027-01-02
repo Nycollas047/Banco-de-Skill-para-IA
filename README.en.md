@@ -27,6 +27,7 @@ Then follow [**Install and use**](docs/installation.en.md).
 | [`multi-screen-design`](skills/multi-screen-design/README.md) | Build for handhelds, TV, ultrawide, round screens and different panels | "Is my 1080p HUD readable on Steam Deck?" | 11 tests of the math and data. Not tested on real devices |
 | [`polyglot-ideation`](skills/polyglot-ideation/README.md) | Brainstorm a project in several languages and pick what to apply | "Think in other languages: how should I test this shader?" | 4 tests of the idea ledger. Quality gain not measured |
 | [`realtime-3d-pipeline`](skills/realtime-3d-pipeline/SKILL.md) (Portuguese) | Plan and optimize real-time 3D within a hardware budget: 34 techniques in order | "My game stutters on a 4 GB GPU. What do I do first?" | Format only. Not applied or measured on a real project |
+| [`universal-knowledge-researcher`](skills/universal-knowledge-researcher/SKILL.md) | Research a problem with sources, cross-check evidence and name what is unknown | "Find out why my Vulkan game stutters and show the sources" | 17 tests, on Linux and Windows; 8 scenarios run by the author |
 
 ```
 skill-pointer (chooses)
@@ -37,7 +38,8 @@ skill-pointer (chooses)
  ├─▶ universal-development-resource-scout   libraries and resources
  ├─▶ multi-screen-design                    screens, scaling and layout
  ├─▶ polyglot-ideation                      ideas across languages
- └─▶ realtime-3d-pipeline                   real-time 3D
+ ├─▶ realtime-3d-pipeline                   real-time 3D
+ └─▶ universal-knowledge-researcher         sourced, evidence-based research
 ```
 
 ## Open for contributions: motion extractor

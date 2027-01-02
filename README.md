@@ -27,6 +27,7 @@ Depois siga o guia [**Instalar e usar**](docs/instalacao.md).
 | [`multi-screen-design`](skills/multi-screen-design/README.md) | Desenvolver para portáteis, TV, ultrawide, telas redondas e painéis diferentes | "Meu HUD feito em 1080p fica legível no Steam Deck?" | 11 testes das contas e dos dados. Sem teste em aparelho real |
 | [`polyglot-ideation`](skills/polyglot-ideation/README.md) | Ter ideias para um projeto pensando em vários idiomas, e escolher quais aplicar | "Pense em outros idiomas: como testar este shader?" | 4 testes do registro de ideias. Ganho de qualidade não medido |
 | [`realtime-3d-pipeline`](skills/realtime-3d-pipeline/SKILL.md) | Planejar e otimizar 3D em tempo real com orçamento de hardware: 34 técnicas em ordem | "Meu jogo engasga numa GPU de 4 GB. O que faço primeiro?" | Só o formato. Não aplicada nem medida em projeto real |
+| [`universal-knowledge-researcher`](skills/universal-knowledge-researcher/README.md) | Investigar um problema com fontes, cruzar evidências e apontar o que falta saber | "Pesquise por que meu jogo em Vulkan engasga e mostre as fontes" | 17 testes, em Linux e Windows; 8 cenários rodados pelo próprio autor |
 
 ```
 skill-pointer (escolhe)
@@ -37,7 +38,8 @@ skill-pointer (escolhe)
  ├─▶ universal-development-resource-scout   bibliotecas e recursos
  ├─▶ multi-screen-design                    telas, escala e layout
  ├─▶ polyglot-ideation                      ideias em vários idiomas
- └─▶ realtime-3d-pipeline                   3D em tempo real
+ ├─▶ realtime-3d-pipeline                   3D em tempo real
+ └─▶ universal-knowledge-researcher         pesquisa com fontes e evidências
 ```
 
 ## Aberto para contribuir: extrator de movimento

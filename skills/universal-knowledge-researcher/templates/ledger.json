@@ -1,0 +1,60 @@
+{
+ "language": "pt",
+ "question": "",
+ "date": "AAAA-MM-DD",
+ "constraints": [],
+ "disciplines": [],
+ "methodology": "",
+ "queries": [],
+ "summary": "",
+ "questions": [
+  {
+   "id": "q1",
+   "discipline": "",
+   "text": ""
+  }
+ ],
+ "sources": [
+  {
+   "id": "s1",
+   "title": "",
+   "url": "https://",
+   "publisher": "",
+   "authors": null,
+   "published": null,
+   "accessed": "AAAA-MM-DD",
+   "doi": null,
+   "level": "A",
+   "type": "official-documentation",
+   "read": "partial",
+   "note": "",
+   "scores": {
+    "authority": null,
+    "evidence": null,
+    "editorial": null,
+    "recency": null,
+    "independence": null,
+    "reproducibility": null
+   }
+  }
+ ],
+ "claims": [
+  {
+   "id": "c1",
+   "question": "q1",
+   "type": "fact",
+   "text": "",
+   "evidence": [
+    {
+     "source": "s1",
+     "stance": "supports"
+    }
+   ]
+  }
+ ],
+ "gaps": [],
+ "cross_domain": "",
+ "limitations": [],
+ "recommendations": [],
+ "validation": ""
+}
