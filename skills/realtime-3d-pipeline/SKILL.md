@@ -55,6 +55,18 @@ Com outro hardware declarado, o teto de VRAM é o dele, não 4 GB.
 - **Memória:** *soft cap* em **75–80%** e *hard cap* em **90–95%** de RAM/VRAM. São pontos de partida de projeto, não norma; em Vulkan, o orçamento real de cada *heap* pode ser lido com `VK_EXT_memory_budget`, quando o driver oferecer.
 - **Cadência:** *p95/p99 frame time* estável antes de ligar interpolação de quadros.
 - **Proibição:** nunca recomendar *frame generation* (34) para mascarar *stutter* ou falta de *VRAM*.
+- **FPS base:** é o FPS renderizado, medido com *frame generation* desligado e depois do *upscaling*, nunca o FPS exibido. Estabilidade sozinha não basta: 20 FPS cravados reprovam.
+
+| FPS base | Decisão |
+| :--- | :--- |
+| Abaixo de 30 | Bloquear |
+| 30 a 59 | Não recomendar. Exceção: FSR Frame Generation 4.0.2, que a AMD diz ter projetado para 30 ou mais; avisar de artefatos e latência e testar na cena |
+| 60 ou mais | Pode seguir, se o resto do Gate 1 passar |
+
+Fontes, conferidas em 2027-01-02:
+- AMD, [página do FSR Frame Generation](https://gpuopen.com/amd-fsr-framegeneration/): melhor a partir de 60 FPS; abaixo de 30, evitar.
+- AMD, [manual da *swapchain*](https://gpuopen.com/manuals/fsr_sdk/techniques/frame-interpolation-swap-chain/): 4.0.2 projetada para 30 ou mais; 3.1.x, para 60.
+- NVIDIA (DLSS) e outros fornecedores: não encontramos mínimo oficial (no caso da NVIDIA, nos guias em texto do Streamline). Usar 60 e dizer que é escolha desta skill, não regra do fornecedor.
 
 | # | Técnica do Gate 1 | Pré-condição | Risco / Cuidado |
 | :--- | :--- | :--- | :--- |
@@ -123,7 +135,7 @@ Com outro hardware declarado, o teto de VRAM é o dele, não 4 GB.
 | :--- | :--- | :--- | :--- |
 | 32 | Motion vectors & disocclusion | Deltas de câmera/malha consistentes | Halos e rasgos em bordas |
 | 33 | HUD / UI decoupling | Interface fora do passe interpolado | Texto tremendo ou fantasma |
-| 34 | Frame generation | **Gate 1 aprovado** + margem de VRAM/latência | *Input lag* e estranheza em cortes |
+| 34 | Frame generation | **Gate 1 aprovado** (inclui FPS base) + margem de VRAM/latência | *Input lag* e estranheza em cortes |
 
 ## 6. Protocolo de Resposta do Modelo
 1. **Declarar perfil ativo:** hardware do usuário ou `DEFAULT_4C_4VRAM_SATA`.
