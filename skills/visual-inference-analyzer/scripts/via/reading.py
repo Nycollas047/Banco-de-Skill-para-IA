@@ -73,6 +73,7 @@ READING: dict[str, tuple[str, str]] = {
     "look.focus_y_pct": ("vertical place of the strongest contrast", "where people look, or where the character is"),
     "look.warm_pool_pct": ("bright warm areas", "identified fire or lamps"),
     "look_change.grade_share_pct": ("part of the change a global color grade reproduces in this scene", "a grade that works in other scenes"),
+    "look_change.grade_saturation": ("saturation of the fitted grade; 1 means none was needed or none was clear", "the slider value used by the game or the artist"),
     "look_change.light_share_pct": ("ceiling for smooth light by area", "what lights placed by hand will reach"),
     "look_change.remaining_share_pct": ("what neither layer explains, compression included", "the part made by materials or by AI"),
     "integrity.resampled": ("a periodic trace left by interpolation", "which upscaler or filter was used"),

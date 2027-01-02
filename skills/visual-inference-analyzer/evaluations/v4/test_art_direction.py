@@ -55,6 +55,25 @@ def test_pure_color_change_is_explained_by_the_grade_and_the_lut():
     assert (np.diff(cube, axis=2)[..., 0] >= -1e-9).all()  # tones never reverse
 
 
+@pytest.mark.parametrize("saturation", [0.6, 1.4])
+def test_a_saturation_change_belongs_to_the_grade_and_reaches_the_lut(saturation):
+    a = _scene() * 0.7 + 0.1
+    gray = (a @ np.array([0.2126, 0.7152, 0.0722]))[..., None]
+    change, layers = look.decompose_change(_u8(a), _u8(gray + saturation * (a - gray)))
+    assert change["grade_saturation"] == pytest.approx(saturation, abs=0.04)
+    assert change["grade_share_pct"] > 85
+    assert np.abs(look.apply_lut(layers["reference"], look.build_lut(layers)) - layers["candidate"]).mean() < 0.01
+
+
+def test_moved_pixels_noise_or_new_light_do_not_invent_a_saturation():
+    a = _scene()
+    curve = a ** np.array([1.3, 1.1, 1.0])
+    noisy = curve + np.random.default_rng(5).normal(0, 0.05, a.shape)
+    lit = a * np.linspace(0.5, 1.3, a.shape[1])[None, :, None]
+    for b in (curve, np.roll(curve, (3, 4), (0, 1)), noisy, lit):
+        assert look.decompose_change(_u8(a), _u8(b))[0]["grade_saturation"] == 1.0
+
+
 def test_light_by_area_is_not_credited_to_the_grade():
     a = _scene() * 0.7
     gain = np.linspace(0.4, 1.4, a.shape[1])[None, :, None]

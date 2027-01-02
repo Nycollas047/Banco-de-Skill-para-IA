@@ -20,6 +20,8 @@ _FLOOR = 0.002  # linear luminance floor, keeps stops finite in pure black
 _LIGHT_SIGMA = 0.055  # of the short side: smooth light, not objects
 _MIN_SIDE = 96
 _WARM_POOL_B = 18.0
+_SATURATION = (0.25, 3.0)  # range searched
+_SATURATION_GAIN = 0.25  # share of the error left by the curves that a saturation must clear to be kept
 GRADE_NODES = 33
 _TILE = 16
 BANDS = {"fine": (0.7, 1.5), "medium": (2.5, 6.0), "broad": (12.0, 24.0)}
@@ -207,6 +209,37 @@ def measure_subject(rgb: np.ndarray, box_pct: tuple[float, float, float, float])
     }
 
 
+def _saturate(rgb: np.ndarray, saturation: float) -> np.ndarray:
+    gray = (rgb @ np.array([0.2126, 0.7152, 0.0722]))[..., None]
+    return np.clip(gray + saturation * (rgb - gray), 0.0, 1.0)
+
+
+def _fit_color(reference: np.ndarray, candidate: np.ndarray) -> tuple[np.ndarray, float]:
+    """The curves plus one saturation, which curves per channel cannot express.
+
+    Pixels that do not match (motion, new light) favour a grayer fit by themselves, so the saturation is kept
+    only when it clears a good part of the error the curves leave. Hue rotation is not modelled.
+    """
+    step = max(1, len(reference) // 3000)
+    ref, cand = reference[::step], candidate[::step]
+    everything = np.ones(len(ref), dtype=bool)
+
+    def miss(saturation: float) -> float:
+        curves = _fit_grade(ref, _saturate(cand, 1.0 / saturation))
+        return _color_error(_apply_grade(ref, curves, saturation), cand, everything)
+
+    grid = np.geomspace(*_SATURATION, 11)
+    at = int(np.argmin([miss(s) for s in grid]))
+    low, high = grid[max(at - 1, 0)], grid[min(at + 1, len(grid) - 1)]
+    for _ in range(8):
+        a, b = low + 0.382 * (high - low), low + 0.618 * (high - low)
+        low, high = (low, b) if miss(a) < miss(b) else (a, high)
+    best = float(0.5 * (low + high))
+    if miss(best) > (1.0 - _SATURATION_GAIN) * miss(1.0):
+        best = 1.0
+    return _fit_grade(reference, _saturate(candidate, 1.0 / best) if best != 1.0 else candidate), best
+
+
 def _fit_grade(reference: np.ndarray, candidate: np.ndarray) -> np.ndarray:
     """One rising curve per channel that gives A the tonal distribution of B; black and white stay put.
 
@@ -223,9 +256,10 @@ def _fit_grade(reference: np.ndarray, candidate: np.ndarray) -> np.ndarray:
     return np.stack(curves)
 
 
-def _apply_grade(rgb: np.ndarray, grade: np.ndarray) -> np.ndarray:
+def _apply_grade(rgb: np.ndarray, grade: np.ndarray, saturation: float = 1.0) -> np.ndarray:
     nodes = np.linspace(0.0, 1.0, grade.shape[1])
-    return np.stack([np.interp(rgb[..., c], nodes, grade[c]) for c in range(3)], axis=-1).astype(np.float32)
+    out = np.stack([np.interp(rgb[..., c], nodes, grade[c]) for c in range(3)], axis=-1)
+    return (out if saturation == 1.0 else _saturate(out, saturation)).astype(np.float32)
 
 
 def _color_error(a: np.ndarray, b: np.ndarray, valid: np.ndarray) -> float:
@@ -256,9 +290,9 @@ def decompose_change(
         train = valid & side
         if train.sum() < 500:
             return {"measurable": False, "reason": "too few pixels outside the excluded areas"}, None
-        held_out[~side] = _apply_grade(ref[~side], _fit_grade(ref[train], cand[train]))
-    grade = _fit_grade(ref[valid], cand[valid])
-    graded = _apply_grade(ref, grade)
+        held_out[~side] = _apply_grade(ref[~side], *_fit_color(ref[train], cand[train]))
+    grade, saturation = _fit_color(ref[valid], cand[valid])
+    graded = _apply_grade(ref, grade, saturation)
 
     sigma = _LIGHT_SIGMA * min(valid.shape)
     offset = 0.02
@@ -279,6 +313,7 @@ def decompose_change(
         "change_e76": round(start, 3),
         "after_grade_e76": round(after_grade, 3),
         "after_light_e76": round(after_light, 3),
+        "grade_saturation": round(saturation, 3),
         "grade_share_pct": round(100.0 * max(0.0, start - after_grade) / start, 1),
         "light_share_pct": round(100.0 * max(0.0, min(after_grade, start) - after_light) / start, 1),
         "remaining_share_pct": round(100.0 * min(1.0, after_light / start), 1),
@@ -290,14 +325,14 @@ def decompose_change(
         "zone_stops": _zone(total, valid),
         "contrast_ratio": {k: round(bands_cand[k] / max(bands_ref[k], 1e-4), 3) for k in BANDS},
     }
-    return result, {"reference": ref, "graded": graded, "relit": relight(graded), "candidate": cand, "grade": grade, "valid": valid}
+    return result, {"reference": ref, "graded": graded, "relit": relight(graded), "candidate": cand, "grade": grade, "saturation": saturation, "valid": valid}
 
 
 def build_lut(layers: dict[str, np.ndarray]) -> np.ndarray:
     """The grade as an RGB cube, blue slowest."""
     axis = np.linspace(0.0, 1.0, GRADE_NODES)
     blue, green, red = np.meshgrid(axis, axis, axis, indexing="ij")
-    return _apply_grade(np.stack([red, green, blue], axis=-1), layers["grade"])
+    return _apply_grade(np.stack([red, green, blue], axis=-1), layers["grade"], float(layers["saturation"]))
 
 
 def apply_lut(rgb: np.ndarray, cube: np.ndarray) -> np.ndarray:

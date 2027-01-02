@@ -711,6 +711,17 @@ só em menus, diálogos e caixas de texto). Limiares não validados com pessoas.
   anterior). Desfoque isolado cerca de 40% mais rápido; a análise completa de um par sintético, cerca de 5%
   (20 execuções intercaladas em 720p e 1080p). Medido numa máquina só; não medido com capturas reais.
 
+## Sem número de versão — flash vermelho, execuções e saturação (2027-01-02)
+
+| Problema | Correção |
+|---|---|
+| Clarão de vermelho usava (R-G-B)x320 > 20, critério antigo | R/(R+G+B) >= 0,8 e distância > 0,2 em u'v'; testes próprios, que não havia |
+| `--fps-compare` dizia "fora da faixa" com 2 execuções de um lado | estado `few_runs`; com 3 ou mais, `luck_pct` mostra a chance de sair por sorte |
+| O ajuste de cor e o `--export-lut` ignoravam saturação | `look_change.grade_saturation`, aceita só quando reduz bem o erro |
+
+Medido em 14 capturas de jogos com mudanças conhecidas: saturação 1,4, 0,6 e 0,7 recuperadas com erro de até 0,04;
+em captura deslocada, com ruído ou com luz nova ficou em 1. Não validado com grade real de jogo nem com pessoas.
+
 ## Versão 5.16.0 — paralaxe e câmera em ângulo estranho (2027-01-01)
 
 - `perspective.py --layers`: velocidade de cada camada do fundo, ou o horizonte de um chão em perspectiva visto por câmera que corre de lado. Experimental.

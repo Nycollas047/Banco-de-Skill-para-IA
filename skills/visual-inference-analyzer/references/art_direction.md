@@ -31,11 +31,16 @@ Feitas numa cópia com lado maior de até 512 px. "Stop" é razão log2 de lumin
 | `look.contrast_fine/medium/broad` | variação em três tamanhos, dividida pelo brilho médio | qualidade da textura |
 | `look.focus_x_pct`, `focus_y_pct` | lugar de maior contraste | onde as pessoas olham |
 | `look_change.grade_share_pct` | parte da mudança que uma correção de cor reproduz | que ela serve em outra cena |
+| `look_change.grade_saturation` | saturação ajustada junto com as curvas; vai para o LUT | valor do controle usado no jogo |
 | `look_change.light_share_pct` | teto da luz suave por área, lida da própria B | o que uma luz colocada à mão alcança |
 | `look_change.remaining_share_pct` | o que sobra, com compressão e movimento | "a parte feita por IA" |
 
 As partes vêm da redução da diferença média de cor (CIE76), nesta ordem: cor, depois luz. A cor é ajustada em
 metade dos blocos e avaliada na outra metade.
+
+O ajuste de cor é uma curva por canal mais uma saturação. A saturação só entra quando tira 25% ou mais do erro que
+as curvas deixam; senão fica em 1, porque câmera deslocada ou luz nova puxam o ajuste para o cinza. Giro de matiz
+não é modelado e aparece em "o que sobra".
 
 ## Quando A e B não são comparados
 
