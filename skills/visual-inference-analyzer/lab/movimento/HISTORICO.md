@@ -1062,3 +1062,14 @@ aprovação e fazer O-1 a O-3; nas mãos, usar o detector de palma no lugar da b
 - Garagem: escorregão por passo de 40 para 10 cm. Um ator de zumbi foi recusado, como devia.
 - Errei no caminho: conferi a velocidade com o tamanho do vídeo original em vez do reduzido, e a ponta do pé atrasava a fase de frente.
 - Falta: vídeo de lado, correr, mancar, subir degrau; tornozelo (calcanhar e ponta) ainda não entra no clipe.
+
+## Calibração de lado e acabamento (01/01/2027, dois vídeos do Nyck cruzando a tela)
+
+- Duas idas, uma de cada lado. Perna de perto contra perna de longe no mesmo vídeo: 3° no quadril e 5 a 6° no joelho.
+- Uma ida contra a outra: 7° e 8°. Andou diferente (passo comprido; depois seguindo a linha, joelho mais dobrado). Uma medida só não define a pessoa.
+- Contra a curva média: 3 a 8° no quadril, 6 a 9° no joelho. Contra captura profissional (dois andares do Mixamo): média erra 11 a 19° no joelho;
+  medida de lado, com câmera simulada, 1 a 1,5°.
+- Escorregão por passo: 43 → 8, 20 → 8 e, na garagem de frente com a medida de lado, 40 → 7 cm.
+- De lado o 3D inventava giro do peito de 26 a 35°; agora tem teto de 8°, avisado.
+- `acabar`: andar do Mixamo (Xbot) 5,4 → 0 cm e soldado 3,2 → 0. Só `pe` corrige; o resto é estilo e ninguém avaliou ainda.
+- De costas a fase pode errar até 10% do ciclo. Falta: tornozelo; correr; mancar; animação com deslocamento dentro dela (root motion) só tem teste indireto.

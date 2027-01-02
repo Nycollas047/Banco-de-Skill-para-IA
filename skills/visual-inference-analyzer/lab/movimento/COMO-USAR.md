@@ -58,15 +58,42 @@ python via_mov.py mao3d mao_punho minha_mao --banco meu_banco --saida S   # com 
 ### Alguém andando: `--marcha`
 
 ```
-python via_mov.py extrair VIDEO --de 1 --ate 3 --nome andar_meu --serve andar --descricao "..." --ciclo --marcha --banco meu_banco
+python via_mov.py extrair VIDEO --de 1 --ate 4 --nome meu_andar --serve andar --descricao "..." --ciclo --marcha --banco meu_banco
 ```
 
-De frente ou de costas, a captura erra a profundidade e a perna sai dura. `--marcha` mede no vídeo o ritmo, que pé está na frente e o avanço,
-e **completa** quadril e joelho com curvas de andar comum, com o pé preso ao chão.
+| Como foi filmado | De onde vêm as pernas |
+| --- | --- |
+| **De lado**, cruzando a tela (o melhor) | medidas no próprio vídeo, cada perna por si, média das passadas |
+| De frente ou de costas | completadas: o vídeo dá o ritmo, o pé da frente e o avanço; as curvas são de andar comum |
+| De frente, com a mesma pessoa já filmada de lado | completadas com as curvas **dela**: `--andar pessoa.json` no lugar de `--marcha` |
 
-- Câmera parada, a pessoa inteira no quadro, e pelo menos uma passada e meia (uns 2 s).
+```
+python via_mov.py andar lado.mp4 --de 1 --ate 4 --saida ida.json          # mede uma ida; faça outra para o outro lado
+python via_mov.py andar ida.json volta.json --saida pessoa.json           # junta as duas
+```
+
+- Câmera parada na altura do quadril, corpo inteiro no quadro, passada e meia ou mais, nada na frente das pernas.
 - Não use para mancar, arrastar, correr ou zumbi: apagaria o jeito próprio. Sem ritmo de andar, o comando recusa.
-- Diga à pessoa que as pernas foram completadas; não são medida.
+- O braço que o corpo tapa é completado com o outro, meia passada depois. Os avisos do clipe dizem tudo o que não veio do vídeo.
+
+### Acabamento de uma animação pronta: `acabar`
+
+```
+python via_mov.py acabar personagem.glb --animacao walk --saida S                          # o que costuma servir
+python via_mov.py acabar personagem.glb --animacao walk --efeitos pe,contra=8 --saida S    # escolhendo
+```
+
+Funciona em `.glb` com esqueleto do Mixamo, do Unreal ou nosso, sem vídeo. Sai o mesmo arquivo com uma animação a mais; a original fica.
+
+| Efeito | O que faz |
+| --- | --- |
+| `pe` | pé apoiado não desliza (é o único que corrige defeito medido) |
+| `contra` | peito gira contra as pernas; só completa o que falta |
+| `atraso` | antebraço, mão e cabeça chegam depois |
+| `antecipa` | recuo antes do gesto e sobra depois |
+| `inclina` | tronco para a frente |
+
+Os quatro últimos são gosto: mostre o antes e o depois. Mão que segura objeto não combina com `atraso`.
 
 ### O personagem 3D inteiro, separado ou junto
 

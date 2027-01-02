@@ -382,12 +382,12 @@ def nivelar(graus, tombo=0.0):
 
 
 def de_captura(npz, nome, descricao, serve_para, ciclo=False, forca=1.0, fonte="", virar_para_frente=True,
-               inclinacao=0.0, desviar=True, maos=None, tombo=0.0, marcha=False):
+               inclinacao=0.0, desviar=True, maos=None, tombo=0.0, marcha=False, andar=None):
     """Captura do capturar.py (captura.npz) → clipe limpo.
 
     `inclinacao` = graus que a câmera aponta para baixo. Sem ela, quem foi filmado de cima sai deitado para trás.
     `tombo` = graus que ela está torta para o lado (ver `nivelar`).
-    `marcha` = quem foi filmado está andando: completa coxa e joelho no ritmo visto na imagem (marcha.py).
+    `marcha` = quem foi filmado está andando: completa coxa e joelho no ritmo visto na imagem (marcha.py), com o `andar` medido de lado, se houver.
     `desviar` = afasta os membros que a captura pôs dentro do corpo."""
     import minecraft as mc
     fps = float(npz["fps"])
@@ -435,13 +435,24 @@ def de_captura(npz, nome, descricao, serve_para, ciclo=False, forca=1.0, fonte="
     if marcha:
         import marcha as mr
         ritmo = mr.achar(npz["pontos_px"], fps, npz["tamanho"] if "tamanho" in npz.files else None)
-        limpo, novos = mr.aplicar(limpo, ritmo, fps)
-        conf.update({f"{j}_{l}": 0.0 for j in ("perna", "joelho") for l in "de"})      # foram completadas: nada aqui é medida
+        if ritmo["vista"] == "de lado" and not andar:
+            andar = mr.deste_video(npz["pontos_px"], fps, npz["tamanho"])
+        limpo, novos = mr.aplicar(limpo, ritmo, fps, andar)
+        if not (andar and "d" in andar):
+            conf.update({f"{j}_{l}": 0.0 for j in ("perna", "joelho") for l in "de"})      # foram completadas: nada aqui é medida
         avisos += novos
     if ciclo:
         limpo, inicio = fechar_ciclo(limpo, fps, quadros=int(round(ritmo["periodo_s"] * fps)) if ritmo else None)
         for (j, a), i in COLUNA.items():
             limpo[:, i] = np.clip(limpo[:, i], *LIMITES[j.split("_")[0]][a])
+    if ritmo and ciclo:                                          # de lado o corpo tapa um braço: ele faz o do outro, meia passada depois
+        for l, o in ("de", "ed"):
+            if conf[f"braco_{l}"] == 0 and conf[f"braco_{o}"] > 0:
+                for j in ("braco", "cotovelo"):
+                    for a in LIMITES[j]:
+                        limpo[:, COLUNA[f"{j}_{l}", a]] = np.roll(limpo[:, COLUNA[f"{j}_{o}", a]], len(limpo) // 2)
+                avisos = [a for a in avisos if not a.startswith((f"braco_{l}", f"cotovelo_{l}"))]
+                avisos.append(f"braco_{l} e cotovelo_{l}: tapados pelo corpo; completados com o outro braço, meia passada depois")
     if ritmo and ciclo:                                          # pé apoiado não desliza: a velocidade sai das próprias pernas
         import solido
         vel = solido.escorrega(limpo, len(limpo) / fps, 0.0)[1]

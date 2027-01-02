@@ -5,8 +5,8 @@ from pathlib import Path
 
 import numpy as np
 
-TIPOS = {"SCALAR": 1, "VEC3": 3, "VEC4": 4, "MAT4": 16}
-NUMEROS = {5121: np.uint8, 5123: np.uint16, 5126: np.float32}
+TIPOS = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
+NUMEROS = {5120: np.int8, 5122: np.int16, 5125: np.uint32, 5121: np.uint8, 5123: np.uint16, 5126: np.float32}
 
 
 def quat(R):
@@ -88,6 +88,10 @@ def ler(caminho):
         a = g["accessors"][i]
         v = g["bufferViews"][a["bufferView"]]
         k = TIPOS[a["type"]]
-        x = np.frombuffer(dados, NUMEROS[a["componentType"]], a["count"] * k, v["byteOffset"])
+        tipo, inicio, passo = np.dtype(NUMEROS[a["componentType"]]), v.get("byteOffset", 0) + a.get("byteOffset", 0), v.get("byteStride", 0)
+        if passo and passo != tipo.itemsize * k:                          # números entremeados com os de outra tabela
+            x = np.ndarray((a["count"], k), tipo, dados, inicio, (passo, tipo.itemsize)).copy()
+        else:
+            x = np.frombuffer(dados, tipo, a["count"] * k, inicio)
         return x.reshape(-1, k) if k > 1 else x
     return g, tabela

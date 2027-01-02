@@ -110,23 +110,91 @@ def passo(m):
     return RAZAO * 120 / m["periodo_s"], "suposto pela cadência"
 
 
-def aplicar(v, m, fps):
-    """Troca coxa e joelho pelas curvas de andar, no ritmo medido. Tudo o mais continua sendo o do vídeo. Devolve (curvas, avisos)."""
+def medir_andar(px, fps, tamanho, longe=False):
+    """Quadril e joelho de UMA pessoa, lidos de um vídeo de lado: {"quadril": [(%, graus)], "joelho": ..., "passo_m", ...}.
+
+    Lê a perna do lado da câmera; `longe` lê a outra, que some quando as duas se cruzam e serve de conferência. Substitui as curvas
+    médias em `aplicar`."""
+    px = np.asarray(px, float)
+    m = achar(px, fps, tamanho)
+    if m["vista"] != "de lado":
+        raise SystemExit(f"andar: a pessoa está {m['vista']}. Para medir as pernas ela tem de cruzar a tela de lado.")
+    rumo = np.sign(np.median(px[:, 0, 0] - px[:, [7, 8], 0].mean(1)))
+    perto, i = ("d", 1) if rumo > 0 else ("e", 0)                            # quem vai para a direita da tela mostra o lado direito
+    if longe:
+        perto, i = {"d": "e", "e": "d"}[perto], 1 - i
+    graus = lambda a, b: np.degrees(np.arctan2(rumo * (px[:, b + i, 0] - px[:, a + i, 0]), px[:, b + i, 1] - px[:, a + i, 1]))
+    coxa, canela = graus(23, 25), graus(25, 27)
+    fase = (m["fase0"] + np.arange(len(px)) / fps / m["periodo_s"] + (0 if perto == "d" else 0.5)) % 1
+    f, sai, ruido = np.arange(0, 1, 0.05), {}, {}
+    ondas = lambda x, n: np.column_stack([np.ones_like(x)] + [g(2 * np.pi * k * x) for k in range(1, n + 1) for g in (np.cos, np.sin)])
+    for nome, y in (("quadril", coxa), ("joelho", coxa - canela)):
+        A, peso = ondas(fase, 5), np.ones(len(y))
+        for _ in range(6):                                                   # quadro em que o ponto pulou perde peso
+            x = np.linalg.solve(A.T @ (peso[:, None] * A) + 1e-3 * len(y) * np.diag([0] + [k ** 2 / 100 for k in range(1, 6) for _ in "cs"]), A.T @ (peso * y))
+            s = np.abs(A @ x - y)
+            peso = np.minimum(1, 2 * max(np.median(s), 0.5) / np.maximum(s, 1e-6))
+        sai[nome] = [[int(round(100 * a)), round(float(b), 1)] for a, b in zip(f, ondas(f, 5) @ x)]
+        ruido[nome] = round(float(np.median(s)), 1)
+    return {"formato": "via-andar/1", **sai, "passo_m": round(passo(m)[0], 2), "origem_do_passo": passo(m)[1], "perna_vista": {"d": "direita", "e": "esquerda"}[perto],
+            "voltas": round(len(px) / fps / m["periodo_s"], 1), "periodo_s": m["periodo_s"], "espalhamento_graus": ruido}
+
+
+def juntar_andar(medidas):
+    """Várias medidas da mesma pessoa (outro lado, outra ida) → uma só, com quanto elas discordam.
+
+    A fase de cada uma foi achada pelo pé da frente, então já estão alinhadas."""
+    if len({m["formato"] for m in medidas}) != 1:
+        raise SystemExit("andar: arquivos de formatos diferentes")
+    sai = dict(medidas[0])
+    for nome in ("quadril", "joelho"):
+        y = np.array([[v for _, v in m[nome]] for m in medidas])
+        sai[nome] = [[p, round(float(v), 1)] for (p, _), v in zip(medidas[0][nome], y.mean(0))]
+    sai["passo_m"] = round(float(np.mean([m["passo_m"] for m in medidas])), 2)
+    sai["periodo_s"] = round(float(np.mean([m["periodo_s"] for m in medidas])), 3)
+    sai["voltas"] = round(sum(m["voltas"] for m in medidas), 1)
+    sai["perna_vista"] = " e ".join(dict.fromkeys(m["perna_vista"] for m in medidas))
+    sai["discordam_graus"] = {n: round(float(np.mean([np.std([v for v in c]) for c in zip(*[[v for _, v in m[n]] for m in medidas])])), 1) for n in ("quadril", "joelho")}
+    return sai
+
+
+def aplicar(v, m, fps, andar=None):
+    """Troca coxa e joelho pelas curvas de andar, no ritmo medido. Tudo o mais continua sendo o do vídeo. Devolve (curvas, avisos).
+
+    `andar` = o que `medir_andar` leu da própria pessoa, no lugar das curvas médias; {"d": ..., "e": ...} = cada perna com a sua."""
+    dela = {l: andar.get(l, andar) for l in "de"} if andar else None
+    base = float(np.mean([a["passo_m"] for a in dela.values()])) if andar else PASSO_M
     v, fase = np.array(v, float), m["fase0"] + np.arange(len(v)) / fps / m["periodo_s"]
     metros, origem = passo(m)
-    k = float(np.clip(metros / PASSO_M, 0.45, 1.3))
-    meio = float(np.mean(curva(QUADRIL, np.arange(100) / 100)))
+    k = float(np.clip(metros / base, 0.45, 1.3))
     for l, f in (("d", fase), ("e", fase + 0.5)):
-        v[:, cl.COLUNA[f"perna_{l}", "frente"]] = meio * k + k * (curva(QUADRIL, f) - meio)
-        v[:, cl.COLUNA[f"joelho_{l}", "dobra"]] = curva(JOELHO, f) * (0.5 + 0.5 * k)
+        quadril, joelho = (dela[l]["quadril"], dela[l]["joelho"]) if andar else (QUADRIL, JOELHO)
+        meio = float(np.mean(curva(quadril, np.arange(100) / 100)))
+        v[:, cl.COLUNA[f"perna_{l}", "frente"]] = meio * k + k * (curva(quadril, f) - meio)
+        v[:, cl.COLUNA[f"joelho_{l}", "dobra"]] = np.maximum(curva(joelho, f), 0) * (0.5 + 0.5 * k)
         for a in ("abre", "gira"):                                            # de frente isto se vê; fica o do vídeo, sem os extremos
             i = cl.COLUNA[f"perna_{l}", a]
             v[:, i] = np.clip(0.5 * (v[:, i] - np.median(v[:, i])), -4, 4) + np.clip(np.median(v[:, i]), -4, 8 if a == "abre" else 4)
-    avisos = [f"pernas completadas por curvas de andar comum, no ritmo do vídeo ({m['periodo_s']:.2f} s por passada, {m['vista']}), "
+    deste = bool(andar) and "d" in andar
+    avisos = [f"pernas medidas neste vídeo, de lado ({m['periodo_s']:.2f} s por passada, passo de {metros:.2f} m): média das passadas; abrir e girar a "
+              "coxa não aparecem de lado"] if deste else [f"pernas completadas por curvas de {'andar da própria pessoa, medidas de lado' if andar else 'andar comum'}, no ritmo do vídeo ({m['periodo_s']:.2f} s por passada, {m['vista']}), "
               f"passo de {metros:.2f} m ({origem}); "
-              "quadril e joelho NÃO são medida"]
+              "quadril e joelho NÃO são medida deste vídeo"]
     i = cl.COLUNA["coluna", "inclina"]
     if abs(np.median(v[:, i])) > 10:
         avisos.append(f"tronco estava {np.median(v[:, i]):.0f}° inclinado (erro comum de câmera alta); trazido para 4°. Meça a câmera e use --inclinacao")
         v[:, i] += 4 - np.median(v[:, i])
+    if m["vista"] == "de lado":                                                # de lado, girar o peito é profundidade: mais que isto é erro do 3D
+        for j, teto in (("coluna", 8.0), ("cabeca", 15.0)):
+            i = cl.COLUNA[j, "gira"]
+            x = v[:, i] - np.median(v[:, i])
+            if np.abs(x).max() > teto:
+                v[:, i] = np.median(v[:, i]) * (j == "cabeca") + x * teto / np.abs(x).max()
+                avisos.append(f"{j}: girava {np.abs(x).max():.0f}° para os lados, o que de lado não dá para ver; reduzido a {teto:.0f}°")
     return v, avisos
+
+
+def deste_video(px, fps, tamanho):
+    """De lado não precisa completar nada: cada perna é lida do próprio vídeo."""
+    perto, longe = (medir_andar(px, fps, tamanho, longe=x) for x in (False, True))
+    return {("d" if a["perna_vista"] == "direita" else "e"): a for a in (perto, longe)}

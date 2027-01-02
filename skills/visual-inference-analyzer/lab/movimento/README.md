@@ -31,6 +31,7 @@ decisões, por data: [HISTORICO.md](HISTORICO.md). Licenças: [LICENCAS.md](LICE
 | Revisão por agente | `agente.py`, guia em [AGENTE.md](AGENTE.md) |
 | Ações ao mesmo tempo | `camadas.py`: receita base + gesto, guia em [GUIA-DE-MOVIMENTO.md](GUIA-DE-MOVIMENTO.md) |
 | Colisão e pé no chão | `solido.py` |
+| Acabamento de `.glb` pronto | `acabamento.py`: pé preso, contra-rotação, atraso, antecipação, inclinação, em qualquer esqueleto conhecido |
 | Pernas de quem anda | `marcha.py`: ritmo e avanço medidos na imagem, quadril e joelho completados |
 | Medidas de um clipe | `fisica.py` |
 | Câmera do jogo | `camera_jogo.py` |
